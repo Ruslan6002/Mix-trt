@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.6-preview3";
+const APP_VERSION = "0.12.6-preview4";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -860,7 +860,8 @@ async function loadDetail(file) {
       ),
       beerCol = fitHeaders.findIndex((c) => norm(c) === "total beer"),
       nonCol = fitHeaders.findIndex((c) => norm(c) === "total nonalco");
-    if (beerCol < 0 || nonCol < 0) throw Error("Нет итоговых критериев FIT");
+    const fitHasRows = f.slice(fh + 1).some(r => r[fitId] && r[fitName]);
+    if (fitHasRows && (beerCol < 0 || nonCol < 0)) throw Error("Нет итоговых критериев FIT при наличии строк ТТ");
     const report = {
       name: file.name,
       period,
@@ -894,8 +895,9 @@ async function loadDetail(file) {
           non: num(r[nonCol]) ? r[nonCol] : null,
         })),
     };
-    if (!report.shops.length || !report.fit.length)
-      throw Error("Нет данных торговых точек");
+    report.fitPending = !report.fit.length;
+    report.assortmentPending = !report.shops.length;
+    if (s.detail?.period === period && ((report.fitPending && s.detail.fit?.length) || (report.assortmentPending && s.detail.shops?.length)) && !confirm("В новом отчёте отсутствуют ранее загруженные данные FIT или ассортимента. Заменить отчёт?")) return;
     const reportMonth = periodMonth(period);
     if (s.activeMonth && reportMonth !== s.activeMonth) {
       const old = s.monthArchives?.[reportMonth],
@@ -982,7 +984,7 @@ async function loadDetail(file) {
         "Обработано: 5 листов · ТТ: " +
         report.shops.length +
         " · FIT: " +
-        report.fit.length;
+        report.fit.length + (report.fitPending ? " · FIT пока отсутствует в отчёте" : "");
     }
   } catch (e) {
     if ($(status?.id)) $(status.id).textContent = "Ошибка: " + e.message;

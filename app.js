@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.6-preview2";
+const APP_VERSION = "0.12.6-preview3";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -5823,23 +5823,26 @@ function timerState(now = Date.now()) {
           : "#66d5ac",
   };
 }
-let dismissedTravelReminder = null;
+let dismissedTravelReminder = null, dismissedVisitReminder = null;
 function travelReminder() {
-  const start = s.travelStarted;
-  const overdue = !document.hidden && !visitCurrent() && start && Date.now()-start>300000 && dismissedTravelReminder!==start;
-  let banner = document.getElementById("travelReminder");
-  if(!overdue){if(banner)banner.remove();return;}
+  const visit=visitCurrent(), start=visit?Date.parse(visit.startedAt):s.travelStarted;
+  const key=visit?(visit.id||start):start, kind=visit?"visit":"travel";
+  const overdue=!document.hidden&&start&&Date.now()-start>(visit?780000:300000)&&(visit?dismissedVisitReminder:dismissedTravelReminder)!==key;
+  let banner=document.getElementById("travelReminder");
+  if(banner&&(!overdue||banner.dataset.key!==kind+":"+key)){banner.remove();banner=null;}
+  if(!overdue)return;
   if(!banner){
     banner=document.createElement("aside");
     banner.id="travelReminder";
+    banner.dataset.key=kind+":"+key;
     banner.setAttribute("role","alert");
     banner.style.cssText="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 8px);left:12px;right:12px;max-width:480px;margin:auto;z-index:9999;background:#792b32;color:white;padding:12px;border-radius:12px;box-shadow:0 4px 16px #0005";
-    banner.innerHTML='<b>Переезд больше 5 минут</b><div id="travelReminderTime"></div><button type="button" style="margin-top:6px;color:#222;background:#fff">Понятно</button>';
-    banner.querySelector("button").onclick=()=>{dismissedTravelReminder=start;banner.remove();};
+    banner.innerHTML='<b>'+(visit?'Визит больше 13 минут':'Переезд больше 5 минут')+'</b><div id="travelReminderTime"></div><button type="button" style="margin-top:6px;color:#222;background:#fff">Понятно</button>';
+    banner.querySelector("button").onclick=()=>{if(visit)dismissedVisitReminder=key;else dismissedTravelReminder=key;banner.remove();};
     document.body.appendChild(banner);
   }
   const seconds=Math.floor((Date.now()-start)/1000);
-  banner.querySelector("#travelReminderTime").textContent="В пути: "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+  banner.querySelector("#travelReminderTime").textContent=(visit?"В точке: ":"В пути: ")+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
 }
 function updateRouteClock() {
   travelReminder();

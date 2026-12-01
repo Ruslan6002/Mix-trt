@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot8-preview";
+const APP_VERSION = "0.12.0-pilot9-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -352,7 +352,7 @@ function render() {
   $("view").innerHTML =
     (storageProblem
       ? '<section role="alert">' + esc(storageProblem) + "</section>"
-      : "") + '<section><button onclick="importShortcut()">Импорт из буфера</button><details><summary>Вставить код вручную</summary><textarea id="globalpaste"></textarea><button onclick="importShortcut(true,document.getElementById(\'globalpaste\').value)">Обработать</button></details></section>' + h;
+      : "") + h;
   bindLabels();
   restoreView();
   updateRouteClock(); syncRouteGeo();

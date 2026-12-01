@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.6-preview1";
+const APP_VERSION = "0.12.6-preview2";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -5823,7 +5823,26 @@ function timerState(now = Date.now()) {
           : "#66d5ac",
   };
 }
+let dismissedTravelReminder = null;
+function travelReminder() {
+  const start = s.travelStarted;
+  const overdue = !document.hidden && !visitCurrent() && start && Date.now()-start>300000 && dismissedTravelReminder!==start;
+  let banner = document.getElementById("travelReminder");
+  if(!overdue){if(banner)banner.remove();return;}
+  if(!banner){
+    banner=document.createElement("aside");
+    banner.id="travelReminder";
+    banner.setAttribute("role","alert");
+    banner.style.cssText="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 8px);left:12px;right:12px;max-width:480px;margin:auto;z-index:9999;background:#792b32;color:white;padding:12px;border-radius:12px;box-shadow:0 4px 16px #0005";
+    banner.innerHTML='<b>Переезд больше 5 минут</b><div id="travelReminderTime"></div><button type="button" style="margin-top:6px;color:#222;background:#fff">Понятно</button>';
+    banner.querySelector("button").onclick=()=>{dismissedTravelReminder=start;banner.remove();};
+    document.body.appendChild(banner);
+  }
+  const seconds=Math.floor((Date.now()-start)/1000);
+  banner.querySelector("#travelReminderTime").textContent="В пути: "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+}
 function updateRouteClock() {
+  travelReminder();
   const el = $("visitClock");
   if (!el) return;
   const x = timerState();
@@ -5840,7 +5859,7 @@ function syncRouteClock() {
     clearInterval(routeClockInterval);
     routeClockInterval = null;
   }
-  if (!document.hidden && tab === 10) {
+  if (!document.hidden) {
     updateRouteClock();
     routeClockInterval = setInterval(updateRouteClock, 1000);
   }

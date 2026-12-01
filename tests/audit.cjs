@@ -295,8 +295,15 @@ async function main() {
       assert.equal(cleared.length, 4);
     },
   );
+  await check(
+    "manual coordinate capture is disabled under name sorting",
+    () => {
+      g.run("capturePoint(0)");
+      assert.equal(oneShot, undefined);
+    },
+  );
   await check("coordinate save belongs to exact same-name address", () => {
-    g.run("capturePoint(0)");
+    g.run("setRouteSort('distance');capturePoint(0)");
     oneShot({ coords: { latitude: 0, longitude: 0 } });
     g.run("capturePoint(2)");
     oneShot({ coords: { latitude: 1, longitude: 1 } });

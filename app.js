@@ -5653,12 +5653,16 @@ function capturePoint(i) {
   const day = routeDate(),
     r = routeRows(day)[i];
   if (!r || document.hidden || tab !== 10) return;
+  if (!s.nearby)
+    return alert(
+      "Для сохранения GPS включите сортировку по расстоянию в меню маршрута.",
+    );
   if (!navigator.geolocation) return alert("GPS недоступен");
   if (!confirm("Вы сейчас у этой торговой точки?")) return;
   const key = routeKey(r);
   navigator.geolocation.getCurrentPosition(
     (p) => {
-      if (document.hidden || tab !== 10) return;
+      if (document.hidden || tab !== 10 || !s.nearby) return;
       const coords = [p.coords.latitude, p.coords.longitude];
       if (!validCoords(coords)) return alert("Некорректные координаты GPS");
       if (

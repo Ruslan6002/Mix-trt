@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot11-preview";
+const APP_VERSION = "0.12.0-pilot12-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2245,6 +2245,13 @@ function visitEnd(value) {
   render();
   window.scrollTo(0, 0);
 }
+
+function compactRouteRow(r,i,st,note){
+ const d=distanceTo(r),saved=!!s.pointCoords?.[routeKey(r)],client=s.clients.find(x=>String(x.a).trim().toLowerCase()===String(r.name).trim().toLowerCase()),address=r.address||client?.b||"";
+ const distance=Number.isFinite(d)?(d<0.05?"Рядом":d<1?Math.round(d*1000)+" м":d.toFixed(1)+" км"):(saved?"GPS сохранён":"Нет GPS");
+ return '<div class="compact-route-row" style="border-bottom:1px solid #64748b55;padding:12px 4px"><div style="display:flex;align-items:center;gap:12px"><button onclick="visitStart('+i+')" style="flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:0;margin:0;color:inherit"><b style="font-size:16px">'+esc(r.name)+'</b><small style="display:block;white-space:normal;margin-top:4px">'+esc(address)+'</small>'+(st!=="Не посещено"?'<small style="display:block;color:#66d5ac">'+esc(st)+'</small>':'')+(note?'<small style="display:block;color:#f4c36b">Есть заметка</small>':'')+'</button><div style="width:84px;text-align:center;flex-shrink:0"><button aria-label="Координаты точки" onclick="capturePoint('+i+')" style="background:transparent;border:0;margin:0;padding:0;color:#38a5ef"><svg width="24" height="30" viewBox="0 0 24 30" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12c0 7 12 18 12 18s12-11 12-18C24 5.4 18.6 0 12 0zm0 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button><small style="display:block;font-size:11px">'+esc(distance)+'</small></div></div><details><summary style="font-size:11px;opacity:.75">Действия</summary><textarea id="rtnote'+i+'" placeholder="Заметка">'+esc(note)+'</textarea><button onclick="routeNote('+i+',document.getElementById(\'rtnote'+i+'\').value)">Сохранить заметку</button><button onclick="routeStatus('+i+',\'Не посещено\')">Сбросить статус</button><button onclick="capturePoint('+i+')">'+(saved?"Обновить GPS":"Запомнить GPS")+'</button></details></div>';
+}
+
 function routeCards() {
   let rows = routeRows(routeDate()),
     fit = s.detail?.fit || [],
@@ -2270,6 +2277,7 @@ function routeCards() {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
           note = routeGetNote(r);
+        if(!visitCurrent())return compactRouteRow(r,i,st,note);
         return (
           '<section class="rtcard"><div class="rttop"><span class="rtnum">' +
           (i + 1) +
@@ -2400,8 +2408,8 @@ function routeUI() {
       )
       .join("") +
     "</div>" +
-    routePicker() +
-    weekUI() +
+    '<details><summary>Настройки маршрута</summary>' + routePicker() +
+    weekUI() + "</details>" +
     '</section><section class="rtfilters"><div class="rtfilter">' +
     [
       ["all", "Все"],

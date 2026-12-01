@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.6-preview5";
+const APP_VERSION = "0.12.7-preview1";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -302,7 +302,7 @@ function render() {
     h =
       '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
       [1, 2, 3, 4, 5, 6, 7, 8].map((i) => shortcut(i)).join("") +
-      '</div></section><section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
+      '</div></section>'+priceCalcUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
     h =
       '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' +
@@ -430,6 +430,7 @@ function render() {
   updateRouteClock();
   syncRouteGeo();
   syncRouteClock();
+  priceCalcTotals();
 }
 
 let payrollRows = [];
@@ -4138,6 +4139,19 @@ function fitAdvice(r, t, fm, i) {
       "<small>Проверьте место ХО, планограмму, заполнение 80%, ценники 70% и FEFO.</small>";
   return h + diotUI(key, day, eq) + equipment + "</details>";
 }
+
+let priceCalcRows=[{name:"",price:"",qty:"1",pack:"1",mode:"unit"}],priceCalcCons=false;
+function priceCalcUI(){
+ return '<section id="priceCalc"><h3>Калькулятор прайса</h3><label>Тип оплаты</label><select onchange="priceCalcCons=this.value===\'cons\';priceCalcTotals()"><option value="normal" '+(!priceCalcCons?'selected':'')+'>Обычная цена</option><option value="cons" '+(priceCalcCons?'selected':'')+'>Консигнация (+5 ₸/шт.)</option></select>'+priceCalcRows.map((r,i)=>'<div class="task"><label>Товар</label><input placeholder="Название товара" value="'+esc(r.name)+'" oninput="priceCalcRows['+i+'].name=this.value"><label>Цена за штуку, ₸</label><input type="number" min="0" step="0.01" value="'+esc(r.price)+'" oninput="priceCalcSet('+i+',\'price\',this.value)"><label>Количество</label><input type="number" min="0" step="1" value="'+esc(r.qty)+'" oninput="priceCalcSet('+i+',\'qty\',this.value)"><select onchange="priceCalcSet('+i+',\'mode\',this.value);priceCalcRefresh()"><option value="unit" '+(r.mode==="unit"?'selected':'')+'>Штуки</option><option value="pack" '+(r.mode==="pack"?'selected':'')+'>Упаковки</option></select>'+(r.mode==="pack"?'<label>Штук в упаковке</label><input type="number" min="1" step="1" value="'+esc(r.pack)+'" oninput="priceCalcSet('+i+',\'pack\',this.value)">':'')+'<p id="priceLine'+i+'"></p><button onclick="priceCalcRows.splice('+i+',1);priceCalcRefresh()">Удалить позицию</button></div>').join("")+'<button onclick="priceCalcRows.push({name:\'\',price:\'\',qty:\'1\',pack:\'1\',mode:\'unit\'});priceCalcRefresh()">+ Добавить товар</button><div id="priceCalcTotal"></div></section>';
+}
+function priceCalcSet(i,k,v){priceCalcRows[i][k]=v;priceCalcTotals();}
+function priceCalcRefresh(){const el=$("priceCalc");if(el){el.outerHTML=priceCalcUI();priceCalcTotals();}}
+function priceCalcTotals(){
+ let total=0,units=0,invalid=false;
+ priceCalcRows.forEach((r,i)=>{const p=Number(r.price),q=Number(r.qty),pack=r.mode==="pack"?Number(r.pack):1,ok=r.price!==""&&r.qty!==""&&Number.isFinite(p)&&p>=0&&Number.isInteger(q)&&q>=0&&Number.isInteger(pack)&&pack>0,n=ok?q*pack:0,sum=ok?Math.round((p+(priceCalcCons?5:0))*n*100)/100:0;invalid ||= !ok;total+=sum;units+=n;const el=$("priceLine"+i);if(el)el.textContent=ok?n+" шт. · "+fmt(sum)+" ₸":"Введите корректную цену и количество";});
+ const el=$("priceCalcTotal");if(el)el.innerHTML="<p>Единиц: "+units+" · Надбавка: "+fmt(priceCalcCons?units*5:0)+" ₸</p><h2>Итого: "+fmt(total)+" ₸</h2>"+(invalid?"<small>Незаполненные позиции не включены.</small>":"");
+}
+
 function promoUI() {
   return '<section><h3>Калькулятор акций</h3><label>Цена за штуку</label><input id="prPrice" type="number" min="0" value="0" oninput="promoCalc()"><label>Оплачиваемые штуки</label><input id="prQty" type="number" min="0" value="24" oninput="promoCalc()"><label>Акция</label><select id="prRule" onchange="promoCalc()"><option value="4">4+1</option><option value="6">6+1</option><option value="0">Без акции</option></select><label>Объём единицы, л</label><input id="prLit" type="number" min="0" step=".01" value=".43" oninput="promoCalc()"><div id="prResult">Введите цену</div></section>';
 }

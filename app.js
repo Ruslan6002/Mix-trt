@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.8-preview8";
+const APP_VERSION = "0.12.9-preview9";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -204,6 +204,30 @@ function shortcut(i, label) {
   );
 }
 
+
+function bindHomeAccordion(){
+ const folds=[...document.querySelectorAll("#view .home-fold")];
+ const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+ let active=folds.find(el=>el.open);
+ const animate=(el,open)=>{
+ if(!el)return;
+ const summary=el.querySelector("summary"), body=el.querySelector(".fold-body");
+ const start=el.getBoundingClientRect().height;
+ el.getAnimations?.().forEach(a=>a.cancel());
+ if(open)el.open=true;
+ const end=summary.offsetHeight+(open?body.offsetHeight:0);
+ if(reduced||!el.animate){el.open=open;return;}
+ el.style.overflow="hidden";
+ const animation=el.animate([{height:start+"px"},{height:end+"px"}],{duration:240,easing:"cubic-bezier(.2,.7,.2,1)"});
+ animation.onfinish=()=>{el.open=open;el.style.overflow="";};
+ };
+ folds.forEach(el=>el.querySelector("summary").addEventListener("click",event=>{
+ event.preventDefault();
+ if(active===el){active=null;animate(el,false);return;}
+ const previous=active;active=el;animate(previous,false);animate(el,true);
+ }));
+}
+
 function compactHomeUI(){
  const day=new Date().toLocaleDateString("sv-SE"), rows=routeRows(day), done=rows.filter(r=>r.status&&r.status!=="Не посещено").length, tasks=s.tasks.filter(t=>!t.done).length;
  const valid=s.detail?.period===day.slice(5,7)+"."+day.slice(0,4), projection=kpiProjection(s,day,routeRows);
@@ -211,7 +235,7 @@ function compactHomeUI(){
  const cat=/flash/i.test(k.name)?"Flash":/lipton/i.test(k.name)?"Lipton":/csd|pepsi/i.test(k.name)?"CSD":"BEER", goal=goalFor(cat), p=k.plan?k.fact/k.plan*100:0, forecast=projection?.items.find(x=>x.cat===cat);
  return '<section class="kpi" style="margin:0;min-width:0;--tone:'+(p>=goal?"#66d5ac":"#a8c7ff")+'"><small>'+esc(cat)+'</small><h2 style="margin:6px 0">'+(k.plan?fmt(p)+"%":"—")+'</h2><progress max="'+Math.max(1,goal)+'" value="'+Math.max(0,Math.min(goal,p))+'"></progress><small>Цель '+goal+'%</small>'+(forecast?.end!=null?'<div><small>Прогноз '+fmt(forecast.end)+'%</small></div>':'')+'</section>';
  }).join("");
- const fold=(title,html)=>'<details style="margin:10px 0"><summary style="padding:12px 0;font-weight:600">'+title+'</summary>'+html+'</details>';
+ const fold=(title,html)=>'<details class="home-fold"><summary>'+title+'</summary><div class="fold-body">'+html+'</div></details>';
  return '<div class="pagehead">Рабочий день</div><small>'+esc(new Date().toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long"}))+'</small><section class="rthero"><div class="rttop"><div><small>Маршрут сегодня</small><h2 style="margin:6px 0">'+done+' / '+rows.length+' ТТ</h2><small>Осталось '+(rows.length-done)+'</small></div><button onclick="homeRoute()">Открыть</button></div><progress style="width:100%" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress></section><div class="rttop"><h3>KPI</h3><button onclick="go(7)">Подробнее</button></div>'+(!valid?'<small>Нет детализации текущего месяца</small>':'')+'<div class="grid kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+cards+'</div><section><h3>Быстрые действия</h3><div class="menu">'+shortcut(6,"Импорт")+shortcut(4,"Склад")+shortcut(11,"Прайс")+shortcut(5,"Зарплата")+'</div><button style="width:100%;margin-top:8px" onclick="go(1)">Задачи · '+tasks+' →</button></section><section><h3>Рабочие инструменты</h3>'+fold("Импорт из буфера или файла",'<section><h3>Импорт отчёта</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Вставить отчёт из буфера</button><details><summary>Если вставка не работает</summary><textarea id="shortcutpaste" placeholder="Вставьте код из команды"></textarea><button onclick="importShortcut(true)">Обработать</button></details><p id="shortcutstatus" role="status"></p></section>')+fold("План действий и заметки",homeActions())+fold("Распределение Flash",flashDistUI())+fold("Закрытие месяца",closeMonthUI())+fold("История месяцев",monthArchiveUI())+fold("Остатки и предупреждения",stockAlert())+fold("Подробный прогноз",monoSummary())+fold("Ручное обновление KPI",'<section><details open><summary>Факт и план</summary>'+s.kpi
         .map(
           (k, i) =>
@@ -388,8 +412,10 @@ function render() {
     (storageProblem
       ? '<section role="alert">' + esc(storageProblem) + "</section>"
       : "") + h;
+  $("view").dataset.screen=String(tab);
   bindLabels();
   restoreView();
+  bindHomeAccordion();
   updateRouteClock();
   syncRouteGeo();
   syncRouteClock();
@@ -3034,7 +3060,7 @@ function kpiProjectionUI(){
  const pc=v=>v===null?"Недостаточно данных":fmt(v)+"%";
  return '<section><h3>Прогноз закрытия месяца</h3><small>Завтра: '+esc(p.tomorrow)+' · дней для новых заявок по маршруту: '+p.days+'</small>'+p.items.map(x=>{
  const buttons=[90,100,120].map(v=>'<button class="'+(x.goal===v?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join("");
- return '<div class="task"><b>'+x.cat+'</b><label>Цель выполнения</label><div class="stockchips">'+buttons+'</div><div class="grid"><div><small>Сейчас</small><h3>'+pc(x.now)+'</h3></div><div><small>После вывоза завтра</small><h3>'+pc(x.next)+'</h3></div></div><p>Факт: '+fmt(x.fact)+' л · завтра: +'+fmt(x.tomorrowLit)+' л · ожидаемые заявки: '+fmt(x.pending)+' л</p><small>Прогноз на конец месяца</small><h2>'+pc(x.end)+'</h2>'+(x.end===null?'<p>Нужно минимум 3 дня статистики.</p>':'<p>Пессимистичный: '+pc(x.low)+' · реалистичный: '+pc(x.end)+' · оптимистичный: '+pc(x.high)+'</p><p>'+(x.end>=x.goal?'Запас: ':'До цели по прогнозу: ')+fmt(Math.abs(x.end-x.goal))+' п.п.</p>')+'<p>До цели: '+fmt(x.left)+' л · необходимо в день: '+(x.need===null?'нет дней по маршруту':fmt(x.need)+' л')+'</p><small>Текущий темп: '+(x.rate===null?'нет данных':fmt(x.rate)+' л/день')+' · старые неподтверждённые отчёты исключены: '+fmt(x.uncertain)+' л</small></div>';
+ return '<div class="task forecast-card"><b>'+x.cat+'</b><label>Цель выполнения</label><div class="stockchips">'+buttons+'</div><div class="grid"><div><small>Сейчас</small><h3>'+pc(x.now)+'</h3></div><div><small>После вывоза завтра</small><h3>'+pc(x.next)+'</h3></div></div><p>Факт: '+fmt(x.fact)+' л · завтра: +'+fmt(x.tomorrowLit)+' л · ожидаемые заявки: '+fmt(x.pending)+' л</p><small>Прогноз на конец месяца</small><h2>'+pc(x.end)+'</h2>'+(x.end===null?'<p>Нужно минимум 3 дня статистики.</p>':'<details><summary>Сценарии закрытия</summary><p>Пессимистичный: '+pc(x.low)+' · реалистичный: '+pc(x.end)+' · оптимистичный: '+pc(x.high)+'</p></details><p>'+(x.end>=x.goal?'Запас: ':'До цели по прогнозу: ')+fmt(Math.abs(x.end-x.goal))+' п.п.</p>')+'<p>До цели: '+fmt(x.left)+' л · необходимо в день: '+(x.need===null?'нет дней по маршруту':fmt(x.need)+' л')+'</p><small>Текущий темп: '+(x.rate===null?'нет данных':fmt(x.rate)+' л/день')+' · старые неподтверждённые отчёты исключены: '+fmt(x.uncertain)+' л</small></details></div>';
  }).join("")+'<small>При полном вывозе. Сценарии: темп ±20%. Проверьте дату и отметки включения в факт в истории Monolit.</small><p><button onclick="go(2)">Импорт и история Monolit</button></p></section>';
 }
 

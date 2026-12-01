@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot12-preview";
+const APP_VERSION = "0.12.0-pilot13-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2360,80 +2360,7 @@ function routeUI() {
     no = rows.filter((r) => r.status === "Без заказа").length,
     done = visited + closed + no;
   return (
-    '<div class="pagehead">Мой маршрут</div><section><h2 id="visitClock"></h2><details><summary>Сортировка: '+(s.nearby?'По расстоянию':s.routeSort==="name"?'По названию':'Обычный порядок')+'</summary><button onclick="setRouteSort(\'distance\')">По расстоянию</button><button onclick="setRouteSort(\'name\')">По названию А–Я</button><button onclick="setRouteSort(\'default\')">Обычный порядок</button></details><small id="geoStatus"></small></section><section class="rthero"><div class="rttop"><div class="rtname"><small>Рабочий день</small><h3>' +
-    esc(
-      new Date(day + "T12:00:00").toLocaleDateString("ru-RU", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-      }),
-    ) +
-    '</h3></div><button class="rtsecondary" onclick="delete s.routeDay;save();render()">Сегодня</button></div><div class="rtdate"><button aria-label="Предыдущий день" onclick="routeShift(-1)">‹</button><input aria-label="Дата маршрута" type="date" value="' +
-    esc(day) +
-    '" onchange="if(this.value){s.routeDay=this.value;save();render()}"><button aria-label="Следующий день" onclick="routeShift(1)">›</button></div><div class="rtweek">' +
-    ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-      .map(
-        (n, i) =>
-          '<button class="' +
-          ((dow || 7) === i + 1 ? "rtactive" : "") +
-          '" onclick="routeWeekDay(' +
-          (i + 1) +
-          ')">' +
-          n +
-          "<small>" +
-          monoDay(day, i + 1 - (dow || 7)).slice(-2) +
-          "</small></button>",
-      )
-      .join("") +
-    '</div><div class="rttop"><strong>Обработано ' +
-    done +
-    " / " +
-    rows.length +
-    "</strong><small>" +
-    Math.round((done / Math.max(1, rows.length)) * 100) +
-    '%</small></div><progress max="' +
-    Math.max(1, rows.length) +
-    '" value="' +
-    done +
-    '"></progress><div class="rtstats">' +
-    [
-      [rows.length - done, "Осталось"],
-      [visited, "Посещено"],
-      [closed, "Закрыто"],
-      [no, "Без заказа"],
-    ]
-      .map(
-        ([v, n]) =>
-          "<div><strong>" + v + "</strong><small>" + n + "</small></div>",
-      )
-      .join("") +
-    "</div>" +
-    '<details><summary>Настройки маршрута</summary>' + routePicker() +
-    weekUI() + "</details>" +
-    '</section><section class="rtfilters"><div class="rtfilter">' +
-    [
-      ["all", "Все"],
-      ["todo", "Осталось"],
-      ["done", "Обработано"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<button class="' +
-          (routeFilter === k ? "rtactive" : "") +
-          '" onclick="routeFilter=\'' +
-          k +
-          "';render()\">" +
-          n +
-          "</button>",
-      )
-      .join("") +
-    '</div><input type="search" placeholder="Найти точку в маршруте" value="' +
-    esc(routeQuery) +
-    '" oninput="routeQuery=this.value;routeRefresh()"><small>FIT · период ' +
-    esc(s.detail?.period || "нет детализации") +
-    '</small></section><div id="routeCards">' +
-    routeCards() +
-    "</div>"
+    '<section style="padding:8px 10px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · '+done+'/'+rows.length+'</b><small id="visitClock"></small></div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><select aria-label="День маршрута" style="flex:1;min-width:0;margin:0" onchange="if(this.value){s.routeDay=this.value;save();render()}">'+Array.from({length:7},(_,i)=>{const d=monoDay(day,i+1-(dow||7));return '<option value="'+esc(d)+'" '+(d===day?'selected':'')+'>'+esc(new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"short"}))+'</option>';}).join("")+'</select><button style="width:auto;margin:0" onclick="routeShift(-7)">‹</button><button style="width:auto;margin:0" onclick="routeShift(7)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress><small>Осталось '+(rows.length-done)+' · Посещено '+visited+' · Закрыто '+closed+' · Без заказа '+no+'</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">'+[["all","Все"],["todo","Осталось"],["done","Обработано"]].map(([k,n])=>'<option value="'+k+'" '+(routeFilter===k?'selected':'')+'>'+n+'</option>').join("")+'</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" '+(!s.nearby&&s.routeSort!=="name"?'selected':'')+'>Обычный порядок</option><option value="distance" '+(s.nearby?'selected':'')+'>По расстоянию</option><option value="name" '+(!s.nearby&&s.routeSort==="name"?'selected':'')+'>По названию А–Я</option></select><input type="search" placeholder="Найти точку" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="'+esc(day)+'" onchange="if(this.value){s.routeDay=this.value;save();render()}">'+routePicker()+weekUI()+'</details></section><div id="routeCards">'+routeCards()+'</div>'
   );
 }
 function routeSave() {

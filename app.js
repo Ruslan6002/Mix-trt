@@ -203,6 +203,34 @@ function shortcut(i, label) {
     "</button>"
   );
 }
+
+function compactHomeUI(){
+ const day=new Date().toLocaleDateString("sv-SE"), rows=routeRows(day), done=rows.filter(r=>r.status&&r.status!=="Не посещено").length, tasks=s.tasks.filter(t=>!t.done).length;
+ const valid=s.detail?.period===day.slice(5,7)+"."+day.slice(0,4), projection=kpiProjection(s,day,routeRows);
+ const cards=s.kpi.map(k=>{
+ const cat=/flash/i.test(k.name)?"Flash":/lipton/i.test(k.name)?"Lipton":/csd|pepsi/i.test(k.name)?"CSD":"BEER", goal=goalFor(cat), p=k.plan?k.fact/k.plan*100:0, forecast=projection?.items.find(x=>x.cat===cat);
+ return '<section class="kpi" style="margin:0;min-width:0;--tone:'+(p>=goal?"#66d5ac":"#a8c7ff")+'"><small>'+esc(cat)+'</small><h2 style="margin:6px 0">'+(k.plan?fmt(p)+"%":"—")+'</h2><progress max="'+Math.max(1,goal)+'" value="'+Math.max(0,Math.min(goal,p))+'"></progress><small>Цель '+goal+'%</small>'+(forecast?.end!=null?'<div><small>Прогноз '+fmt(forecast.end)+'%</small></div>':'')+'</section>';
+ }).join("");
+ const fold=(title,html)=>'<details style="margin:10px 0"><summary style="padding:12px 0;font-weight:600">'+title+'</summary>'+html+'</details>';
+ return '<div class="pagehead">Рабочий день</div><small>'+esc(new Date().toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long"}))+'</small><section class="rthero"><div class="rttop"><div><small>Маршрут сегодня</small><h2 style="margin:6px 0">'+done+' / '+rows.length+' ТТ</h2><small>Осталось '+(rows.length-done)+'</small></div><button onclick="homeRoute()">Открыть</button></div><progress style="width:100%" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress></section><div class="rttop"><h3>KPI</h3><button onclick="go(7)">Подробнее</button></div>'+(!valid?'<small>Нет детализации текущего месяца</small>':'')+'<div class="grid kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+cards+'</div><section><h3>Быстрые действия</h3><div class="menu">'+shortcut(6,"Импорт")+shortcut(4,"Склад")+shortcut(11,"Прайс")+shortcut(5,"Зарплата")+'</div><button style="width:100%;margin-top:8px" onclick="go(1)">Задачи · '+tasks+' →</button></section><section><h3>Рабочие инструменты</h3>'+fold("Импорт из буфера или файла",'<section><h3>Импорт отчёта</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Вставить отчёт из буфера</button><details><summary>Если вставка не работает</summary><textarea id="shortcutpaste" placeholder="Вставьте код из команды"></textarea><button onclick="importShortcut(true)">Обработать</button></details><p id="shortcutstatus" role="status"></p></section>')+fold("План действий и заметки",homeActions())+fold("Распределение Flash",flashDistUI())+fold("Закрытие месяца",closeMonthUI())+fold("История месяцев",monthArchiveUI())+fold("Остатки и предупреждения",stockAlert())+fold("Подробный прогноз",monoSummary())+fold("Ручное обновление KPI",'<section><details open><summary>Факт и план</summary>'+s.kpi
+        .map(
+          (k, i) =>
+            "<label>" +
+            k.name +
+            ': факт / план, л</label><div class="grid"><input type="number" min="0" id="f' +
+            i +
+            '" value="' +
+            k.fact +
+            '"><input type="number" min="0" id="p' +
+            i +
+            '" value="' +
+            k.plan +
+            '"></div>',
+        )
+        .join("") +
+      '<button onclick="updateKpi()">Сохранить</button></details></section><button onclick="backup()">Экспорт данных</button>')+'<button onclick="backup()">Экспорт данных</button>'+shortcut(8,"ChatGPT")+'</section>';
+}
+
 function render() {
   rolloverMonth();
   rememberView();
@@ -226,78 +254,7 @@ function render() {
     .join("");
   let h = "";
   if (tab === 0) {
-    h =
-      '<div class="pagehead">Рабочий день</div><div class="meta"><small>' +
-      esc(
-        new Date().toLocaleDateString("ru-RU", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }),
-      ) +
-      "</small><small>Локальные данные</small></div>" +
-      homeActions() + flashDistUI() +
-      closeMonthUI() +
-      monthArchiveUI() +
-      '<div class="grid kpis">' +
-      s.kpi
-        .map((k) => {
-          let p = k.plan ? (k.fact / k.plan) * 100 : 0,
-            goal = goalFor(k.name);
-          return (
-            '<section class="kpi" style="--tone:' +
-            (k.plan
-              ? p >= 100
-                ? "#66d5ac"
-                : p >= 90
-                  ? "#f4c36b"
-                  : "#ff929b"
-              : "#a8c7ff") +
-            '"><small>' +
-            esc(k.name) +
-            "</small><h2>" +
-            (k.plan ? fmt(p) + "%" : "—") +
-            '</h2><progress max="' +
-            goal +
-            '" value="' +
-            Math.min(goal, p) +
-            '"></progress><small>До ' +
-            goal +
-            "%: " +
-            (k.plan
-              ? fmt(Math.max(0, (k.plan * goal) / 100 - k.fact)) + " л"
-              : "—") +
-            "</small></section>"
-          );
-        })
-        .join("") +
-      "</div>" +
-      monoSummary() +
-      '<section><h3>Импорт отчёта</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Вставить отчёт из буфера</button><details><summary>Если вставка не работает</summary><textarea id="shortcutpaste" placeholder="Вставьте код из команды"></textarea><button onclick="importShortcut(true)">Обработать</button></details><p id="shortcutstatus" role="status"></p></section>' +
-      stockAlert() +
-      '<section><h3>Быстрые действия</h3><div class="menu">' +
-      shortcut(7, "Загрузить KPI") +
-      shortcut(4, "Остатки") +
-      shortcut(8, "ChatGPT") +
-      shortcut(1, "Задачи · " + s.tasks.filter((t) => !t.done).length) +
-      "</div></section><section><details><summary>Ручное обновление KPI</summary>" +
-      s.kpi
-        .map(
-          (k, i) =>
-            "<label>" +
-            k.name +
-            ': факт / план, л</label><div class="grid"><input type="number" min="0" id="f' +
-            i +
-            '" value="' +
-            k.fact +
-            '"><input type="number" min="0" id="p' +
-            i +
-            '" value="' +
-            k.plan +
-            '"></div>',
-        )
-        .join("") +
-      '<button onclick="updateKpi()">Сохранить</button></details></section><button onclick="backup()">Экспорт данных</button>';
+    h = compactHomeUI();
   } else if (tab === 2) {
     h = monoUI();
   } else if (tab === 11) {

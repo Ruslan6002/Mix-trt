@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview3";
+const APP_VERSION = "0.12.7-preview4";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -4221,12 +4221,26 @@ function priceBookAdd(i){
  priceCalcRefresh();
 }
 let fitGuideDoors="1d",fitGuideType="pepsi",fitGuideSection="beer";
+
+async function fitPhotosImport(file){
+ try{
+ if(file.size>2000000)throw Error("Слишком большой файл фотографий");
+ const p=JSON.parse(await file.text());
+ if(p.type!=="mix-fit-photos-v1"||!p.images||Object.keys(p.images).length!==21||!Object.values(p.images).every(v=>typeof v==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)))throw Error("Некорректный комплект FIT");
+ if(commitState({...s,fitGuidePhotos:p.images}))render();
+ }catch(e){alert(e.message);}
+}
+function fitGuidePhoto(n){
+ const keys=n==="Жатецкий Гусь №0 пшеничное ИЛИ светлое"?["Жатецкий Гусь №0 пшеничное","Жатецкий Гусь №0 светлое"]:[n];
+ return keys.map(k=>s.fitGuidePhotos?.[k]).filter(v=>typeof v==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)).map(v=>'<img loading="lazy" alt="" src="'+v+'" style="width:48px;height:92px;object-fit:contain;background:white;border-radius:6px">').join("");
+}
+
 function fitGuideUI(){
- return '<section><h3>Справочник FIT · Urban</h3><small>Ноябрь 2026 · Жезказган</small><select onchange="fitGuideSection=this.value;fitGuideRefresh()"><option value="beer" '+(fitGuideSection==="beer"?"selected":"")+'>Beer</option><option value="non" '+(fitGuideSection==="non"?"selected":"")+'>NonAlco</option></select><div id="fitGuideBody">'+fitGuideBody()+'</div></section>';
+ return '<section><h3>Справочник FIT · Urban</h3><small>Ноябрь 2026 · Жезказган</small><details><summary>Фотографии SKU · '+(Object.keys(s.fitGuidePhotos||{}).length)+' / 21</summary><input type="file" accept=".json,application/json" onchange="if(this.files[0])fitPhotosImport(this.files[0])"><small>Загрузите комплект MIX_FIT_photos.json один раз.</small></details><select onchange="fitGuideSection=this.value;fitGuideRefresh()"><option value="beer" '+(fitGuideSection==="beer"?"selected":"")+'>Beer</option><option value="non" '+(fitGuideSection==="non"?"selected":"")+'>NonAlco</option></select><div id="fitGuideBody">'+fitGuideBody()+'</div></section>';
 }
 function fitGuideRefresh(){const el=$("fitGuideBody");if(el)el.innerHTML=fitGuideBody();}
 function fitGuideBody(){
- const group=(name,items,note="")=>'<details open style="margin:12px 0;border:1px solid #526176;border-radius:12px;padding:10px"><summary style="font-size:18px;font-weight:750;padding:6px 0">'+esc(name)+'</summary>'+items.map(([n,v])=>'<div style="display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #52617655"><b style="font-size:16px;line-height:1.3">'+esc(n)+'</b><div style="text-align:center;background:#233b58;color:#dbeaff;border-radius:10px;padding:8px 3px">'+( /^\d+\s+фейс/.test(v)?'<strong style="font-size:32px;line-height:1">'+esc(v.split(" ")[0])+'</strong><div style="font-size:11px">фейсингов</div>':'<strong style="font-size:18px">'+esc(v)+'</strong>')+'</div></div>').join("")+(note?'<p style="font-size:14px;line-height:1.4">'+esc(note)+'</p>':'')+'</details>';
+ const group=(name,items,note="")=>'<details open style="margin:12px 0;border:1px solid #526176;border-radius:12px;padding:10px"><summary style="font-size:18px;font-weight:750;padding:6px 0">'+esc(name)+'</summary>'+items.map(([n,v])=>'<div style="display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #52617655"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+fitGuidePhoto(n)+'<b style="font-size:16px;line-height:1.3;flex:1;min-width:80px">'+esc(n)+'</b></div><div style="text-align:center;background:#233b58;color:#dbeaff;border-radius:10px;padding:8px 3px">'+( /^\d+\s+фейс/.test(v)?'<strong style="font-size:32px;line-height:1">'+esc(v.split(" ")[0])+'</strong><div style="font-size:11px">фейсингов</div>':'<strong style="font-size:18px">'+esc(v)+'</strong>')+'</div></div>').join("")+(note?'<p style="font-size:14px;line-height:1.4">'+esc(note)+'</p>':'')+'</details>';
  if(fitGuideSection==="beer"){
  const d=fitGuideDoors,none=d==="none",two=d==="2d";
  const names=["Большая Кружка Мягкое","Жатецкий Гусь экспортное","Жатецкий Гусь крепкое","Жатецкий Гусь классический","Carlsberg банка","Holsten Light банка"],counts=two?[6,4,3,7,2,3]:[4,3,2,4,1,2];

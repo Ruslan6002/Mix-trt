@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot9-preview";
+const APP_VERSION = "0.12.0-pilot10-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2276,7 +2276,7 @@ function routeCards() {
           '</span><div class="rtname"><b>' +
           esc(r.name) +
           "</b>" +
-          (r.address ? "<small>" + esc(r.address) + "</small>" : "") + (s.nearby&&Number.isFinite(distanceTo(r))?"<small>"+fmt(distanceTo(r))+" км</small>":"") + '<button onclick="capturePoint('+i+')">Запомнить GPS точки</button>' +
+          (r.address ? "<small>" + esc(r.address) + "</small>" : "") + (s.nearby&&Number.isFinite(distanceTo(r))?"<small>"+fmt(distanceTo(r))+" км</small>":"") + (s.pointCoords?.[routeKey(r)]?'<small style="color:#66d5ac">✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint('+i+')">Обновить координаты</button></details>':'<button onclick="capturePoint('+i+')">Запомнить GPS точки</button>') +
           '</div><span class="rtstatus ' +
           (st === "Посещено"
             ? "rtgreen"

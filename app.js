@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.6-preview4";
+const APP_VERSION = "0.12.6-preview5";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -513,7 +513,7 @@ let detailTab = "plan",
   detailOnly = true;
 function detailUI() {
   let d = s.detail,
-    p = s.detailPrefs || { goal: 100, days: 2 };
+    p = {goal: s.detailPrefs?.goal ?? 100, days: workDays(new Date().toLocaleDateString("sv-SE"), routeRows, s.closedDays).length};
   return (
     '<div class="pagehead">Детализация KPI</div><section><small>Последний отчёт</small><h3>' +
     esc(d?.name || "Не загружен") +
@@ -552,9 +552,9 @@ function detailUI() {
                   "</option>",
               )
               .join("") +
-            '</select></div><div><label>Рабочих дней осталось</label><input id="ddays" type="number" min="1" value="' +
+            '</select></div><div><label>Рабочих дней осталось</label><input id="ddays" type="number" readonly value="' +
             p.days +
-            '" onchange="detailResults()"></div></div></section><div id="dresults">' +
+            '" aria-label="Автоматически по маршруту"><small>По маршруту до конца месяца</small></div></div></section><div id="dresults">' +
             detailMetrics(p.goal, p.days) +
             "</div>"
           : detailTab === "shops"
@@ -633,9 +633,9 @@ function detailMetrics(goal, days) {
         "%</small><strong>" +
         fmt(left) +
         " л</strong></div><div><small>В день</small><strong>" +
-        fmt(left / days) +
-        " л</strong></div></div>" +
-        (k.name.toLowerCase().includes("flash")
+        (days ? fmt(left / days) + " л" : left ? "Нет рабочих дней" : "0 л") +
+        "</strong></div></div>" +
+        (days > 0 && k.name.toLowerCase().includes("flash")
           ? '<div class="detailpack">' +
             Math.ceil(left / days / 10.32) +
             " уп. Flash 0,43 × 24 в день</div>"
@@ -653,7 +653,7 @@ function detailMetrics(goal, days) {
 }
 function detailResults() {
   let goal = +$("dgoal").value,
-    days = Math.max(1, +$("ddays").value || 1);
+    days = workDays(new Date().toLocaleDateString("sv-SE"), routeRows, s.closedDays).length;
   s.detailPrefs = { goal, days };
   save();
   $("dresults").innerHTML = detailMetrics(goal, days);

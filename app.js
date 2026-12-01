@@ -352,7 +352,7 @@ function render() {
   $("view").innerHTML =
     (storageProblem
       ? '<section role="alert">' + esc(storageProblem) + "</section>"
-      : "") + h;
+      : "") + '<section><button onclick="importShortcut()">Импорт из буфера</button><details><summary>Вставить код вручную</summary><textarea id="globalpaste"></textarea><button onclick="importShortcut(true,document.getElementById(\'globalpaste\').value)">Обработать</button></details></section>' + h;
   bindLabels();
   restoreView();
 }
@@ -639,6 +639,7 @@ function fitRows(q) {
   bindLabels();
 }
 function detailPaste(e) {
+ const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
   let f = Array.from(e.clipboardData.files || [])[0];
   if (f) {
     e.preventDefault();
@@ -650,6 +651,7 @@ function detailPaste(e) {
   }
 }
 async function detailClipboard() {
+ try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
   try {
     let items = await navigator.clipboard.read();
     for (let i of items) {
@@ -974,11 +976,9 @@ async function shareChat() {
   }
 }
 
-async function importShortcut(manual = false) {
+async function importShortcut(manual = false, supplied) {
   try {
-    let t = manual
-      ? $("shortcutpaste").value
-      : await navigator.clipboard.readText();
+    let t = supplied ?? (manual ? $("shortcutpaste").value : await navigator.clipboard.readText());
     const { bytes, pdf, excel } = decodeShortcut(t);
     if (!pdf && !excel) {
       let html = new TextDecoder().decode(bytes);
@@ -1014,7 +1014,7 @@ function stockAlert() {
     return '<section><h3>Склад</h3><button onclick="go(4)">Загрузить остатки</button></section>';
   let f = stockPrefs(),
     rows = stockBase()
-      .filter((r) => r.qty === 0 || r.qty / r.pack < f.limit)
+      .filter((r) => r.qty === 0 || Math.floor(r.qty / r.pack) <= 30)
       .sort((a, b) => a.qty / a.pack - b.qty / b.pack);
   return (
     '<section class="stockalert"><h3>Дефицит на складе</h3><small>' +
@@ -1042,7 +1042,7 @@ function stockAlert() {
                     '<div class="alertrow"><span style="color:' +
                     (r.qty === 0
                       ? "#ff929b"
-                      : r.qty / r.pack < 5
+                      : Math.floor(r.qty / r.pack) === 0
                         ? "#ffab70"
                         : "#f4c36b") +
                     '">●</span><span>' +
@@ -1078,7 +1078,7 @@ function openShortage(cat = "Все") {
 }
 function stockPrefs() {
   return {
-    limit: 20,
+    limit: 30,
     cat: "Все",
     keg: false,
     bib: false,
@@ -1087,10 +1087,10 @@ function stockPrefs() {
     mode: "all",
     sort: "brand",
     ...s.stockFilters,
-    ...(s.stockFilters?.revision === 2
+    ...(s.stockFilters?.revision === 3
       ? {}
-      : { limit: 20, mode: "all", sort: "brand", keg: true, bib: true }),
-    revision: 2,
+      : { limit: 30, mode: "all", sort: "brand", keg: true, bib: true }),
+    revision: 3,
   };
 }
 let stockQuery = "";
@@ -1111,7 +1111,7 @@ function stockUI() {
     "<details " +
     (report ? "" : "open") +
     '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt" onchange="if(this.files[0])loadStock(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
+    stockSummary() + excludedStockUI() +
     stockChanges() +
     '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
     esc(stockQuery) +
@@ -1207,7 +1207,7 @@ function refreshStock() {
   document
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
-  $("stocksummary").innerHTML = stockSummary() + stockChanges();
+  $("stocksummary").innerHTML = stockSummary() + excludedStockUI() + stockChanges();
   $("stockresults").innerHTML = stockResults();
 }
 function stockAliases(rows) {
@@ -1230,7 +1230,7 @@ function stockAliases(rows) {
 }
 function stockBase() {
   let f = stockPrefs();
-  return (s.stockReport?.rows || [])
+  return effectiveStock()
     .filter(
       (r) =>
         (f.keg || !r.keg) &&
@@ -1324,7 +1324,7 @@ function stockSummary() {
       [
         "low",
         "Мало",
-        rows.filter((r) => r.qty > 0 && r.qty / r.pack < f.limit).length,
+        rows.filter((r) => r.qty > 0 && Math.floor(r.qty / r.pack) <= 30).length,
       ],
       ["zero", "Нет", rows.filter((r) => r.qty === 0).length],
     ]
@@ -1353,9 +1353,9 @@ function filteredStock() {
         r.name.toLowerCase().replace(/,/g, ".").includes(q) &&
         (f.mode === "all" ||
           (f.mode === "shortage" &&
-            (r.qty === 0 || r.qty / r.pack < f.limit)) ||
+            (r.qty === 0 || Math.floor(r.qty / r.pack) <= 30)) ||
           (f.mode === "available" && r.qty > 0) ||
-          (f.mode === "low" && r.qty > 0 && r.qty / r.pack < f.limit) ||
+          (f.mode === "low" && r.qty > 0 && Math.floor(r.qty / r.pack) <= 30) ||
           (f.mode === "zero" && r.qty === 0)),
     );
   return rows.sort((a, b) =>
@@ -1383,12 +1383,12 @@ function stockResults() {
     "</small></p>" +
     rows
       .map((r) => {
-        let low = r.qty / r.pack < f.limit,
+        let low = Math.floor(r.qty / r.pack) <= 30,
           tone =
             r.qty === 0
               ? "#ff929b"
               : low
-                ? r.qty / r.pack < 5
+                ? Math.floor(r.qty / r.pack) === 0
                   ? "#ffab70"
                   : "#f4c36b"
                 : "#66d5ac",
@@ -1417,13 +1417,13 @@ function stockResults() {
           (r.qty === 0
             ? "Нет в наличии"
             : low
-              ? r.qty / r.pack < 5
+              ? Math.floor(r.qty / r.pack) === 0
                 ? "Критический остаток"
                 : "Малый остаток"
               : "В наличии") +
           "</small></div><b>" +
           esc(r.name) +
-          '</b><div class="stocktop stocknumbers"><div><strong>' +
+          '</b><button onclick="excludeStock('+s.stockReport.rows.findIndex(x=>stockKey(x)===stockKey(r))+')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
           fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
           "</strong><small> " +
           (r.keg ? "кег" : r.cat === "BIB" ? "BIB" : "уп.") +
@@ -1585,6 +1585,7 @@ async function loadStock(file) {
   }
 }
 function stockPaste(e) {
+ const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
   let f = Array.from(e.clipboardData.files || [])[0],
     t = e.clipboardData.getData("text/plain");
   if (f || t) {
@@ -1595,6 +1596,7 @@ function stockPaste(e) {
   }
 }
 async function stockClipboard() {
+ try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
   try {
     let items = await navigator.clipboard.read();
     for (let item of items) {
@@ -1648,6 +1650,7 @@ async function copyStock() {
   }
 }
 function pasteDocs(e) {
+ const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
   let files = Array.from(e.clipboardData.files || []);
   if (!files.length)
     files = Array.from(e.clipboardData.items || [])
@@ -1673,6 +1676,7 @@ function dropDocs(e) {
   if (files.length) uploadDocs(files);
 }
 async function readClipboard() {
+ try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
   try {
     let items = await navigator.clipboard.read(),
       files = [];
@@ -4194,7 +4198,7 @@ function stockKey(row) {
   );
 }
 function currentStock() {
-  return (s.stockReport?.rows || []).filter(
+  return effectiveStock().filter(
     (r) => !productInfo(r.name).discontinued && !r.keg && !r.bib,
   );
 }
@@ -4691,6 +4695,13 @@ async function restoreDocuments(rows) {
     db.close();
   }
 }
+
+
+function shortcutCandidate(t){return /^(?:data:[^,]+;base64,|JVBERi0|UEsDB|0M8R4|PGh0bW|PCFET0|PGh0|77u)/.test(String(t||"").trim())||/<(?:html|table)\b/i.test(t||"");}
+function effectiveStock(){return stockAliases((s.stockReport?.rows||[]).filter(r=>!Object.hasOwn(s.stockExcluded||{},stockKey(r)))).filter(r=>!(productInfo(r.name).brand==="Flash"&&productInfo(r.name).volume===0.45));}
+function excludeStock(i){const r=s.stockReport?.rows[i];if(!r)return;const reason=prompt("Причина: не производится / дубликат / старый артикул / не мой ассортимент / ошибка / другое","Не производится");if(!reason?.trim())return;s.stockExcluded??={};s.stockExcluded[stockKey(r)]={name:r.name,reason:reason.trim(),date:new Date().toISOString()};save();render();}
+function restoreStock(i){const key=Object.keys(s.stockExcluded||{})[i];if(key!==undefined){delete s.stockExcluded[key];save();render();}}
+function excludedStockUI(){return '<details><summary>Исключённые товары</summary>'+Object.values(s.stockExcluded||{}).map((r,i)=>'<p>'+esc(r.name)+' · '+esc(r.reason)+' · '+esc(r.date)+' <button onclick="restoreStock('+i+')">Восстановить</button></p>').join("")+'</details>';}
 
 routeMigrateNotes();
 render();

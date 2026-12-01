@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot14-preview";
+const APP_VERSION = "0.12.0-pilot15-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2186,6 +2186,8 @@ function visitStart(i) {
   const day = routeDate(),
     r = routeRows(day)[i];
   if (!r) return;
+  const pending=visitCurrent();if(pending){if(pending.day!==day||pending.key!==routeKey(r)){alert("Сначала завершите текущий визит");return;}visitCollapsed=false;render();return;}
+  visitCollapsed=false;
   const { t, fm } = resolveShop(r),
     key = fitKey(r, t || fm);
   s.fitChecks ??= {};
@@ -2221,6 +2223,8 @@ function visitCurrent() {
 }
 function visitEnd(value) {
   const a = visitCurrent();
+  if(a&&!value){visitCollapsed=true;render();return;}
+  visitCollapsed=false;
   if (a) {
     const row = routeRows(a.day)[a.i],
       shop =
@@ -2260,7 +2264,7 @@ function routeCards() {
     rows
       .map((r, i) => ({ r, i }))
       .filter(({ r, i }) => {
-        if (visitCurrent()) return i === activeVisit.i;
+        if (visitCurrent()&&!visitCollapsed) return i === activeVisit.i;
         let st = r.status || "Не посещено";
         return (
           (routeFilter === "all" ||
@@ -2277,7 +2281,7 @@ function routeCards() {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
           note = routeGetNote(r);
-        if(!visitCurrent())return compactRouteRow(r,i,st,note);
+        if(!visitCurrent()||visitCollapsed)return compactRouteRow(r,i,st,note);
         return (
           '<section class="rtcard"><div class="rttop"><span class="rtnum">' +
           (i + 1) +
@@ -2348,14 +2352,15 @@ function routeRefresh() {
 function routeDateLabel(d){return esc(new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",weekday:"short"}));}
 function routeDateOptions(day){return Array.from({length:39},(_,i)=>{const d=monoDay(day,i-7),rows=routeRows(d),left=rows.filter(r=>!donePoint(r)).length;return '<button onclick="s.routeDay=\''+d+'\';save();render()" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin:0;padding:8px;background:'+(d===day?'#315e91':'transparent')+';color:inherit;border:0;border-bottom:1px solid #64748b33;border-radius:3px"><span style="display:inline-block;min-width:26px;text-align:center;border-radius:4px;background:'+(left?'#b94b45':rows.length?'#287a65':'transparent')+'">'+(left|| (rows.length?'✓':'–'))+'</span>'+routeDateLabel(d)+'</button>';}).join("");}
 
+let visitCollapsed=false;
 function routeUI() {
-  if (visitCurrent())
+  if (visitCurrent()&&!visitCollapsed)
     return (
       '<div class="pagehead">Активный визит</div><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
       routeCards() +
       "</div><section><h3>Завершить визит</h3><button onclick=\"visitEnd('Посещено')\">Посещено</button> <button onclick=\"visitEnd('Без заказа')\">Без заказа</button> <button onclick=\"visitEnd('Закрыто')\">Закрыто</button></section>"
     );
-  activeVisit = null;
+  if(!visitCurrent())activeVisit = null;
   let day = routeDate(),
     rows = routeRows(day),
     dow = new Date(day + "T12:00:00").getDay(),
@@ -2364,7 +2369,7 @@ function routeUI() {
     no = rows.filter((r) => r.status === "Без заказа").length,
     done = visited + closed + no;
   return (
-    '<section style="padding:8px 10px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · '+done+'/'+rows.length+'</b><small id="visitClock"></small></div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><details style="flex:1;min-width:0;position:relative;margin:0" id="routeDateMenu"><summary style="padding:8px;white-space:nowrap">'+routeDateLabel(day)+'</summary><div style="position:absolute;z-index:50;top:100%;left:0;width:240px;max-width:80vw;max-height:55vh;overflow:auto;background:#182334;color:#e5edf9;border:1px solid #64748b;border-radius:8px;padding:4px">'+routeDateOptions(day)+'</div></details><button style="width:auto;margin:0" onclick="routeShift(-1)">‹</button><button style="width:auto;margin:0" onclick="routeShift(1)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress><small>Осталось '+(rows.length-done)+' · Посещено '+visited+' · Закрыто '+closed+' · Без заказа '+no+'</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">'+[["all","Все"],["todo","Осталось"],["done","Обработано"]].map(([k,n])=>'<option value="'+k+'" '+(routeFilter===k?'selected':'')+'>'+n+'</option>').join("")+'</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" '+(!s.nearby&&s.routeSort!=="name"?'selected':'')+'>Обычный порядок</option><option value="distance" '+(s.nearby?'selected':'')+'>По расстоянию</option><option value="name" '+(!s.nearby&&s.routeSort==="name"?'selected':'')+'>По названию А–Я</option></select><input type="search" placeholder="Найти точку" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="'+esc(day)+'" onchange="if(this.value){s.routeDay=this.value;save();render()}">'+routePicker()+weekUI()+'</details></section><div id="routeCards">'+routeCards()+'</div>'
+    '<section style="padding:8px 10px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · '+done+'/'+rows.length+'</b><small id="visitClock"></small></div>'+(visitCurrent()?'<button onclick="visitCollapsed=false;render()">Продолжить визит · '+esc(routeRows(activeVisit.day)[activeVisit.i].name)+'</button>':'')+'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><details style="flex:1;min-width:0;position:relative;margin:0" id="routeDateMenu"><summary style="padding:8px;white-space:nowrap">'+routeDateLabel(day)+'</summary><div style="position:absolute;z-index:50;top:100%;left:0;width:240px;max-width:80vw;max-height:55vh;overflow:auto;background:#182334;color:#e5edf9;border:1px solid #64748b;border-radius:8px;padding:4px">'+routeDateOptions(day)+'</div></details><button style="width:auto;margin:0" onclick="routeShift(-1)">‹</button><button style="width:auto;margin:0" onclick="routeShift(1)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress><small>Осталось '+(rows.length-done)+' · Посещено '+visited+' · Закрыто '+closed+' · Без заказа '+no+'</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">'+[["all","Все"],["todo","Осталось"],["done","Обработано"]].map(([k,n])=>'<option value="'+k+'" '+(routeFilter===k?'selected':'')+'>'+n+'</option>').join("")+'</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" '+(!s.nearby&&s.routeSort!=="name"?'selected':'')+'>Обычный порядок</option><option value="distance" '+(s.nearby?'selected':'')+'>По расстоянию</option><option value="name" '+(!s.nearby&&s.routeSort==="name"?'selected':'')+'>По названию А–Я</option></select><input type="search" placeholder="Найти точку" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="'+esc(day)+'" onchange="if(this.value){s.routeDay=this.value;save();render()}">'+routePicker()+weekUI()+'</details></section><div id="routeCards">'+routeCards()+'</div>'
   );
 }
 function routeSave() {

@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview6";
+const APP_VERSION = "0.12.7-preview7";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -206,11 +206,11 @@ function shortcut(i, label) {
 function render() {
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 7, 10, 3, 4, 9]
+  $("nav").innerHTML = [0, 10, 12, 4, 9]
     .map(
       (i) =>
         '<button class="' +
-        (tab === i || (i === 9 && ![0, 7, 10, 3, 4].includes(tab))
+        (tab === i || (i === 9 && ![0, 10, 12, 4].includes(tab))
           ? "active"
           : "") +
         '" onclick="go(' +

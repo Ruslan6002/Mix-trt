@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.2-preview2";
+const APP_VERSION = "0.12.6-preview1";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2832,7 +2832,7 @@ function routeUI() {
     '</details></section><div id="routeCards">' +
     routeCards() +
     "</div>" +
-    dayStatsUI(day)
+    dayStatsUI(day) + routeSmartUI(day) + routeWeekAnalytics(day)
   );
 }
 function routeSave() {
@@ -5757,6 +5757,31 @@ function dayStats(day, now = Date.now()) {
     travelOver: travel.reduce((a, x) => a + Math.max(0, x.ms - 5 * 60000), 0),
   };
 }
+
+function routeEstimate(day,now=Date.now()){
+ const rows=routeRows(day),remaining=rows.map((r,i)=>({r,i})).filter(x=>!donePoint(x.r)),today=new Date(now).toLocaleDateString("sv-SE");
+ const duration=v=>Date.parse(v.endedAt)-Date.parse(v.startedAt);
+ const valid=(s.visitHistory||[]).filter(v=>!v.voided&&duration(v)>0&&duration(v)<3600000);
+ const avg=(a,f,def)=>a.length?a.reduce((sum,v)=>sum+f(v),0)/a.length:def;
+ const visitAvg=avg(valid.slice(-50),duration,690000),travelAvg=avg((s.travelHistory||[]).filter(v=>v.ms>0&&v.ms<3600000).slice(-50),v=>v.ms,300000);
+ const a=visitCurrent(),active=a?.day===day?a:null;
+ let ms=remaining.reduce((sum,x)=>{const own=valid.filter(v=>v.key===routeKey(x.r)).slice(-10),estimate=avg(own,duration,visitAvg);return sum+Math.max(0,estimate-(active?.i===x.i?now-Date.parse(active.startedAt):0));},0);
+ ms+=Math.max(0,remaining.length-(active?1:0))*travelAvg;
+ if(!active&&s.travelDay===day&&s.travelStarted)ms-=Math.min(travelAvg,Math.max(0,now-s.travelStarted));
+ const ranked=remaining.filter(x=>active?.i!==x.i).map(x=>{const tasks=s.tasks.filter(t=>!t.done&&t.shop===routeKey(x.r)),urgent=tasks.filter(t=>t.due&&t.due<=day).length,dist=distanceTo(x.r);return {...x,tasks:tasks.length,urgent,dist};}).sort((a,b)=>b.urgent-a.urgent||b.tasks-a.tasks||(Number.isFinite(a.dist)?a.dist:Infinity)-(Number.isFinite(b.dist)?b.dist:Infinity)||a.i-b.i);
+ return {remaining:remaining.length,ms:Math.max(0,ms),finish:today===day&&!s.closedDays?.[day]&&remaining.length?now+Math.max(0,ms):null,next:ranked[0],sample:valid.length};
+}
+function routeSmartUI(day){
+ const x=routeEstimate(day),n=x.next;
+ return '<details><summary>Умный маршрут</summary><label><input type="checkbox" '+(s.routeSmartDisabled?'':'checked')+' onchange="if(commitState({...s,routeSmartDisabled:!this.checked}))render()"> Рекомендации</label>'+(s.routeSmartDisabled?'': '<p>Осталось: '+x.remaining+' · Оценка времени: '+Math.ceil(x.ms/60000)+' мин</p>'+(x.finish?'<p>Ориентировочное окончание: '+new Date(x.finish).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})+'</p>':'')+'<small>История: '+x.sample+' визитов. При отсутствии истории: 11,5 мин визит, 5 мин переезд. Без учёта перерывов.</small>'+(n?'<p>Следующая точка: <b>'+esc(n.r.name)+'</b> · '+(n.urgent?'Срочные задачи: '+n.urgent:n.tasks?'Задачи: '+n.tasks:Number.isFinite(n.dist)?fmt(n.dist)+' км':'Порядок маршрута')+'</p>':''))+'</details>';
+}
+function routeWeekAnalytics(day){
+ const end=day,start=monoDay(day,-6),prevStart=monoDay(day,-13),prevEnd=monoDay(day,-7);
+ const calc=(a,b)=>{const visits=(s.visitHistory||[]).filter(v=>v.day>=a&&v.day<=b&&!v.voided),travel=(s.travelHistory||[]).filter(v=>v.day>=a&&v.day<=b),ms=visits.reduce((sum,v)=>sum+Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt)),0);return {count:visits.length,visited:visits.filter(v=>v.status==="Посещено").length,closed:visits.filter(v=>v.status==="Закрыто").length,no:visits.filter(v=>v.status==="Без заказа").length,avg:visits.length?ms/visits.length/60000:0,travel:travel.length?travel.reduce((sum,v)=>sum+v.ms,0)/travel.length/60000:0};};
+ const x=calc(start,end),p=calc(prevStart,prevEnd);
+ return '<details><summary>Аналитика за 7 дней</summary><small>'+start+' — '+end+'</small><p>Визиты: '+x.count+' (предыдущие 7 дней: '+p.count+')</p><p>Посещено: '+x.visited+' · Без заказа: '+x.no+' · Закрыто: '+x.closed+'</p><p>Средний визит: '+fmt(x.avg)+' мин (было '+fmt(p.avg)+')</p><p>Средний переезд: '+fmt(x.travel)+' мин (было '+fmt(p.travel)+')</p></details>';
+}
+
 function dayStatsUI(day) {
   const x = dayStats(day),
     mins = (v) => fmt(v / 60000) + " мин";

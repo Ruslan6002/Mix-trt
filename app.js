@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.2-preview";
+const APP_VERSION = "0.12.2-preview2";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2471,6 +2471,8 @@ function visitStart(i) {
     r = routeRows(day)[i],
     pending = visitCurrent();
   if (!r) return;
+  if(donePoint(r)){routeReview={day,key:routeKey(r)};render();window.scrollTo(0,0);return;}
+  routeReview=null;
   if (pending) {
     if (pending.day !== day || pending.key !== routeKey(r))
       return alert("Сначала завершите текущий визит");
@@ -2614,6 +2616,7 @@ function compactRouteRow(r, i, st, note) {
     "</details></div>"
   );
 }
+function reviewIndex(){return routeReview?.day===routeDate()?routeRows(routeDate()).findIndex(r=>routeKey(r)===routeReview.key&&donePoint(r)):-1;}
 function routeCards() {
   let rows = routeRows(routeDate()),
     fit = s.detail?.fit || [],
@@ -2622,6 +2625,7 @@ function routeCards() {
     rows
       .map((r, i) => ({ r, i }))
       .filter(({ r, i }) => {
+        if(reviewIndex()>=0)return i===reviewIndex();
         if (visitCurrent() && !visitCollapsed) return i === activeVisit.i;
         let st = r.status || "Не посещено";
         return (
@@ -2639,7 +2643,7 @@ function routeCards() {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
           note = routeGetNote(r);
-        if (!visitCurrent() || visitCollapsed)
+        if (reviewIndex()<0 && (!visitCurrent() || visitCollapsed))
           return compactRouteRow(r, i, st, note);
         return (
           '<section class="rtcard"><div class="rttop"><span class="rtnum">' +
@@ -2667,7 +2671,7 @@ function routeCards() {
           '">' +
           esc(st) +
           "</span></div>" +
-          (visitCurrent() ? visitTasks(r) : "") +
+          (visitCurrent() || reviewIndex()>=0 ? visitTasks(r) : "") +
           (note
             ? '<div class="rtmemo"><small>ВАЖНО · ЗАМЕТКА</small><div>' +
               esc(note) +
@@ -2685,7 +2689,7 @@ function routeCards() {
               : '<span class="rtgreen">Все группы были отмечены в отчёте</span>'
             : "<small>Нет однозначных данных</small>") +
           "</div></div>" +
-          (visitCurrent()
+          (visitCurrent() || reviewIndex()>=0
             ? fitAdvice(r, t, fm, i)
             : '<button onclick="visitStart(' + i + ')">Начать визит</button>') +
           '<details class="rtdetails"><summary>Заметка и действия' +
@@ -2749,8 +2753,11 @@ function routeDateOptions(day) {
   }).join("");
 }
 
+let routeReview=null;
 let visitCollapsed = Boolean(restoredUI.visitCollapsed);
 function routeUI() {
+  if(reviewIndex()>=0)return '<div class="pagehead">Завершённая точка</div><section><small id="visitClock"></small><p>Просмотр без нового визита</p><button onclick="routeReview=null;render()">← К маршруту</button></section><div id="routeCards">'+routeCards()+'</div>';
+  routeReview=null;
   if (visitCurrent() && !visitCollapsed)
     return (
       '<div class="pagehead">Активный визит</div><small id="geoStatus"></small><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +

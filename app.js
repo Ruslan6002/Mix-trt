@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview7";
+const APP_VERSION = "0.12.8-preview8";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({

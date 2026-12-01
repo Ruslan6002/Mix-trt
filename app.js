@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot5";
+const APP_VERSION = "0.12.0-pilot6";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -83,6 +83,26 @@ function go(i) {
   tab = i;
   render();
 }
+
+function mixBonusRows(){
+ const period=new Date().toLocaleDateString("sv-SE").slice(0,7), valid=s.detail?.period===period.slice(5)+"."+period.slice(0,4);
+ return [["BEER",28744],["Lipton",14372],["CSD",28744],["Flash",21558],["FIT",28744],["АКБ + дистрибуция",28744]].map(([name,base],i)=>{
+ const k=s.kpi.find(k=>k.name.toLowerCase()===name.toLowerCase());
+ const p=i<4?(valid&&k?.plan?100*k.fact/k.plan:null):(s.mixBonus?.[period]?.[i]??null);
+ return {name,base,p,amount:p===null?null:base*Math.min(100,Math.max(0,p))/100};
+ });
+}
+function mixBonusSet(i,v){
+ const period=new Date().toLocaleDateString("sv-SE").slice(0,7);
+ s.mixBonus??={};s.mixBonus[period]??={};
+ if(v==="")delete s.mixBonus[period][i];else if(Number.isFinite(+v)&&+v>=0)s.mixBonus[period][i]=+v;
+ save();render();
+}
+function mixBonusUI(){
+ const rows=mixBonusRows(),sum=rows.reduce((a,r)=>a+(r.amount??0),0);
+ return '<section><h3>Премия MIX TRT</h3><small>Предварительный пропорциональный расчёт до 100%. Шкала выплат ниже и выше 100% не подтверждена. Не прибавляется автоматически к общей зарплате во избежание двойного учёта.</small>'+rows.map((r,i)=>'<div class="task"><b>'+esc(r.name)+'</b><small> · '+fmt(r.base)+' ₸ за 100%</small>'+(i>=4?'<label>Выполнение, %</label><input type="number" min="0" value="'+(r.p??"")+'" onchange="mixBonusSet('+i+',this.value)">':'<p>'+ (r.p===null?'Нет актуальной детализации':fmt(r.p)+'%')+'</p>')+'<p>'+ (r.amount===null?'Нет данных':fmt(r.amount)+' ₸')+'</p></div>').join("")+'<h2>'+fmt(sum)+' ₸</h2><small>Из 150 906 ₸ · заполнено '+rows.filter(r=>r.p!==null).length+' из 6</small></section>';
+}
+
 function pay() {
   let p = s.pay;
   return (
@@ -249,7 +269,7 @@ function render() {
         .join("") || "Пока нет задач") +
       "</section>";
   } else if (tab === 5) {
-    h =
+    h = mixBonusUI() +
       '<section><h3>Расчёт начислений</h3><label>Импорт авторасчёта ЦОТ (Excel)</label><input type="file" accept=".xlsx" onchange="if(this.files[0])readPayroll(this.files[0])"><div id="payimport"></div>' +
       Object.entries({
         base: "Оклад, ₸",

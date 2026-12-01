@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot10-preview";
+const APP_VERSION = "0.12.0-pilot11-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -2265,7 +2265,7 @@ function routeCards() {
             .includes(routeQuery.toLowerCase())
         );
       })
-      .sort((a,b)=>s.nearby&&!activeVisit?Number(donePoint(a.r))-Number(donePoint(b.r))||(distanceTo(a.r)-distanceTo(b.r)||0):0)
+      .sort((a,b)=>activeVisit?0:s.nearby?Number(donePoint(a.r))-Number(donePoint(b.r))||(distanceTo(a.r)-distanceTo(b.r)||0):s.routeSort==="name"?Number(donePoint(a.r))-Number(donePoint(b.r))||a.r.name.localeCompare(b.r.name,"ru",{numeric:true,sensitivity:"base"}):0)
       .map(({ r, i }) => {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
@@ -2352,7 +2352,7 @@ function routeUI() {
     no = rows.filter((r) => r.status === "Без заказа").length,
     done = visited + closed + no;
   return (
-    '<div class="pagehead">Мой маршрут</div><section><h2 id="visitClock"></h2><button onclick="s.nearby=!s.nearby;save();render()">'+(s.nearby?'Обычный порядок':'По расстоянию')+'</button><small id="geoStatus"></small></section><section class="rthero"><div class="rttop"><div class="rtname"><small>Рабочий день</small><h3>' +
+    '<div class="pagehead">Мой маршрут</div><section><h2 id="visitClock"></h2><details><summary>Сортировка: '+(s.nearby?'По расстоянию':s.routeSort==="name"?'По названию':'Обычный порядок')+'</summary><button onclick="setRouteSort(\'distance\')">По расстоянию</button><button onclick="setRouteSort(\'name\')">По названию А–Я</button><button onclick="setRouteSort(\'default\')">Обычный порядок</button></details><small id="geoStatus"></small></section><section class="rthero"><div class="rttop"><div class="rtname"><small>Рабочий день</small><h3>' +
     esc(
       new Date(day + "T12:00:00").toLocaleDateString("ru-RU", {
         weekday: "long",
@@ -4709,6 +4709,7 @@ function excludedStockUI(){return '<details><summary>Исключённые то
 
 
 let routeLocation=null,geoWatch=null,geoGeneration=0;
+function setRouteSort(mode){s.routeSort=mode;s.nearby=mode==="distance";save();render();}
 function donePoint(r){return ["Посещено","Без заказа","Закрыто"].includes(r.status);}
 function distanceTo(r){const p=s.pointCoords?.[routeKey(r)];if(!p||!routeLocation)return Infinity;const rad=x=>x*Math.PI/180;const a=Math.sin(rad(p[0]-routeLocation[0])/2)**2+Math.cos(rad(p[0]))*Math.cos(rad(routeLocation[0]))*Math.sin(rad(p[1]-routeLocation[1])/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,a)));}
 function stopRouteGeo(){geoGeneration++;if(geoWatch!==null){navigator.geolocation.clearWatch(geoWatch);geoWatch=null;}routeLocation=null;}

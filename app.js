@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview1";
+const APP_VERSION = "0.12.7-preview2";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -302,7 +302,7 @@ function render() {
     h =
       '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
       [1, 2, 3, 4, 5, 6, 7, 8].map((i) => shortcut(i)).join("") +
-      '</div></section>'+priceCalcUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
+      '</div></section>'+priceBookUI()+priceCalcUI()+fitGuideUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
     h =
       '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' +
@@ -431,6 +431,7 @@ function render() {
   syncRouteGeo();
   syncRouteClock();
   priceCalcTotals();
+  priceBookSearch('');
 }
 
 let payrollRows = [];
@@ -1105,6 +1106,8 @@ async function importDocument(file) {
   const prefix = new TextDecoder().decode(bytes.slice(0, 1024));
   const name = file.name || "Отчёт";
   if (/^\s*%PDF-/.test(prefix.replace(/^\uFEFF/, ""))) {
+    const lines=await pricePdfLines(bytes.slice());
+    if(parsePricePDF(lines))return savePricePDF(lines,name);
     go(4);
     return loadStock(
       new File([bytes], /\.pdf$/i.test(name) ? name : name + ".pdf", {
@@ -4140,6 +4143,100 @@ function fitAdvice(r, t, fm, i) {
   return h + diotUI(key, day, eq) + equipment + "</details>";
 }
 
+
+async function pricePdfLines(data){
+      let lines=[];
+      const pdfjs = await import(
+        "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs"
+      );
+      pdfjs.GlobalWorkerOptions.workerSrc =
+        "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+      const pdf = await pdfjs.getDocument({
+        data: new Uint8Array(data),
+        isEvalSupported: false,
+      }).promise;
+      try {
+        if (pdf.numPages > 100) throw Error("Слишком много страниц");
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i),
+            tc = await page.getTextContent(),
+            groups = [];
+          for (const item of tc.items) {
+            if (!item.str?.trim()) continue;
+            let g = groups.find((g) => Math.abs(g.y - item.transform[5]) < 2);
+            if (!g) {
+              g = { y: item.transform[5], items: [] };
+              groups.push(g);
+            }
+            g.items.push(item);
+          }
+          for (const g of groups.sort((a, b) => b.y - a.y))
+            lines.push(
+              g.items
+                .sort((a, b) => a.transform[4] - b.transform[4])
+                .map((x) => x.str)
+                .join(" "),
+            );
+        }
+      } finally {
+        await pdf.destroy();
+      }
+
+ return lines;
+}
+
+function parsePricePDF(lines){
+ const header=lines.some(l=>/прайс-лист\s+mix/i.test(l))&&lines.some(l=>/цена,\s*KZT/i.test(l)&&/шт\.\/уп\./i.test(l));
+ if(!header)return null;
+ const rows=[];
+ for(const l of lines){
+ const m=l.trim().match(/^(.+?)\s+(\d+(?:[.,]\d+)?|—)\s+(\d+|—)\s+(\d+[.,]\d{2})$/u);
+ if(!m)continue;
+ const price=Number(m[4].replace(",",".")),pack=m[3]==="—"?null:Number(m[3]),volume=m[2]==="—"?null:Number(m[2].replace(",","."));
+ if(!Number.isFinite(price)||price<0||pack!==null&&pack<1)throw Error("Некорректная строка прайса");
+ rows.push({name:m[1],volume,pack,price,multi:/мультипак/i.test(m[1])});
+ }
+ if(!rows.length)throw Error("Не найдены цены в прайсе");
+ return rows;
+}
+async function savePricePDF(lines,name){
+ const rows=parsePricePDF(lines);if(!rows)throw Error("Нужен текстовый PDF в формате Прайс-лист MIX");
+ if(s.priceBook&&!confirm("Заменить текущий прайс? Новых позиций: "+rows.length))return;
+ if(!commitState({...s,priceBook:{name,rows,importedAt:new Date().toISOString()}}))return;
+ go(9);
+}
+async function priceImport(file){try{await savePricePDF(await pricePdfLines(await checkedBytes(file)),file.name);}catch(e){alert(e.message);}}
+function priceBookUI(){
+ return '<section><h3>Прайс</h3><small>'+esc(s.priceBook?.name||"Прайс не загружен")+' · '+(s.priceBook?.rows?.length||0)+' позиций</small><label>Обновить прайс PDF</label><input type="file" accept=".pdf" onchange="if(this.files[0])priceImport(this.files[0])"><label>Поиск товара</label><input placeholder="Название или объём" oninput="priceBookSearch(this.value)"><div id="priceBookResults"></div></section>';
+}
+function priceBookSearch(q){
+ const el=$("priceBookResults");if(!el)return;
+ const query=q.trim().toLowerCase().replace(/,/g,".");
+ el.innerHTML=(s.priceBook?.rows||[]).map((r,i)=>({r,i})).filter(({r})=>(r.name+" "+(r.volume??"")).toLowerCase().includes(query)).slice(0,30).map(({r,i})=>'<div class="task"><b>'+esc(r.name)+' '+esc(r.volume??"")+'</b><small> · '+fmt(r.price)+' ₸'+(r.pack?' · '+r.pack+' шт./уп.':'')+'</small><button onclick="priceBookAdd('+i+')">В калькулятор</button></div>').join("")||"<small>Нет товаров</small>";
+}
+function priceBookAdd(i){
+ const r=s.priceBook?.rows[i];if(!r)return;
+ const item={name:r.name+" "+(r.volume??"")+(r.multi?" (комплект)":""),price:String(r.price),qty:"1",pack:r.multi||!r.pack?"":String(r.pack),mode:"unit",multi:r.multi,unknownPack:!r.pack||r.multi};
+ if(priceCalcRows.length===1&&!priceCalcRows[0].name&&!priceCalcRows[0].price)priceCalcRows[0]=item;else priceCalcRows.push(item);
+ priceCalcRefresh();
+}
+let fitGuideDoors="1d",fitGuideType="pepsi",fitGuideSection="beer";
+function fitGuideUI(){
+ return '<section><h3>Справочник FIT · Urban</h3><small>Ноябрь 2026 · Жезказган</small><select onchange="fitGuideSection=this.value;fitGuideRefresh()"><option value="beer" '+(fitGuideSection==="beer"?"selected":"")+'>Beer</option><option value="non" '+(fitGuideSection==="non"?"selected":"")+'>NonAlco</option></select><div id="fitGuideBody">'+fitGuideBody()+'</div></section>';
+}
+function fitGuideRefresh(){const el=$("fitGuideBody");if(el)el.innerHTML=fitGuideBody();}
+function fitGuideBody(){
+ const group=(name,items,note="")=>'<details open><summary>'+esc(name)+'</summary>'+items.map(([n,v])=>'<div class="task"><b>'+esc(n)+'</b><small> · '+esc(v)+'</small></div>').join("")+(note?'<small>'+esc(note)+'</small>':'')+'</details>';
+ if(fitGuideSection==="beer"){
+ const d=fitGuideDoors,none=d==="none",two=d==="2d";
+ const names=["Большая Кружка Мягкое","Жатецкий Гусь экспортное","Жатецкий Гусь крепкое","Жатецкий Гусь классический","Carlsberg банка","Holsten Light банка"],counts=two?[6,4,3,7,2,3]:[4,3,2,4,1,2];
+ const focus=["Carlsberg бутылка","Holsten Light бутылка","1664 Blanc бутылка","Garage Black Cherry бутылка","1664 Blanc банка","Holsten Premium банка","Garage Hardcore Mango банка","Жатецкий Гусь мягкое банка","Somersby Blackberry банка",...(two?["Somersby Strawberry-Kiwi банка","Holsten Premium бутылка"]:[])];
+ return '<label>Пивное ХО</label><select onchange="fitGuideDoors=this.value;fitGuideRefresh()">'+[["1d","1 дверь"],["2d","2 двери"],["none","Без ХО"]].map(([v,n])=>'<option value="'+v+'" '+(v===d?"selected":"")+'>'+n+'</option>').join("")+'</select>'+group("Национальная группа · "+(none?92:30)+"%",names.map((n,i)=>[n,none?"OSA":counts[i]+" фейс."]),"Все 6 SKU, без отклонений.")+(!none?group("Focus · 20%",focus.map(n=>[n,"SKU"]),two?"11 SKU":"9 SKU, допускается отсутствие 3. Вкусы Garage и Somersby — региональная настройка.")+group("NPD · 15%",[["Garage Raspberry Currant бутылка","SKU"],["Garage Hardcore Soju банка","SKU"]],"Оба обязательны."):"")+group("AFB · "+(none?5:11)+"%",[["Жатецкий Гусь №0 пшеничное ИЛИ светлое","1 SKU"]],"Carlsberg 0.0 не обязателен в Жезказгане.")+(!none?group("Другие критерии", [["Лидирование в дверях","3%"],["Лучшее место","3%"],["Планограмма","5%"],["Наполненность ≥80%","5%"],["Ценники ≥70%","5%"],["FEFO","3%"]]):group("FEFO",[["Чистый, неповреждённый продукт","3%"]]));
+ }
+ const t=fitGuideType;
+ return '<label>ХО NonAlco</label><select onchange="fitGuideType=this.value;fitGuideRefresh()">'+[["pepsi","Pepsi / Lipton"],["flex","Flex 400"],["flash","Flash"],["none","Без ХО"]].map(([v,n])=>'<option value="'+v+'" '+(v===t?"selected":"")+'>'+n+'</option>').join("")+'</select>'+fitRules(t,"").map(g=>group(g.label+" · "+g.max+"%",[...g.items.map(x=>[x.label.replace(/0,43 \/ 0,45 л/g,"0,43 л"),fitFacing(g,x.label,t,"")||"SKU"]),...(g.key==="csd"&&["pepsi","flex"].includes(t)?[["7UP 1 л","1 фейс."]]:[])])).join("");
+}
+
 let priceCalcRows=[{name:"",price:"",qty:"1",pack:"1",mode:"unit"}],priceCalcCons=false;
 function priceCalcUI(){
  return '<section id="priceCalc"><h3>Калькулятор прайса</h3><label>Тип оплаты</label><select onchange="priceCalcCons=this.value===\'cons\';priceCalcTotals()"><option value="normal" '+(!priceCalcCons?'selected':'')+'>Обычная цена</option><option value="cons" '+(priceCalcCons?'selected':'')+'>Консигнация (+5 ₸/шт.)</option></select>'+priceCalcRows.map((r,i)=>'<div class="task"><label>Товар</label><input placeholder="Название товара" value="'+esc(r.name)+'" oninput="priceCalcRows['+i+'].name=this.value"><label>Цена за штуку, ₸</label><input type="number" min="0" step="0.01" value="'+esc(r.price)+'" oninput="priceCalcSet('+i+',\'price\',this.value)"><label>Количество</label><input type="number" min="0" step="1" value="'+esc(r.qty)+'" oninput="priceCalcSet('+i+',\'qty\',this.value)"><select onchange="priceCalcSet('+i+',\'mode\',this.value);priceCalcRefresh()"><option value="unit" '+(r.mode==="unit"?'selected':'')+'>Штуки</option><option value="pack" '+(r.mode==="pack"?'selected':'')+'>Упаковки</option></select>'+(r.mode==="pack"?'<label>Штук в упаковке</label><input type="number" min="1" step="1" value="'+esc(r.pack)+'" oninput="priceCalcSet('+i+',\'pack\',this.value)">':'')+'<p id="priceLine'+i+'"></p><button onclick="priceCalcRows.splice('+i+',1);priceCalcRefresh()">Удалить позицию</button></div>').join("")+'<button onclick="priceCalcRows.push({name:\'\',price:\'\',qty:\'1\',pack:\'1\',mode:\'unit\'});priceCalcRefresh()">+ Добавить товар</button><div id="priceCalcTotal"></div></section>';
@@ -4148,7 +4245,7 @@ function priceCalcSet(i,k,v){priceCalcRows[i][k]=v;priceCalcTotals();}
 function priceCalcRefresh(){const el=$("priceCalc");if(el){el.outerHTML=priceCalcUI();priceCalcTotals();}}
 function priceCalcTotals(){
  let total=0,units=0,invalid=false;
- priceCalcRows.forEach((r,i)=>{const p=Number(r.price),q=Number(r.qty),pack=r.mode==="pack"?Number(r.pack):1,ok=r.price!==""&&r.qty!==""&&Number.isFinite(p)&&p>=0&&Number.isInteger(q)&&q>=0&&Number.isInteger(pack)&&pack>0,n=ok?q*pack:0,sum=ok?Math.round((p+(priceCalcCons?5:0))*n*100)/100:0;invalid ||= !ok;total+=sum;units+=n;const el=$("priceLine"+i);if(el)el.textContent=ok?n+" шт. · "+fmt(sum)+" ₸":"Введите корректную цену и количество";});
+ priceCalcRows.forEach((r,i)=>{const p=Number(r.price),q=Number(r.qty),pack=r.mode==="pack"?Number(r.pack):1,ok=r.price!==""&&r.qty!==""&&Number.isFinite(p)&&p>=0&&Number.isInteger(q)&&q>=0&&Number.isInteger(pack)&&pack>0,n=ok?q*pack:0,sum=ok?Math.round((p+(priceCalcCons?5*(r.multi?4:1):0))*n*100)/100:0;invalid ||= !ok;total+=sum;units+=n*(r.multi?4:1);const el=$("priceLine"+i);if(el)el.textContent=ok?n+" шт. · "+fmt(sum)+" ₸":"Введите корректную цену и количество";});
  const el=$("priceCalcTotal");if(el)el.innerHTML="<p>Единиц: "+units+" · Надбавка: "+fmt(priceCalcCons?units*5:0)+" ₸</p><h2>Итого: "+fmt(total)+" ₸</h2>"+(invalid?"<small>Незаполненные позиции не включены.</small>":"");
 }
 
@@ -4274,6 +4371,7 @@ function validateMix(v) {
         ))
     )
       fail();
+  if(v.priceBook!==undefined&&(!object(v.priceBook)||!Array.isArray(v.priceBook.rows)||!v.priceBook.rows.every(r=>object(r)&&typeof r.name==="string"&&Number.isFinite(r.price)&&r.price>=0&&(r.pack===null||Number.isInteger(r.pack)&&r.pack>0))))fail();
   if (!v.tasks.every((t) => object(t) && typeof t.name === "string")) fail();
   if (
     v.pay !== undefined &&

@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot7-preview";
+const APP_VERSION = "0.12.0-pilot8-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -355,6 +355,7 @@ function render() {
       : "") + '<section><button onclick="importShortcut()">Импорт из буфера</button><details><summary>Вставить код вручную</summary><textarea id="globalpaste"></textarea><button onclick="importShortcut(true,document.getElementById(\'globalpaste\').value)">Обработать</button></details></section>' + h;
   bindLabels();
   restoreView();
+  updateRouteClock(); syncRouteGeo();
 }
 
 let payrollRows = [];
@@ -2191,6 +2192,7 @@ function visitStart(i) {
   const checkKey = shelfHistoryKey(key, day);
   if (!s.fitChecks[checkKey])
     s.fitChecks[checkKey] = { ...fitSnapshot(key, day, s.fitChecks) };
+  if(s.travelStarted){s.travelHistory??=[];s.travelHistory.push({day,ms:Date.now()-s.travelStarted});delete s.travelStarted;}
   activeVisit = {
     day,
     i,
@@ -2236,6 +2238,7 @@ function visitEnd(value) {
       s.routes[a.day][a.i].status = value;
     }
   }
+  if(a&&value)s.travelStarted=Date.now();
   activeVisit = null;
   s.activeVisit = null;
   save();
@@ -2262,6 +2265,7 @@ function routeCards() {
             .includes(routeQuery.toLowerCase())
         );
       })
+      .sort((a,b)=>s.nearby&&!activeVisit?Number(donePoint(a.r))-Number(donePoint(b.r))||(distanceTo(a.r)-distanceTo(b.r)||0):0)
       .map(({ r, i }) => {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
@@ -2272,7 +2276,7 @@ function routeCards() {
           '</span><div class="rtname"><b>' +
           esc(r.name) +
           "</b>" +
-          (r.address ? "<small>" + esc(r.address) + "</small>" : "") +
+          (r.address ? "<small>" + esc(r.address) + "</small>" : "") + (s.nearby&&Number.isFinite(distanceTo(r))?"<small>"+fmt(distanceTo(r))+" км</small>":"") + '<button onclick="capturePoint('+i+')">Запомнить GPS точки</button>' +
           '</div><span class="rtstatus ' +
           (st === "Посещено"
             ? "rtgreen"
@@ -2335,7 +2339,7 @@ function routeRefresh() {
 function routeUI() {
   if (visitCurrent())
     return (
-      '<div class="pagehead">Активный визит</div><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
+      '<div class="pagehead">Активный визит</div><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
       routeCards() +
       "</div><section><h3>Завершить визит</h3><button onclick=\"visitEnd('Посещено')\">Посещено</button> <button onclick=\"visitEnd('Без заказа')\">Без заказа</button> <button onclick=\"visitEnd('Закрыто')\">Закрыто</button></section>"
     );
@@ -2348,7 +2352,7 @@ function routeUI() {
     no = rows.filter((r) => r.status === "Без заказа").length,
     done = visited + closed + no;
   return (
-    '<div class="pagehead">Мой маршрут</div><section class="rthero"><div class="rttop"><div class="rtname"><small>Рабочий день</small><h3>' +
+    '<div class="pagehead">Мой маршрут</div><section><h2 id="visitClock"></h2><button onclick="s.nearby=!s.nearby;save();render()">'+(s.nearby?'Обычный порядок':'По расстоянию')+'</button><small id="geoStatus"></small></section><section class="rthero"><div class="rttop"><div class="rtname"><small>Рабочий день</small><h3>' +
     esc(
       new Date(day + "T12:00:00").toLocaleDateString("ru-RU", {
         weekday: "long",
@@ -4702,6 +4706,19 @@ function effectiveStock(){return stockAliases((s.stockReport?.rows||[]).filter(r
 function excludeStock(i){const r=s.stockReport?.rows[i];if(!r)return;const reason=prompt("Причина: не производится / дубликат / старый артикул / не мой ассортимент / ошибка / другое","Не производится");if(!reason?.trim())return;s.stockExcluded??={};s.stockExcluded[stockKey(r)]={name:r.name,reason:reason.trim(),date:new Date().toISOString()};save();render();}
 function restoreStock(i){const key=Object.keys(s.stockExcluded||{})[i];if(key!==undefined){delete s.stockExcluded[key];save();render();}}
 function excludedStockUI(){return '<details><summary>Исключённые товары</summary>'+Object.values(s.stockExcluded||{}).map((r,i)=>'<p>'+esc(r.name)+' · '+esc(r.reason)+' · '+esc(r.date)+' <button onclick="restoreStock('+i+')">Восстановить</button></p>').join("")+'</details>';}
+
+
+let routeLocation=null,geoWatch=null,geoGeneration=0;
+function donePoint(r){return ["Посещено","Без заказа","Закрыто"].includes(r.status);}
+function distanceTo(r){const p=s.pointCoords?.[routeKey(r)];if(!p||!routeLocation)return Infinity;const rad=x=>x*Math.PI/180;const a=Math.sin(rad(p[0]-routeLocation[0])/2)**2+Math.cos(rad(p[0]))*Math.cos(rad(routeLocation[0]))*Math.sin(rad(p[1]-routeLocation[1])/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,a)));}
+function stopRouteGeo(){geoGeneration++;if(geoWatch!==null){navigator.geolocation.clearWatch(geoWatch);geoWatch=null;}routeLocation=null;}
+function syncRouteGeo(){const el=$("geoStatus");if(document.hidden||!el||!s.nearby){stopRouteGeo();return;}if(!navigator.geolocation){el.textContent="GPS недоступен";return;}el.textContent=routeLocation?"GPS активен · расстояние по прямой":"Получаю GPS…";if(geoWatch!==null)return;const token=++geoGeneration;geoWatch=navigator.geolocation.watchPosition(p=>{if(token!==geoGeneration||document.hidden||!$("geoStatus"))return;const next=[p.coords.latitude,p.coords.longitude];if(routeLocation&&Math.abs(next[0]-routeLocation[0])+Math.abs(next[1]-routeLocation[1])<0.0002)return;routeLocation=next;render();},()=>{if(token===geoGeneration&&$("geoStatus"))$("geoStatus").textContent="Нет доступа к GPS";},{enableHighAccuracy:false,maximumAge:30000,timeout:15000});}
+function capturePoint(i){const r=routeRows(routeDate())[i];if(!r||document.hidden)return;if(!navigator.geolocation)return alert("GPS недоступен");if(!confirm("Вы сейчас у этой торговой точки?"))return;navigator.geolocation.getCurrentPosition(p=>{if(document.hidden)return;s.pointCoords??={};s.pointCoords[routeKey(r)]=[p.coords.latitude,p.coords.longitude];save();render();},()=>alert("Не удалось получить GPS"),{enableHighAccuracy:false,timeout:15000,maximumAge:0});}
+function updateRouteClock(){const el=$("visitClock");if(!el)return;const a=visitCurrent(),start=a?Date.parse(a.startedAt):s.travelStarted;if(!start){el.textContent="Таймер не запущен";return;}const sec=Math.max(0,Math.floor((Date.now()-start)/1000));el.textContent=(a?"В точке: ":"Переезд: ")+Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");el.style.color=sec>(a?780:300)?"#ff929b":a&&sec>=600?"#f4c36b":"#66d5ac";}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRouteGeo();else{syncRouteGeo();updateRouteClock();}});
+window.addEventListener("pagehide",stopRouteGeo);
+window.addEventListener("pageshow",syncRouteGeo);
+setInterval(()=>{if(!document.hidden)updateRouteClock();},1000);
 
 routeMigrateNotes();
 render();

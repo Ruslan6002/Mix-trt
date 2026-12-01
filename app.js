@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview2";
+const APP_VERSION = "0.12.7-preview3";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -4207,12 +4207,12 @@ async function savePricePDF(lines,name){
 }
 async function priceImport(file){try{await savePricePDF(await pricePdfLines(await checkedBytes(file)),file.name);}catch(e){alert(e.message);}}
 function priceBookUI(){
- return '<section><h3>Прайс</h3><small>'+esc(s.priceBook?.name||"Прайс не загружен")+' · '+(s.priceBook?.rows?.length||0)+' позиций</small><label>Обновить прайс PDF</label><input type="file" accept=".pdf" onchange="if(this.files[0])priceImport(this.files[0])"><label>Поиск товара</label><input placeholder="Название или объём" oninput="priceBookSearch(this.value)"><div id="priceBookResults"></div></section>';
+ return '<section><h3>Прайс</h3><small>'+esc(s.priceBook?.name||"Прайс не загружен")+' · '+(s.priceBook?.rows?.length||0)+' позиций</small><details><summary>Обновить прайс PDF</summary><input type="file" accept=".pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><label>Поиск товара</label><input placeholder="Название или объём" oninput="priceBookSearch(this.value)"><div id="priceBookResults" style="max-height:300px;overflow:auto"></div></section>';
 }
 function priceBookSearch(q){
  const el=$("priceBookResults");if(!el)return;
  const query=q.trim().toLowerCase().replace(/,/g,".");
- el.innerHTML=(s.priceBook?.rows||[]).map((r,i)=>({r,i})).filter(({r})=>(r.name+" "+(r.volume??"")).toLowerCase().includes(query)).slice(0,30).map(({r,i})=>'<div class="task"><b>'+esc(r.name)+' '+esc(r.volume??"")+'</b><small> · '+fmt(r.price)+' ₸'+(r.pack?' · '+r.pack+' шт./уп.':'')+'</small><button onclick="priceBookAdd('+i+')">В калькулятор</button></div>').join("")||"<small>Нет товаров</small>";
+ el.innerHTML=(s.priceBook?.rows||[]).map((r,i)=>({r,i})).filter(({r})=>query.split(/\s+/).every(w=>(r.name+" "+(r.volume??"")).toLowerCase().replace(/,/g,".").includes(w))).slice(0,30).map(({r,i})=>'<div class="task"><b>'+esc(r.name)+' '+esc(r.volume??"")+'</b><small> · '+fmt(r.price)+' ₸'+(r.pack?' · '+r.pack+' шт./уп.':'')+'</small><button onclick="priceBookAdd('+i+')">+ Добавить</button></div>').join("")||"<small>Нет товаров</small>";
 }
 function priceBookAdd(i){
  const r=s.priceBook?.rows[i];if(!r)return;
@@ -4226,7 +4226,7 @@ function fitGuideUI(){
 }
 function fitGuideRefresh(){const el=$("fitGuideBody");if(el)el.innerHTML=fitGuideBody();}
 function fitGuideBody(){
- const group=(name,items,note="")=>'<details open><summary>'+esc(name)+'</summary>'+items.map(([n,v])=>'<div class="task"><b>'+esc(n)+'</b><small> · '+esc(v)+'</small></div>').join("")+(note?'<small>'+esc(note)+'</small>':'')+'</details>';
+ const group=(name,items,note="")=>'<details open style="margin:12px 0;border:1px solid #526176;border-radius:12px;padding:10px"><summary style="font-size:18px;font-weight:750;padding:6px 0">'+esc(name)+'</summary>'+items.map(([n,v])=>'<div style="display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #52617655"><b style="font-size:16px;line-height:1.3">'+esc(n)+'</b><div style="text-align:center;background:#233b58;color:#dbeaff;border-radius:10px;padding:8px 3px">'+( /^\d+\s+фейс/.test(v)?'<strong style="font-size:32px;line-height:1">'+esc(v.split(" ")[0])+'</strong><div style="font-size:11px">фейсингов</div>':'<strong style="font-size:18px">'+esc(v)+'</strong>')+'</div></div>').join("")+(note?'<p style="font-size:14px;line-height:1.4">'+esc(note)+'</p>':'')+'</details>';
  if(fitGuideSection==="beer"){
  const d=fitGuideDoors,none=d==="none",two=d==="2d";
  const names=["Большая Кружка Мягкое","Жатецкий Гусь экспортное","Жатецкий Гусь крепкое","Жатецкий Гусь классический","Carlsberg банка","Holsten Light банка"],counts=two?[6,4,3,7,2,3]:[4,3,2,4,1,2];
@@ -4239,8 +4239,9 @@ function fitGuideBody(){
 
 let priceCalcRows=[{name:"",price:"",qty:"1",pack:"1",mode:"unit"}],priceCalcCons=false;
 function priceCalcUI(){
- return '<section id="priceCalc"><h3>Калькулятор прайса</h3><label>Тип оплаты</label><select onchange="priceCalcCons=this.value===\'cons\';priceCalcTotals()"><option value="normal" '+(!priceCalcCons?'selected':'')+'>Обычная цена</option><option value="cons" '+(priceCalcCons?'selected':'')+'>Консигнация (+5 ₸/шт.)</option></select>'+priceCalcRows.map((r,i)=>'<div class="task"><label>Товар</label><input placeholder="Название товара" value="'+esc(r.name)+'" oninput="priceCalcRows['+i+'].name=this.value"><label>Цена за штуку, ₸</label><input type="number" min="0" step="0.01" value="'+esc(r.price)+'" oninput="priceCalcSet('+i+',\'price\',this.value)"><label>Количество</label><input type="number" min="0" step="1" value="'+esc(r.qty)+'" oninput="priceCalcSet('+i+',\'qty\',this.value)"><select onchange="priceCalcSet('+i+',\'mode\',this.value);priceCalcRefresh()"><option value="unit" '+(r.mode==="unit"?'selected':'')+'>Штуки</option><option value="pack" '+(r.mode==="pack"?'selected':'')+'>Упаковки</option></select>'+(r.mode==="pack"?'<label>Штук в упаковке</label><input type="number" min="1" step="1" value="'+esc(r.pack)+'" oninput="priceCalcSet('+i+',\'pack\',this.value)">':'')+'<p id="priceLine'+i+'"></p><button onclick="priceCalcRows.splice('+i+',1);priceCalcRefresh()">Удалить позицию</button></div>').join("")+'<button onclick="priceCalcRows.push({name:\'\',price:\'\',qty:\'1\',pack:\'1\',mode:\'unit\'});priceCalcRefresh()">+ Добавить товар</button><div id="priceCalcTotal"></div></section>';
+ return '<section id="priceCalc"><h3>Корзина · '+priceCalcRows.length+' поз.</h3><label>Тип оплаты</label><select onchange="priceCalcCons=this.value===\'cons\';priceCalcTotals()"><option value="normal" '+(!priceCalcCons?'selected':'')+'>Обычная цена</option><option value="cons" '+(priceCalcCons?'selected':'')+'>Консигнация (+5 ₸/шт.)</option></select>'+priceCalcRows.map((r,i)=>'<div class="task" style="padding:10px 0"><div style="display:flex;align-items:center;gap:8px"><input aria-label="Товар" placeholder="Название товара" value="'+esc(r.name)+'" oninput="priceCalcRows['+i+'].name=this.value"><button aria-label="Удалить товар" style="width:auto;flex-shrink:0" onclick="priceCalcRows.splice('+i+',1);priceCalcRefresh()">×</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Цена, ₸</label><input type="number" min="0" step=".01" value="'+esc(r.price)+'" oninput="priceCalcSet('+i+',\'price\',this.value)"></div><div><label>Единица</label><select onchange="priceCalcSet('+i+',\'mode\',this.value);priceCalcRefresh()"><option value="unit" '+(r.mode==="unit"?'selected':'')+'>Шт.</option><option value="pack" '+(r.mode==="pack"?'selected':'')+'>Уп.</option></select></div></div>'+(r.mode==="pack"?'<label>Штук в упаковке</label><input type="number" min="1" step="1" value="'+esc(r.pack)+'" oninput="priceCalcSet('+i+',\'pack\',this.value)">':'')+'<label>Количество</label><div style="display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center"><button onclick="priceStep('+i+',-1)">−</button><input aria-label="Количество" type="number" min="0" step="1" value="'+esc(r.qty)+'" oninput="priceCalcSet('+i+',\'qty\',this.value)"><button onclick="priceStep('+i+',1)">+</button></div><p style="font-size:20px;font-weight:700;text-align:right" id="priceLine'+i+'"></p></div>').join("")+'<button onclick="priceCalcRows.push({name:\'\',price:\'\',qty:\'1\',pack:\'1\',mode:\'unit\'});priceCalcRefresh()">+ Ввести вручную</button> <button onclick="if(confirm(\'Очистить корзину?\')){priceCalcRows=[];priceCalcRefresh()}">Очистить</button><div id="priceCalcTotal" style="position:sticky;bottom:0;background:var(--card,#19212c);padding:12px;border-radius:12px;z-index:2"></div></section>';
 }
+function priceStep(i,n){priceCalcRows[i].qty=String(Math.max(0,Math.floor(Number(priceCalcRows[i].qty)||0)+n));priceCalcRefresh();}
 function priceCalcSet(i,k,v){priceCalcRows[i][k]=v;priceCalcTotals();}
 function priceCalcRefresh(){const el=$("priceCalc");if(el){el.outerHTML=priceCalcUI();priceCalcTotals();}}
 function priceCalcTotals(){

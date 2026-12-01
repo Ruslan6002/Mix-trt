@@ -9,6 +9,7 @@ async function check(name, fn) {
 async function main() {
   const h = createHarness(),
     run = h.run;
+  run("s.routeDay=\'2026-11-28\'");
   for (const header of [6, 7, 10])
     await check(
       "FIT header row " + header + " includes the first store",
@@ -184,7 +185,7 @@ async function main() {
   });
   await check("exact SKU volumes remain separate in stock", () => {
     run(
-      "s.stockReport={rows:parseStock(['Flash Up Energy бан 0.43*24, бан 50,000','Flash Up Energy бан 0.45*24, бан 30,000'])}",
+      "s.stockReport={rows:parseStock(['Flash Up Energy бан 0.43*24, бан 50,000','Flash Up Energy Ultra бан 0.25*24, бан 30,000'])}",
     );
     assert.equal(run("stockBase().length"), 2);
   });

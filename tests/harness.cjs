@@ -47,7 +47,16 @@ function createHarness(options = {}) {
     xlsx: require("xlsx"),
     structuredClone,
     console,
-    Date,
+    Date:
+      options.Date ||
+      class extends Date {
+        constructor(...args) {
+          super(...(args.length ? args : ["2026-11-28T10:00:00Z"]));
+        }
+        static now() {
+          return new Date("2026-11-28T10:00:00Z").getTime();
+        }
+      },
     File,
     Blob,
     Uint8Array,
@@ -58,12 +67,16 @@ function createHarness(options = {}) {
     window,
     requestAnimationFrame: (fn) => fn(),
     setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
     localStorage: api(storage),
     sessionStorage: api(session),
     alert: (m) => alerts.push(m),
     confirm: () => (answers.length ? answers.shift() : true),
     prompt: () => options.year || "2026",
     navigator: {
+      ...(options.navigator || {}),
       clipboard: {
         readText: async () => options.clipboard || "",
         writeText: async (t) => (options.clipboard = t),

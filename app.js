@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.0-pilot15-preview";
+const APP_VERSION = "0.12.1-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -13,9 +13,11 @@ const initial = {
   pay: { base: 0, bonus: 0, ho: 0, km: 0, norm: 0, price: 0, amort: 0 },
 };
 let s,
+  persistedRaw = null,
   storageProblem = "";
 try {
   let raw = localStorage.getItem("mix-v1");
+  persistedRaw = raw;
   s = raw ? validateMix(JSON.parse(raw)) : structuredClone(initial);
 } catch (e) {
   s = structuredClone(initial);
@@ -69,7 +71,15 @@ function save() {
     return false;
   }
   try {
-    localStorage.setItem("mix-v1", JSON.stringify(s));
+    if (localStorage.getItem("mix-v1") !== persistedRaw) {
+      alert(
+        "Данные изменились в другой вкладке. Обновите страницу перед сохранением, чтобы не перезаписать новую версию данных.",
+      );
+      return false;
+    }
+    const raw = JSON.stringify(s);
+    localStorage.setItem("mix-v1", raw);
+    persistedRaw = raw;
     return true;
   } catch {
     alert(
@@ -84,23 +94,74 @@ function go(i) {
   render();
 }
 
-function mixBonusRows(){
- const period=new Date().toLocaleDateString("sv-SE").slice(0,7), valid=s.detail?.period===period.slice(5)+"."+period.slice(0,4);
- return [["BEER",28744],["Lipton",14372],["CSD",28744],["Flash",21558],["FIT",28744],["АКБ + дистрибуция",28744]].map(([name,base],i)=>{
- const k=s.kpi.find(k=>k.name.toLowerCase()===name.toLowerCase());
- const p=i<4?(valid&&k?.plan?100*k.fact/k.plan:null):(s.mixBonus?.[period]?.[i]??null);
- return {name,base,p,amount:p===null?null:base*Math.min(100,Math.max(0,p))/100};
- });
+function mixBonusRows() {
+  const period = new Date().toLocaleDateString("sv-SE").slice(0, 7),
+    valid = s.detail?.period === period.slice(5) + "." + period.slice(0, 4);
+  return [
+    ["BEER", 28744],
+    ["Lipton", 14372],
+    ["CSD", 28744],
+    ["Flash", 21558],
+    ["FIT", 28744],
+    ["АКБ + дистрибуция", 28744],
+  ].map(([name, base], i) => {
+    const k = s.kpi.find((k) => k.name.toLowerCase() === name.toLowerCase());
+    const p =
+      i < 4
+        ? valid && k?.plan
+          ? (100 * k.fact) / k.plan
+          : null
+        : (s.mixBonus?.[period]?.[i] ?? null);
+    return {
+      name,
+      base,
+      p,
+      amount: p === null ? null : (base * Math.min(100, Math.max(0, p))) / 100,
+    };
+  });
 }
-function mixBonusSet(i,v){
- const period=new Date().toLocaleDateString("sv-SE").slice(0,7);
- s.mixBonus??={};s.mixBonus[period]??={};
- if(v==="")delete s.mixBonus[period][i];else if(Number.isFinite(+v)&&+v>=0)s.mixBonus[period][i]=+v;
- save();render();
+function mixBonusSet(i, v) {
+  const period = new Date().toLocaleDateString("sv-SE").slice(0, 7);
+  s.mixBonus ??= {};
+  s.mixBonus[period] ??= {};
+  if (v === "") delete s.mixBonus[period][i];
+  else if (Number.isFinite(+v) && +v >= 0) s.mixBonus[period][i] = +v;
+  save();
+  render();
 }
-function mixBonusUI(){
- const rows=mixBonusRows(),sum=rows.reduce((a,r)=>a+(r.amount??0),0);
- return '<section><h3>Премия MIX TRT</h3><small>Предварительный пропорциональный расчёт до 100%. Шкала выплат ниже и выше 100% не подтверждена. Не прибавляется автоматически к общей зарплате во избежание двойного учёта.</small>'+rows.map((r,i)=>'<div class="task"><b>'+esc(r.name)+'</b><small> · '+fmt(r.base)+' ₸ за 100%</small>'+(i>=4?'<label>Выполнение, %</label><input type="number" min="0" value="'+(r.p??"")+'" onchange="mixBonusSet('+i+',this.value)">':'<p>'+ (r.p===null?'Нет актуальной детализации':fmt(r.p)+'%')+'</p>')+'<p>'+ (r.amount===null?'Нет данных':fmt(r.amount)+' ₸')+'</p></div>').join("")+'<h2>'+fmt(sum)+' ₸</h2><small>Из 150 906 ₸ · заполнено '+rows.filter(r=>r.p!==null).length+' из 6</small></section>';
+function mixBonusUI() {
+  const rows = mixBonusRows(),
+    sum = rows.reduce((a, r) => a + (r.amount ?? 0), 0);
+  return (
+    "<section><h3>Премия MIX TRT</h3><small>Предварительный пропорциональный расчёт до 100%. Шкала выплат ниже и выше 100% не подтверждена. Не прибавляется автоматически к общей зарплате во избежание двойного учёта.</small>" +
+    rows
+      .map(
+        (r, i) =>
+          '<div class="task"><b>' +
+          esc(r.name) +
+          "</b><small> · " +
+          fmt(r.base) +
+          " ₸ за 100%</small>" +
+          (i >= 4
+            ? '<label>Выполнение, %</label><input type="number" min="0" value="' +
+              (r.p ?? "") +
+              '" onchange="mixBonusSet(' +
+              i +
+              ',this.value)">'
+            : "<p>" +
+              (r.p === null ? "Нет актуальной детализации" : fmt(r.p) + "%") +
+              "</p>") +
+          "<p>" +
+          (r.amount === null ? "Нет данных" : fmt(r.amount) + " ₸") +
+          "</p></div>",
+      )
+      .join("") +
+    "<h2>" +
+    fmt(sum) +
+    " ₸</h2><small>Из 150 906 ₸ · заполнено " +
+    rows.filter((r) => r.p !== null).length +
+    " из 6</small></section>"
+  );
 }
 
 function pay() {
@@ -141,6 +202,7 @@ function shortcut(i, label) {
   );
 }
 function render() {
+  rolloverMonth();
   rememberView();
   $("nav").innerHTML = [0, 7, 10, 3, 4, 9]
     .map(
@@ -172,12 +234,14 @@ function render() {
         }),
       ) +
       "</small><small>Локальные данные</small></div>" +
-      homeActions() + closeMonthUI() +
+      homeActions() +
+      closeMonthUI() +
+      monthArchiveUI() +
       '<div class="grid kpis">' +
       s.kpi
         .map((k) => {
           let p = k.plan ? (k.fact / k.plan) * 100 : 0,
-            goal = /flash/i.test(k.name) ? 100 : 120;
+            goal = goalFor(k.name);
           return (
             '<section class="kpi" style="--tone:' +
             (k.plan
@@ -207,7 +271,7 @@ function render() {
         .join("") +
       "</div>" +
       monoSummary() +
-      '<section><h3>Импорт из WhatsApp</h3><button onclick="importShortcut()">Вставить отчёт из буфера</button><details><summary>Если вставка не работает</summary><textarea id="shortcutpaste" placeholder="Вставьте код из команды"></textarea><button onclick="importShortcut(true)">Обработать</button></details><p id="shortcutstatus" role="status"></p></section>' +
+      '<section><h3>Импорт отчёта</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Вставить отчёт из буфера</button><details><summary>Если вставка не работает</summary><textarea id="shortcutpaste" placeholder="Вставьте код из команды"></textarea><button onclick="importShortcut(true)">Обработать</button></details><p id="shortcutstatus" role="status"></p></section>' +
       stockAlert() +
       '<section><h3>Быстрые действия</h3><div class="menu">' +
       shortcut(7, "Загрузить KPI") +
@@ -241,7 +305,14 @@ function render() {
       '</div></section><section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
     h =
-      '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' + s.clients.map((r,i)=>'<option value="'+i+'">'+esc(r.a+" · "+r.b)+'</option>').join("") + '</select><label>Супервайзер</label><input id="boss"><label>Срок</label><input type="date" id="due"><label>Приоритет</label><select id="priority"><option>Обычный</option><option>Высокий</option><option>Срочный</option></select><button onclick="addTask()">Добавить</button></section><section><h3>Реестр задач</h3>' +
+      '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' +
+      s.clients
+        .map(
+          (r, i) =>
+            '<option value="' + i + '">' + esc(r.a + " · " + r.b) + "</option>",
+        )
+        .join("") +
+      '</select><label>Супервайзер</label><input id="boss"><label>Срок</label><input type="date" id="due"><label>Приоритет</label><select id="priority"><option>Обычный</option><option>Высокий</option><option>Срочный</option></select><button onclick="addTask()">Добавить</button></section><section><h3>Реестр задач</h3>' +
       (s.tasks
         .map(
           (t, i) =>
@@ -269,7 +340,8 @@ function render() {
         .join("") || "Пока нет задач") +
       "</section>";
   } else if (tab === 5) {
-    h = mixBonusUI() +
+    h =
+      mixBonusUI() +
       '<section><h3>Расчёт начислений</h3><label>Импорт авторасчёта ЦОТ (Excel)</label><input type="file" accept=".xlsx" onchange="if(this.files[0])readPayroll(this.files[0])"><div id="payimport"></div>' +
       Object.entries({
         base: "Оклад, ₸",
@@ -302,7 +374,7 @@ function render() {
     h = stockUI();
   } else if (tab === 6) {
     h =
-      '<section><h3>Загрузка документов</h3><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></section><section id="doclist">Загрузка списка…</section>';
+      '<section><h3>Загрузка документов</h3><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></section><section id="doclist">Загрузка списка…</section>';
     setTimeout(listDocs, 0);
   } else if (tab === 10) {
     h = routeUI();
@@ -355,7 +427,9 @@ function render() {
       : "") + h;
   bindLabels();
   restoreView();
-  updateRouteClock(); syncRouteGeo();
+  updateRouteClock();
+  syncRouteGeo();
+  syncRouteClock();
 }
 
 let payrollRows = [];
@@ -445,7 +519,7 @@ function detailUI() {
     esc(d?.name || "Не загружен") +
     "</h3><details " +
     (d ? "" : "open") +
-    '><summary>Обновить отчёт</summary><input type="file" accept=".xlsx,.xls" onchange="if(this.files[0])loadDetail(this.files[0])"><button onclick="importShortcut()">Из WhatsApp / буфера</button></details><p id="detailstatus" role="status"></p></section>' +
+    '><summary>Обновить отчёт</summary><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Из WhatsApp / буфера</button><details><summary>Вставить вручную</summary><textarea id="shortcutpaste" placeholder="Base64 или HTML" onpaste="contextualPaste(event)"></textarea><button onclick="importShortcut(true)">Обработать</button></details></details><p id="detailstatus" role="status"></p></section>' +
     (d
       ? '<div class="stockchips">' +
         [
@@ -640,37 +714,10 @@ function fitRows(q) {
   bindLabels();
 }
 function detailPaste(e) {
- const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
-  let f = Array.from(e.clipboardData.files || [])[0];
-  if (f) {
-    e.preventDefault();
-    loadDetail(f);
-  } else {
-    e.preventDefault();
-    $("detailstatus").textContent =
-      "Буфер не передал Excel целиком. Выберите файл.";
-  }
+  return contextualPaste(e);
 }
 async function detailClipboard() {
- try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
-  try {
-    let items = await navigator.clipboard.read();
-    for (let i of items) {
-      let t = i.types.find((t) => /spreadsheet|excel/.test(t));
-      if (t) {
-        await loadDetail(
-          new File([await i.getType(t)], "Детализация из буфера.xlsx", {
-            type: t,
-          }),
-        );
-        return;
-      }
-    }
-    throw Error();
-  } catch {
-    $("detailstatus").textContent =
-      "Браузер не передал Excel. Используйте выбор файла.";
-  }
+  return contextualClipboard();
 }
 async function loadDetail(file) {
   const status = $("detailstatus");
@@ -849,6 +896,49 @@ async function loadDetail(file) {
     };
     if (!report.shops.length || !report.fit.length)
       throw Error("Нет данных торговых точек");
+    const reportMonth = periodMonth(period);
+    if (s.activeMonth && reportMonth !== s.activeMonth) {
+      const old = s.monthArchives?.[reportMonth],
+        previous = old?.detail;
+      if (
+        previous &&
+        contentSame(previous.kpi, report.kpi) &&
+        contentSame(previous.shops, report.shops) &&
+        contentSame(previous.fit, report.fit)
+      ) {
+        if (status) status.textContent = "Этот отчёт уже загружен в архив.";
+        return;
+      }
+      if (
+        previous &&
+        !confirm("Заменить детализацию в архиве за " + period + "?")
+      )
+        return;
+      const archive = {
+        ...(old || monthSnapshot(reportMonth)),
+        month: reportMonth,
+        kpi: report.kpi,
+        detail: report,
+      };
+      if (!old) {
+        archive.pay = structuredClone(initial.pay);
+        archive.sales = [];
+        archive.forecastDate = "";
+      }
+      if (
+        !commitState({
+          ...s,
+          monthArchives: { ...s.monthArchives, [reportMonth]: archive },
+        })
+      )
+        throw Error("Архив не сохранён");
+      if (status)
+        status.textContent =
+          "Отчёт за " +
+          period +
+          " сохранён в архив месяцев. Текущие KPI не изменены.";
+      return;
+    }
     const content = (r) => ({
       period: r.period,
       kpi: r.kpi,
@@ -895,7 +985,7 @@ async function loadDetail(file) {
         report.fit.length;
     }
   } catch (e) {
-    if (status) status.textContent = "Ошибка: " + e.message;
+    if ($(status?.id)) $(status.id).textContent = "Ошибка: " + e.message;
     else alert("Ошибка: " + e.message);
   }
 }
@@ -979,35 +1069,105 @@ async function shareChat() {
 
 async function importShortcut(manual = false, supplied) {
   try {
-    let t = supplied ?? (manual ? $("shortcutpaste").value : await navigator.clipboard.readText());
-    const { bytes, pdf, excel } = decodeShortcut(t);
-    if (!pdf && !excel) {
-      let html = new TextDecoder().decode(bytes);
-      if (/<(?:html|table)\b/i.test(html)) {
-        await monoLoad(html);
-        return;
-      }
-      throw Error("Не распознан PDF, XLSX или HTML");
-    }
-    let name =
-        "WhatsApp " +
-        new Date().toLocaleString("sv-SE").replace(/[: ]/g, "-") +
-        (pdf ? ".pdf" : ".xlsx"),
-      file = new File([bytes], name, {
-        type: pdf
-          ? "application/pdf"
-          : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      });
-    go(pdf ? 4 : 7);
-    await (pdf ? loadStock(file) : loadDetail(file));
+    const text =
+      supplied ??
+      (manual
+        ? $("shortcutpaste")?.value
+        : await navigator.clipboard.readText());
+    if (/<(?:html|table)\b/i.test(text || "")) return monoLoad(text);
+    const { bytes } = decodeShortcut(text);
+    await importDocument(
+      new File([bytes], "Вставленный отчёт", {
+        type: "application/octet-stream",
+      }),
+    );
   } catch (e) {
-    let el = $("shortcutstatus");
-    if (el)
-      el.textContent =
-        "Ошибка: " + e.message + ". Попробуйте вставить код вручную.";
-    else if ($("detailstatus"))
-      $("detailstatus").textContent = "Ошибка: " + e.message;
-    else alert(e.message);
+    const el = $("shortcutstatus") || $("stockstatus") || $("detailstatus");
+    if (el) el.textContent = "Ошибка: " + e.message;
+    else alert("Ошибка: " + e.message);
+  }
+}
+function decodeReportText(bytes) {
+  const prefix = new TextDecoder().decode(bytes.slice(0, 2048));
+  if (/charset\s*=\s*["']?windows-1251/i.test(prefix))
+    return new TextDecoder("windows-1251").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1251").decode(bytes);
+  }
+}
+async function importDocument(file) {
+  const bytes = new Uint8Array(await checkedBytes(file));
+  const prefix = new TextDecoder().decode(bytes.slice(0, 1024));
+  const name = file.name || "Отчёт";
+  if (/^\s*%PDF-/.test(prefix.replace(/^\uFEFF/, ""))) {
+    go(4);
+    return loadStock(
+      new File([bytes], /\.pdf$/i.test(name) ? name : name + ".pdf", {
+        type: "application/pdf",
+      }),
+    );
+  }
+  if (
+    (bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4) ||
+    (bytes[0] === 208 &&
+      bytes[1] === 207 &&
+      bytes[2] === 17 &&
+      bytes[3] === 224)
+  ) {
+    go(7);
+    return loadDetail(
+      new File([bytes], /\.xlsx?$/i.test(name) ? name : name + ".xlsx"),
+    );
+  }
+  const text = decodeReportText(bytes);
+  if (/<(?:html|table)\b/i.test(text)) return monoLoad(text);
+  if (shortcutCandidate(text)) return importShortcut(true, text);
+  if (parseStock(text.split(/\r?\n/)).length) {
+    go(4);
+    return loadStock(new File([text], name + ".txt", { type: "text/plain" }));
+  }
+  throw Error("Не распознан складской PDF/текст, Excel KPI или HTML Monolit");
+}
+async function importSelected(file) {
+  try {
+    await importDocument(file);
+  } catch (e) {
+    alert("Ошибка: " + e.message);
+  }
+}
+function contextualPaste(e) {
+  const file = Array.from(e.clipboardData.files || [])[0];
+  const text = e.clipboardData.getData("text/plain");
+  if (!file && !text) return;
+  e.preventDefault();
+  return file ? importSelected(file) : importText(text);
+}
+function importText(text) {
+  if (/<(?:html|table)\b/i.test(text)) return monoLoad(text);
+  return importSelected(
+    new File([text], "Вставленный текст.txt", { type: "text/plain" }),
+  );
+}
+async function contextualClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text.trim()) return importText(text);
+  } catch {}
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      for (const type of item.types) {
+        if (!/pdf|sheet|excel|text\//.test(type)) continue;
+        const blob = await item.getType(type);
+        return importSelected(new File([blob], "Буфер", { type }));
+      }
+    }
+    throw Error();
+  } catch {
+    alert(
+      "Вставьте содержимое в поле или выберите файл: Safari ограничивает доступ к буферу.",
+    );
   }
 }
 function stockAlert() {
@@ -1015,7 +1175,7 @@ function stockAlert() {
     return '<section><h3>Склад</h3><button onclick="go(4)">Загрузить остатки</button></section>';
   let f = stockPrefs(),
     rows = stockBase()
-      .filter((r) => r.qty === 0 || Math.floor(r.qty / r.pack) <= 30)
+      .filter((r) => stockLevel(r) !== "sufficient")
       .sort((a, b) => a.qty / a.pack - b.qty / b.pack);
   return (
     '<section class="stockalert"><h3>Дефицит на складе</h3><small>' +
@@ -1041,11 +1201,7 @@ function stockAlert() {
                 .map(
                   (r) =>
                     '<div class="alertrow"><span style="color:' +
-                    (r.qty === 0
-                      ? "#ff929b"
-                      : Math.floor(r.qty / r.pack) === 0
-                        ? "#ffab70"
-                        : "#f4c36b") +
+                    (stockLevel(r) === "low" ? "#f4c36b" : "#ff929b") +
                     '">●</span><span>' +
                     esc(r.name) +
                     "</span><strong>" +
@@ -1111,8 +1267,10 @@ function stockUI() {
       : "") +
     "<details " +
     (report ? "" : "open") +
-    '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt" onchange="if(this.files[0])loadStock(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() + excludedStockUI() +
+    '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
+    stockSummary() +
+    stockExclusionEditor() +
+    excludedStockUI() +
     stockChanges() +
     '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
     esc(stockQuery) +
@@ -1136,7 +1294,9 @@ function stockUI() {
       ["shortage", "Дефицит"],
       ["all", "Все товары"],
       ["available", "В наличии"],
+      ["critical", "Критично"],
       ["low", "Мало"],
+      ["sufficient", "Достаточно"],
       ["zero", "Нет"],
     ]
       .map(
@@ -1208,26 +1368,35 @@ function refreshStock() {
   document
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
-  $("stocksummary").innerHTML = stockSummary() + excludedStockUI() + stockChanges();
+  $("stocksummary").innerHTML =
+    stockSummary() +
+    stockExclusionEditor() +
+    excludedStockUI() +
+    stockChanges();
   $("stockresults").innerHTML = stockResults();
 }
 function stockAliases(rows) {
-  const rules = [
-    [/жатецкий гусь\s+9\s+крепкое/i, /жатецкий гусь\s*\(v3\)\s*крепкое/i],
-    [/zatecky gus myagky/i, /жатецкий гусь\s*\(v3\)\s*мягкое/i],
-    [/жатецкий гусь\s+7\s+экспортное/i, /жатецкий гусь\s*\(v3\)\s*экспортное/i],
+  // Only these confirmed aliases, in the same can size and pack, are equivalent.
+  const groups = [
+    /жатецкий гусь\s*(?:(?:№\s*)?9|\(v3\))\s*крепкое/i,
+    /(?:zatecky gus myagky|жатецкий гусь\s*(?:\(v3\)\s*)?мягкое)/i,
+    /жатецкий гусь\s*(?:7|\(v3\))\s*экспортное/i,
   ];
-  return rows.filter(
-    (r) =>
-      !rules.some(
-        ([old, modern]) =>
-          old.test(r.name) &&
-          /0[.,]43\s*\*\s*24/i.test(r.name) &&
-          rows.some(
-            (n) => modern.test(n.name) && /0[.,]43\s*\*\s*24/i.test(n.name),
-          ),
-      ),
-  );
+  const winners = new Map();
+  for (const r of rows) {
+    const group = groups.findIndex((re) => re.test(r.name));
+    if (group < 0 || !/0[.,]43\s*\*\s*24/i.test(r.name)) continue;
+    if (!winners.has(group) || r.qty > winners.get(group).qty)
+      winners.set(group, r);
+  }
+  return rows.filter((r) => {
+    const group = groups.findIndex((re) => re.test(r.name));
+    return (
+      group < 0 ||
+      !/0[.,]43\s*\*\s*24/i.test(r.name) ||
+      winners.get(group) === r
+    );
+  });
 }
 function stockBase() {
   let f = stockPrefs();
@@ -1322,10 +1491,11 @@ function stockSummary() {
     [
       ["all", "Позиций", rows.length],
       ["available", "В наличии", rows.filter((r) => r.qty > 0).length],
+      ["low", "Мало", rows.filter((r) => stockLevel(r) === "low").length],
       [
-        "low",
-        "Мало",
-        rows.filter((r) => r.qty > 0 && Math.floor(r.qty / r.pack) <= 30).length,
+        "critical",
+        "Критично",
+        rows.filter((r) => stockLevel(r) === "critical").length,
       ],
       ["zero", "Нет", rows.filter((r) => r.qty === 0).length],
     ]
@@ -1353,10 +1523,10 @@ function filteredStock() {
         (f.cat === "Все" || r.cat === f.cat) &&
         r.name.toLowerCase().replace(/,/g, ".").includes(q) &&
         (f.mode === "all" ||
-          (f.mode === "shortage" &&
-            (r.qty === 0 || Math.floor(r.qty / r.pack) <= 30)) ||
+          (f.mode === "shortage" && stockLevel(r) !== "sufficient") ||
           (f.mode === "available" && r.qty > 0) ||
-          (f.mode === "low" && r.qty > 0 && Math.floor(r.qty / r.pack) <= 30) ||
+          (["critical", "low", "sufficient"].includes(f.mode) &&
+            stockLevel(r) === f.mode) ||
           (f.mode === "zero" && r.qty === 0)),
     );
   return rows.sort((a, b) =>
@@ -1384,15 +1554,12 @@ function stockResults() {
     "</small></p>" +
     rows
       .map((r) => {
-        let low = Math.floor(r.qty / r.pack) <= 30,
-          tone =
-            r.qty === 0
-              ? "#ff929b"
-              : low
-                ? Math.floor(r.qty / r.pack) === 0
-                  ? "#ffab70"
-                  : "#f4c36b"
-                : "#66d5ac",
+        let low = stockLevel(r) !== "sufficient",
+          tone = ["zero", "critical"].includes(stockLevel(r))
+            ? "#ff929b"
+            : low
+              ? "#f4c36b"
+              : "#66d5ac",
           delta = prev.has(r.name) ? r.qty - prev.get(r.name) : null;
         let heading =
           last !== r.cat
@@ -1424,7 +1591,9 @@ function stockResults() {
               : "В наличии") +
           "</small></div><b>" +
           esc(r.name) +
-          '</b><button onclick="excludeStock('+s.stockReport.rows.findIndex(x=>stockKey(x)===stockKey(r))+')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
+          '</b><button onclick="excludeStock(' +
+          s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
+          ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
           fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
           "</strong><small> " +
           (r.keg ? "кег" : r.cat === "BIB" ? "BIB" : "уп.") +
@@ -1581,51 +1750,15 @@ async function loadStock(file) {
       $("stockstatus").textContent = "Распознано позиций: " + rows.length;
     }
   } catch (e) {
-    if (status) status.textContent = "Ошибка: " + e.message;
+    if ($(status?.id)) $(status.id).textContent = "Ошибка: " + e.message;
     else alert("Ошибка: " + e.message);
   }
 }
 function stockPaste(e) {
- const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
-  let f = Array.from(e.clipboardData.files || [])[0],
-    t = e.clipboardData.getData("text/plain");
-  if (f || t) {
-    e.preventDefault();
-    loadStock(
-      f || new File([t], "Вставленные остатки.txt", { type: "text/plain" }),
-    );
-  }
+  return contextualPaste(e);
 }
 async function stockClipboard() {
- try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
-  try {
-    let items = await navigator.clipboard.read();
-    for (let item of items) {
-      let type = item.types.includes("application/pdf")
-        ? "application/pdf"
-        : item.types.includes("text/plain")
-          ? "text/plain"
-          : null;
-      if (type) {
-        let blob = await item.getType(type);
-        await loadStock(
-          new File(
-            [blob],
-            type === "application/pdf"
-              ? "Остатки из буфера.pdf"
-              : "Остатки из буфера.txt",
-            { type },
-          ),
-        );
-        return;
-      }
-    }
-    throw Error();
-  } catch {
-    alert(
-      "Вставьте в текстовое поле или выберите PDF. Safari может не передавать PDF через буфер.",
-    );
-  }
+  return contextualClipboard();
 }
 async function copyStock() {
   let rows = filteredStock(),
@@ -1651,7 +1784,11 @@ async function copyStock() {
   }
 }
 function pasteDocs(e) {
- const shortcutText=e.clipboardData.getData("text/plain");if(shortcutCandidate(shortcutText)){e.preventDefault();return importShortcut(true,shortcutText);}
+  const shortcutText = e.clipboardData.getData("text/plain");
+  if (shortcutCandidate(shortcutText)) {
+    e.preventDefault();
+    return importShortcut(true, shortcutText);
+  }
   let files = Array.from(e.clipboardData.files || []);
   if (!files.length)
     files = Array.from(e.clipboardData.items || [])
@@ -1677,7 +1814,10 @@ function dropDocs(e) {
   if (files.length) uploadDocs(files);
 }
 async function readClipboard() {
- try{const t=await navigator.clipboard.readText();if(shortcutCandidate(t))return importShortcut(true,t);}catch{}
+  try {
+    const t = await navigator.clipboard.readText();
+    if (shortcutCandidate(t)) return importShortcut(true, t);
+  } catch {}
   try {
     let items = await navigator.clipboard.read(),
       files = [];
@@ -1729,15 +1869,18 @@ async function uploadDocs(incoming) {
     type = $("doctype").value;
   if (!files.length) return alert("Выберите файл");
   try {
-    let db = await docDB(),
-      tx = db.transaction("files", "readwrite");
-    for (let file of files)
-      tx.objectStore("files").add({
-        file,
+    const records = await Promise.all(
+      files.map(async (file) => ({
+        bytes: await checkedBytes(file, 75 * 1024 * 1024),
+        mime: file.type || "application/octet-stream",
         name: file.name,
         type,
         date: new Date().toLocaleString("ru-RU"),
-      });
+      })),
+    );
+    let db = await docDB(),
+      tx = db.transaction("files", "readwrite");
+    for (const record of records) tx.objectStore("files").add(record);
     await new Promise((ok, no) => {
       tx.oncomplete = ok;
       tx.onerror = no;
@@ -1748,7 +1891,11 @@ async function uploadDocs(incoming) {
       $("docstatus").textContent = "Сохранено: " + files.length;
     listDocs();
   } catch (e) {
-    alert("Не удалось сохранить файлы");
+    const message =
+      "Не удалось сохранить файлы: " +
+      (e?.message || "ошибка транзакции хранилища");
+    if ($("docstatus")) $("docstatus").textContent = "Ошибка: " + message;
+    alert(message);
   }
 }
 async function listDocs() {
@@ -1786,7 +1933,7 @@ async function getDoc(id) {
   r.onsuccess = () => {
     if (r.result) {
       let a = document.createElement("a");
-      a.href = URL.createObjectURL(r.result.file);
+      a.href = URL.createObjectURL(documentFile(r.result));
       a.download = r.result.name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -1941,7 +2088,13 @@ function addTask() {
   if (!$("task").value.trim()) return;
   s.tasks.push({
     name: $("task").value,
-    shop: $("taskShop")?.value!==""&&s.clients[+$("taskShop")?.value]?routeKey({name:s.clients[+$("taskShop").value].a,address:s.clients[+$("taskShop").value].b}):"",
+    shop:
+      $("taskShop")?.value !== "" && s.clients[+$("taskShop")?.value]
+        ? routeKey({
+            name: s.clients[+$("taskShop").value].a,
+            address: s.clients[+$("taskShop").value].b,
+          })
+        : "",
     boss: $("boss").value,
     due: $("due").value,
     priority: $("priority").value,
@@ -2005,20 +2158,101 @@ async function backup() {
   }
 }
 
-function workDays(today, rows, closed){
- const d=new Date(today+"T12:00:00"), month=d.getMonth(), out=[];
- for(;d.getMonth()===month;d.setDate(d.getDate()+1)){
- const day=d.toLocaleDateString("sv-SE"), rr=rows(day);
- if(!closed?.[day]&&rr.length&&(day!==today||rr.some(r=>!r.status||r.status==="Не посещено")))out.push(day);
- }return out;
+function workDays(today, rows, closed) {
+  const d = new Date(today + "T12:00:00"),
+    month = d.getMonth(),
+    out = [];
+  for (; d.getMonth() === month; d.setDate(d.getDate() + 1)) {
+    const day = d.toLocaleDateString("sv-SE"),
+      rr = rows(day);
+    if (
+      !closed?.[day] &&
+      rr.length &&
+      (day !== today || rr.some((r) => !r.status || r.status === "Не посещено"))
+    )
+      out.push(day);
+  }
+  return out;
 }
-function closeMonthUI(){
- const today=new Date().toLocaleDateString("sv-SE"), days=workDays(today,routeRows,s.closedDays), valid=s.detail?.period===today.slice(5,7)+"."+today.slice(0,4);
- return '<section><h3>Закрытие месяца</h3><b>'+days.length+' рабочих дней</b><small> · по маршруту, включая сегодня до завершения</small>'+(!valid?'<p>Загрузите детализацию текущего месяца.</p>':s.kpi.map((k,i)=>{const goal=s.monthGoals?.[k.name]??(/flash/i.test(k.name)?100:120),left=Math.max(0,k.plan*goal/100-k.fact);return '<div class="task"><b>'+esc(k.name)+'</b><label>Цель, %</label><input type="number" min="0" max="300" value="'+goal+'" onchange="monthGoal('+i+',this.value)"><small>Остаток: '+fmt(left)+' л · в день: '+(days.length?fmt(left/days.length)+' л':left?'нет рабочих дней':'0 л')+'</small></div>'}).join(""))+'</section>';
+function closeMonthUI() {
+  const today = new Date().toLocaleDateString("sv-SE"),
+    days = workDays(today, routeRows, s.closedDays),
+    valid = s.detail?.period === today.slice(5, 7) + "." + today.slice(0, 4);
+  return (
+    "<section><h3>Закрытие месяца</h3><b>" +
+    days.length +
+    " рабочих дней</b><small> · по маршруту, включая сегодня до завершения</small>" +
+    (!valid
+      ? "<p>Загрузите детализацию текущего месяца.</p>"
+      : s.kpi
+          .map((k, i) => {
+            const goal =
+                s.monthGoals?.[k.name] ?? (/flash/i.test(k.name) ? 100 : 120),
+              left = Math.max(0, (k.plan * goal) / 100 - k.fact);
+            return (
+              '<div class="task"><b>' +
+              esc(k.name) +
+              '</b><label>Цель, %</label><input type="number" min="0" max="300" value="' +
+              goal +
+              '" onchange="monthGoal(' +
+              i +
+              ',this.value)"><small>Остаток: ' +
+              fmt(left) +
+              " л · в день: " +
+              (days.length
+                ? fmt(left / days.length) + " л"
+                : left
+                  ? "нет рабочих дней"
+                  : "0 л") +
+              "</small>" +
+              categoryUnitsUI(k.name, left, days.length) +
+              "</div>"
+            );
+          })
+          .join("")) +
+    "</section>"
+  );
 }
-function monthGoal(i,v){if(v===""||!Number.isFinite(+v)||+v<0||+v>300)return;s.monthGoals??={};s.monthGoals[s.kpi[i].name]=+v;save();render();}
-function closeWorkDay(){const day=routeDate();s.closedDays??={};if(s.closedDays[day])delete s.closedDays[day];else if(confirm("Завершить рабочий день?"))s.closedDays[day]=true;save();render();}
-function visitTasks(r){return s.tasks.map((t,i)=>({t,i})).filter(({t})=>!t.done&&t.shop===routeKey(r)).map(({t,i})=>'<div class="task"><b>'+esc(t.name)+'</b><small> '+esc(t.due||"")+'</small><button onclick="toggle('+i+')">Выполнено</button></div>').join("");}
+function monthGoal(i, v) {
+  if (v === "" || !Number.isFinite(+v) || +v < 0 || +v > 300) return;
+  s.monthGoals ??= {};
+  s.monthGoals[s.kpi[i].name] = +v;
+  save();
+  render();
+}
+function closeWorkDay() {
+  const day = routeDate();
+  if (visitCurrent()) return alert("Сначала завершите текущий визит");
+  const next = structuredClone(s);
+  next.closedDays ??= {};
+  next.workDays ??= {};
+  if (next.closedDays[day]) {
+    delete next.closedDays[day];
+    if (next.workDays[day]) delete next.workDays[day].endedAt;
+  } else {
+    if (!confirm("Завершить рабочий день?")) return;
+    next.closedDays[day] = true;
+    finishTravel(next, Date.now());
+    if (next.workDays[day]) next.workDays[day].endedAt = Date.now();
+  }
+  if (commitState(next)) render();
+}
+function visitTasks(r) {
+  return s.tasks
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => !t.done && t.shop === routeKey(r))
+    .map(
+      ({ t, i }) =>
+        '<div class="task"><b>' +
+        esc(t.name) +
+        "</b><small> " +
+        esc(t.due || "") +
+        '</small><button onclick="toggle(' +
+        i +
+        ')">Выполнено</button></div>',
+    )
+    .join("");
+}
 
 function routeDate() {
   return (
@@ -2040,13 +2274,57 @@ function routeScope() {
   return $("routeScope")?.value === "week";
 }
 function routeSearch(q) {
- const rows=routeRows(routeDate()), v=q.toLowerCase().trim();
- return s.clients.map((r,i)=>({r,i})).filter(({r})=>!rows.some(x=>routeKey(x)===routeKey({name:r.a,address:r.b})||(!x.address&&x.name===r.a&&s.clients.filter(y=>y.a===r.a).length===1))&&(r.a+" "+r.b).toLowerCase().includes(v)).map(({r,i})=>'<div class="task"><b>'+esc(r.a)+'</b><br><small>'+esc(r.b)+'</small><br><button onclick="routeAdd('+i+')">Добавить</button></div>').join("")||"<small>Нет доступных точек.</small>";
+  const rows = routeRows(routeDate()),
+    v = q.toLowerCase().trim();
+  return (
+    s.clients
+      .map((r, i) => ({ r, i }))
+      .filter(
+        ({ r }) =>
+          !rows.some(
+            (x) =>
+              routeKey(x) === routeKey({ name: r.a, address: r.b }) ||
+              (!x.address &&
+                x.name === r.a &&
+                s.clients.filter((y) => y.a === r.a).length === 1),
+          ) && (r.a + " " + r.b).toLowerCase().includes(v),
+      )
+      .map(
+        ({ r, i }) =>
+          '<div class="task"><b>' +
+          esc(r.a) +
+          "</b><br><small>" +
+          esc(r.b) +
+          '</small><br><button onclick="routeAdd(' +
+          i +
+          ')">Добавить</button></div>',
+      )
+      .join("") || "<small>Нет доступных точек.</small>"
+  );
 }
 function routePicker() {
- return '<details id="routeEditor"><summary>Добавить или удалить ТТ</summary><label>Область изменения</label><select id="routeScope"><option value="day">Только выбранная дата</option><option value="week">Каждую неделю в этот день</option></select><h3>Уже в маршруте</h3>'+ (routeRows(routeDate()).map((r,i)=>'<div class="task"><b>'+esc(r.name)+'</b><br><small>'+esc(r.address||"")+'</small><br><button class="rtsecondary" onclick="routeRemove('+i+')">Удалить</button></div>').join("")||"<small>Маршрут пуст.</small>")+'<h3>Добавить из клиентской базы</h3><input type="search" placeholder="Название или адрес" oninput="$(\'routeSearchResults\').innerHTML=routeSearch(this.value)"><div id="routeSearchResults">'+routeSearch("")+'</div></details>';
+  return (
+    '<details id="routeEditor"><summary>Добавить или удалить ТТ</summary><label>Область изменения</label><select id="routeScope"><option value="day">Только выбранная дата</option><option value="week">Каждую неделю в этот день</option></select><h3>Уже в маршруте</h3>' +
+    (routeRows(routeDate())
+      .map(
+        (r, i) =>
+          '<div class="task"><b>' +
+          esc(r.name) +
+          "</b><br><small>" +
+          esc(r.address || "") +
+          '</small><br><button class="rtsecondary" onclick="routeRemove(' +
+          i +
+          ')">Удалить</button></div>',
+      )
+      .join("") || "<small>Маршрут пуст.</small>") +
+    '<h3>Добавить из клиентской базы</h3><input type="search" placeholder="Название или адрес" oninput="$(\'routeSearchResults\').innerHTML=routeSearch(this.value)"><div id="routeSearchResults">' +
+    routeSearch("") +
+    "</div></details>"
+  );
 }
 function routeChange(row, remove, weekly) {
+  if (remove && visitCurrent()?.key === routeKey(row))
+    return alert("Завершите визит перед удалением точки из маршрута");
   let day = routeDate(),
     dow = new Date(day + "T12:00:00").getDay(),
     key = routeKey(row),
@@ -2065,10 +2343,13 @@ function routeChange(row, remove, weekly) {
     s.weekRoute[dow] = change(s.weekRoute[dow] || []);
     if (s.routes[day]) s.routes[day] = change(s.routes[day]);
     for (const date of Object.keys(s.routes)) {
-      if (date > day && date >= new Date().toLocaleDateString("sv-SE") &&
-          new Date(date+"T12:00:00").getDay() === dow &&
-          !s.closedDays?.[date] &&
-          !s.routes[date].some(r=>r.status && r.status!=="Не посещено"))
+      if (
+        date > day &&
+        date >= new Date().toLocaleDateString("sv-SE") &&
+        new Date(date + "T12:00:00").getDay() === dow &&
+        !s.closedDays?.[date] &&
+        !s.routes[date].some((r) => r.status && r.status !== "Не посещено")
+      )
         s.routes[date] = change(s.routes[date]);
     }
   } else {
@@ -2103,7 +2384,7 @@ function weekUI() {
           " ТТ</p>",
       )
       .join("") +
-    "<button onclick=\"closeWorkDay()\">Завершить / открыть рабочий день</button><small>Повторяется каждый месяц. Для редактирования выберите дату нужного дня недели.</small></details>"
+    '<button onclick="closeWorkDay()">Завершить / открыть рабочий день</button><small>Повторяется каждый месяц. Для редактирования выберите дату нужного дня недели.</small></details>'
   );
 }
 
@@ -2162,6 +2443,7 @@ let routeFilter = restoredUI.routeFilter || "all",
   routeQuery =
     typeof restoredUI.routeQuery === "string" ? restoredUI.routeQuery : "";
 function routeShift(n) {
+  if (visitCurrent()) return alert("Сначала завершите текущий визит");
   s.routeDay = monoDay(routeDate(), n);
   save();
   render();
@@ -2181,29 +2463,47 @@ function routeFitTile(label, v) {
     '"></i></div></div>'
   );
 }
-let activeVisit = s.activeVisit || restoredUI.visit || null;
+let activeVisit = Object.hasOwn(s, "activeVisit")
+  ? s.activeVisit
+  : restoredUI.visit || null;
 function visitStart(i) {
   const day = routeDate(),
-    r = routeRows(day)[i];
+    r = routeRows(day)[i],
+    pending = visitCurrent();
   if (!r) return;
-  const pending=visitCurrent();if(pending){if(pending.day!==day||pending.key!==routeKey(r)){alert("Сначала завершите текущий визит");return;}visitCollapsed=false;render();return;}
-  visitCollapsed=false;
-  const { t, fm } = resolveShop(r),
+  if (pending) {
+    if (pending.day !== day || pending.key !== routeKey(r))
+      return alert("Сначала завершите текущий визит");
+    visitCollapsed = false;
+    render();
+    return;
+  }
+  if (s.closedDays?.[day])
+    return alert("Рабочий день завершён. Откройте его в настройках маршрута.");
+  const next = structuredClone(s),
+    now = Date.now(),
+    { t, fm } = resolveShop(r),
     key = fitKey(r, t || fm);
-  s.fitChecks ??= {};
-  const checkKey = shelfHistoryKey(key, day);
-  if (!s.fitChecks[checkKey])
-    s.fitChecks[checkKey] = { ...fitSnapshot(key, day, s.fitChecks) };
-  if(s.travelStarted){s.travelHistory??=[];s.travelHistory.push({day,ms:Date.now()-s.travelStarted});delete s.travelStarted;}
-  activeVisit = {
+  next.fitChecks ??= {};
+  next.fitChecks[shelfHistoryKey(key, day)] ??= {
+    ...fitSnapshot(key, day, s.fitChecks),
+  };
+  finishTravel(next, now);
+  next.workDays ??= {};
+  next.workDays[day] ??= { startedAt: now };
+  delete next.workDays[day].endedAt;
+  next.activeVisit = {
     day,
     i,
     key: routeKey(r),
     shopKey: key,
-    id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
-    startedAt: new Date().toISOString(),
+    id: now.toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+    startedAt: new Date(now).toISOString(),
   };
-  persistVisit();
+  if (!commitState(next)) return;
+  activeVisit = structuredClone(s.activeVisit);
+  visitCollapsed = false;
+  persistUI();
   render();
   window.scrollTo(0, 0);
 }
@@ -2223,39 +2523,97 @@ function visitCurrent() {
 }
 function visitEnd(value) {
   const a = visitCurrent();
-  if(a&&!value){visitCollapsed=true;render();return;}
-  visitCollapsed=false;
-  if (a) {
-    const row = routeRows(a.day)[a.i],
-      shop =
-        a.shopKey || fitKey(row, resolveShop(row).t || resolveShop(row).fm);
-    s.visitHistory ??= [];
-    s.visitHistory.push({
+  if (!a) return;
+  if (!value) {
+    visitCollapsed = true;
+    persistUI();
+    render();
+    return;
+  }
+  if (!["Посещено", "Без заказа", "Закрыто"].includes(value)) return;
+  const next = structuredClone(s),
+    now = Date.now(),
+    row = routeRows(a.day)[a.i];
+  const shop =
+    a.shopKey || fitKey(row, resolveShop(row).t || resolveShop(row).fm);
+  next.visitHistory ??= [];
+  if (!next.visitHistory.some((v) => v.id === a.id))
+    next.visitHistory.push({
       ...structuredClone(a),
-      endedAt: new Date().toISOString(),
-      status: value || row.status || "Не посещено",
+      endedAt: new Date(now).toISOString(),
+      status: value,
       checks: structuredClone(fitSnapshot(shop, a.day, s.fitChecks)),
     });
-    if (value) {
-      s.routes ??= {};
-      s.routes[a.day] ??= routeRows(a.day);
-      s.routes[a.day][a.i].status = value;
-    }
-  }
-  if(a&&value)s.travelStarted=Date.now();
+  next.routes ??= {};
+  next.routes[a.day] ??= structuredClone(routeRows(a.day));
+  next.routes[a.day][a.i].status = value;
+  next.travelStarted = now;
+  next.travelDay = a.day;
+  next.activeVisit = null;
+  if (!commitState(next)) return;
   activeVisit = null;
-  s.activeVisit = null;
-  save();
+  visitCollapsed = false;
+  persistUI();
   render();
   window.scrollTo(0, 0);
 }
-
-function compactRouteRow(r,i,st,note){
- const d=distanceTo(r),saved=!!s.pointCoords?.[routeKey(r)],client=s.clients.find(x=>String(x.a).trim().toLowerCase()===String(r.name).trim().toLowerCase()),address=r.address||client?.b||"";
- const distance=Number.isFinite(d)?(d<0.05?"Рядом":d<1?Math.round(d*1000)+" м":d.toFixed(1)+" км"):(saved?"GPS сохранён":"Нет GPS");
- return '<div class="compact-route-row" style="border-bottom:1px solid #64748b55;padding:12px 4px"><div style="display:flex;align-items:center;gap:12px"><button onclick="visitStart('+i+')" style="flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:0;margin:0;color:inherit"><b style="font-size:16px">'+esc(r.name)+'</b><small style="display:block;white-space:normal;margin-top:4px">'+esc(address)+'</small>'+(st!=="Не посещено"?'<small style="display:block;color:#66d5ac">'+esc(st)+'</small>':'')+(note?'<small style="display:block;color:#f4c36b">Есть заметка</small>':'')+'</button><div style="width:84px;text-align:center;flex-shrink:0"><button aria-label="Координаты точки" onclick="capturePoint('+i+')" style="background:transparent;border:0;margin:0;padding:0;color:#38a5ef"><svg width="24" height="30" viewBox="0 0 24 30" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12c0 7 12 18 12 18s12-11 12-18C24 5.4 18.6 0 12 0zm0 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button><small style="display:block;font-size:11px">'+esc(distance)+'</small></div></div><details><summary style="font-size:11px;opacity:.75">Действия</summary><textarea id="rtnote'+i+'" placeholder="Заметка">'+esc(note)+'</textarea><button onclick="routeNote('+i+',document.getElementById(\'rtnote'+i+'\').value)">Сохранить заметку</button><button onclick="routeStatus('+i+',\'Не посещено\')">Сбросить статус</button><button onclick="capturePoint('+i+')">'+(saved?"Обновить GPS":"Запомнить GPS")+'</button></details></div>';
+function compactRouteRow(r, i, st, note) {
+  const saved = !!s.pointCoords?.[routeKey(r)],
+    matches = s.clients.filter(
+      (x) => x.a.trim().toLowerCase() === r.name.trim().toLowerCase(),
+    );
+  const address = r.address || (matches.length === 1 ? matches[0].b : "");
+  return (
+    '<div class="compact-route-row" data-route-index="' +
+    i +
+    '"><div class="route-line"><button class="route-open" onclick="visitStart(' +
+    i +
+    ')"><b>' +
+    esc(r.name) +
+    '</b> <span class="route-state" aria-label="' +
+    esc(st) +
+    '" title="' +
+    esc(st) +
+    '">' +
+    (st === "Посещено"
+      ? "✓"
+      : st === "Закрыто"
+        ? "×"
+        : st === "Без заказа"
+          ? "−"
+          : "○") +
+    (note ? " · ✎" : "") +
+    "</span><small>" +
+    esc(address) +
+    '</small></button><div class="route-gps"><span aria-label="' +
+    (saved ? "GPS сохранён" : "Нет GPS") +
+    '">' +
+    (saved ? "📍" : "◇") +
+    '</span><small data-distance="' +
+    i +
+    '">' +
+    distanceLabel(distanceTo(r), saved) +
+    '</small></div></div><details><summary>Действия</summary><textarea id="rtnote' +
+    i +
+    '" placeholder="Заметка">' +
+    esc(note) +
+    '</textarea><button onclick="routeNote(' +
+    i +
+    ",document.getElementById('rtnote" +
+    i +
+    '\').value)">Сохранить заметку</button><button onclick="routeStatus(' +
+    i +
+    ",'Не посещено')\">Сбросить статус</button>" +
+    (saved
+      ? '<small>✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint(' +
+        i +
+        ')">Обновить координаты</button></details>'
+      : '<button onclick="capturePoint(' +
+        i +
+        ')">Запомнить GPS точки</button>') +
+    "</details></div>"
+  );
 }
-
 function routeCards() {
   let rows = routeRows(routeDate()),
     fit = s.detail?.fit || [],
@@ -2264,7 +2622,7 @@ function routeCards() {
     rows
       .map((r, i) => ({ r, i }))
       .filter(({ r, i }) => {
-        if (visitCurrent()&&!visitCollapsed) return i === activeVisit.i;
+        if (visitCurrent() && !visitCollapsed) return i === activeVisit.i;
         let st = r.status || "Не посещено";
         return (
           (routeFilter === "all" ||
@@ -2276,19 +2634,30 @@ function routeCards() {
             .includes(routeQuery.toLowerCase())
         );
       })
-      .sort((a,b)=>activeVisit?0:s.nearby?Number(donePoint(a.r))-Number(donePoint(b.r))||(distanceTo(a.r)-distanceTo(b.r)||0):s.routeSort==="name"?Number(donePoint(a.r))-Number(donePoint(b.r))||a.r.name.localeCompare(b.r.name,"ru",{numeric:true,sensitivity:"base"}):0)
+      .sort(routeComparator)
       .map(({ r, i }) => {
         let { t, fm } = resolveShop(r),
           st = r.status || "Не посещено",
           note = routeGetNote(r);
-        if(!visitCurrent()||visitCollapsed)return compactRouteRow(r,i,st,note);
+        if (!visitCurrent() || visitCollapsed)
+          return compactRouteRow(r, i, st, note);
         return (
           '<section class="rtcard"><div class="rttop"><span class="rtnum">' +
           (i + 1) +
           '</span><div class="rtname"><b>' +
           esc(r.name) +
           "</b>" +
-          (r.address ? "<small>" + esc(r.address) + "</small>" : "") + (s.nearby&&Number.isFinite(distanceTo(r))?"<small>"+fmt(distanceTo(r))+" км</small>":"") + (s.pointCoords?.[routeKey(r)]?'<small style="color:#66d5ac">✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint('+i+')">Обновить координаты</button></details>':'<button onclick="capturePoint('+i+')">Запомнить GPS точки</button>') +
+          (r.address ? "<small>" + esc(r.address) + "</small>" : "") +
+          (s.nearby && Number.isFinite(distanceTo(r))
+            ? "<small>" + fmt(distanceTo(r)) + " км</small>"
+            : "") +
+          (s.pointCoords?.[routeKey(r)]
+            ? '<small style="color:#66d5ac">✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint(' +
+              i +
+              ')">Обновить координаты</button></details>'
+            : '<button onclick="capturePoint(' +
+              i +
+              ')">Запомнить GPS точки</button>') +
           '</div><span class="rtstatus ' +
           (st === "Посещено"
             ? "rtgreen"
@@ -2298,7 +2667,7 @@ function routeCards() {
           '">' +
           esc(st) +
           "</span></div>" +
-          (visitCurrent()?visitTasks(r):"") +
+          (visitCurrent() ? visitTasks(r) : "") +
           (note
             ? '<div class="rtmemo"><small>ВАЖНО · ЗАМЕТКА</small><div>' +
               esc(note) +
@@ -2334,7 +2703,7 @@ function routeCards() {
           ',\'\')">Очистить</button><div class="rtactions"><button onclick="routeStatus(' +
           i +
           ",'Не посещено')\">Сбросить статус</button>" +
-          '</div></details></section>'
+          "</div></details></section>"
         );
       })
       .join("") ||
@@ -2349,18 +2718,46 @@ function routeRefresh() {
   }
 }
 
-function routeDateLabel(d){return esc(new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",weekday:"short"}));}
-function routeDateOptions(day){return Array.from({length:39},(_,i)=>{const d=monoDay(day,i-7),rows=routeRows(d),left=rows.filter(r=>!donePoint(r)).length;return '<button onclick="s.routeDay=\''+d+'\';save();render()" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin:0;padding:8px;background:'+(d===day?'#315e91':'transparent')+';color:inherit;border:0;border-bottom:1px solid #64748b33;border-radius:3px"><span style="display:inline-block;min-width:26px;text-align:center;border-radius:4px;background:'+(left?'#b94b45':rows.length?'#287a65':'transparent')+'">'+(left|| (rows.length?'✓':'–'))+'</span>'+routeDateLabel(d)+'</button>';}).join("");}
-
-let visitCollapsed=false;
-function routeUI() {
-  if (visitCurrent()&&!visitCollapsed)
+function routeDateLabel(d) {
+  return esc(
+    new Date(d + "T12:00:00").toLocaleDateString("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      weekday: "short",
+    }),
+  );
+}
+function routeDateOptions(day) {
+  return Array.from({ length: 39 }, (_, i) => {
+    const d = monoDay(day, i - 7),
+      rows = routeRows(d),
+      left = rows.filter((r) => !donePoint(r)).length;
     return (
-      '<div class="pagehead">Активный визит</div><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
+      "<button onclick=\"chooseRouteDay('" +
+      d +
+      '\')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin:0;padding:8px;background:' +
+      (d === day ? "#315e91" : "transparent") +
+      ';color:inherit;border:0;border-bottom:1px solid #64748b33;border-radius:3px"><span style="display:inline-block;min-width:26px;text-align:center;border-radius:4px;background:' +
+      (left ? "#b94b45" : rows.length ? "#287a65" : "transparent") +
+      '">' +
+      (left || (rows.length ? "✓" : "–")) +
+      "</span>" +
+      routeDateLabel(d) +
+      "</button>"
+    );
+  }).join("");
+}
+
+let visitCollapsed = Boolean(restoredUI.visitCollapsed);
+function routeUI() {
+  if (visitCurrent() && !visitCollapsed)
+    return (
+      '<div class="pagehead">Активный визит</div><small id="geoStatus"></small><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
       routeCards() +
       "</div><section><h3>Завершить визит</h3><button onclick=\"visitEnd('Посещено')\">Посещено</button> <button onclick=\"visitEnd('Без заказа')\">Без заказа</button> <button onclick=\"visitEnd('Закрыто')\">Закрыто</button></section>"
     );
-  if(!visitCurrent())activeVisit = null;
+  if (!visitCurrent()) activeVisit = null;
   let day = routeDate(),
     rows = routeRows(day),
     dow = new Date(day + "T12:00:00").getDay(),
@@ -2369,10 +2766,70 @@ function routeUI() {
     no = rows.filter((r) => r.status === "Без заказа").length,
     done = visited + closed + no;
   return (
-    '<section style="padding:8px 10px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · '+done+'/'+rows.length+'</b><small id="visitClock"></small></div>'+(visitCurrent()?'<button onclick="visitCollapsed=false;render()">Продолжить визит · '+esc(routeRows(activeVisit.day)[activeVisit.i].name)+'</button>':'')+'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><details style="flex:1;min-width:0;position:relative;margin:0" id="routeDateMenu"><summary style="padding:8px;white-space:nowrap">'+routeDateLabel(day)+'</summary><div style="position:absolute;z-index:50;top:100%;left:0;width:240px;max-width:80vw;max-height:55vh;overflow:auto;background:#182334;color:#e5edf9;border:1px solid #64748b;border-radius:8px;padding:4px">'+routeDateOptions(day)+'</div></details><button style="width:auto;margin:0" onclick="routeShift(-1)">‹</button><button style="width:auto;margin:0" onclick="routeShift(1)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="'+Math.max(1,rows.length)+'" value="'+done+'"></progress><small>Осталось '+(rows.length-done)+' · Посещено '+visited+' · Закрыто '+closed+' · Без заказа '+no+'</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">'+[["all","Все"],["todo","Осталось"],["done","Обработано"]].map(([k,n])=>'<option value="'+k+'" '+(routeFilter===k?'selected':'')+'>'+n+'</option>').join("")+'</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" '+(!s.nearby&&s.routeSort!=="name"?'selected':'')+'>Обычный порядок</option><option value="distance" '+(s.nearby?'selected':'')+'>По расстоянию</option><option value="name" '+(!s.nearby&&s.routeSort==="name"?'selected':'')+'>По названию А–Я</option></select><input type="search" placeholder="Найти точку" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="'+esc(day)+'" onchange="if(this.value){s.routeDay=this.value;save();render()}">'+routePicker()+weekUI()+'</details></section><div id="routeCards">'+routeCards()+'</div>'
+    '<section class="route-header"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · ' +
+    done +
+    "/" +
+    rows.length +
+    '</b><small id="visitClock"></small></div>' +
+    (visitCurrent()
+      ? '<button onclick="visitCollapsed=false;render()">Продолжить визит · ' +
+        esc(routeRows(activeVisit.day)[activeVisit.i].name) +
+        "</button>"
+      : "") +
+    '<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><details style="flex:1;min-width:0;position:relative;margin:0" id="routeDateMenu"><summary style="padding:8px;white-space:nowrap">' +
+    routeDateLabel(day) +
+    '</summary><div style="position:absolute;z-index:50;top:100%;left:0;width:240px;max-width:80vw;max-height:55vh;overflow:auto;background:#182334;color:#e5edf9;border:1px solid #64748b;border-radius:8px;padding:4px">' +
+    routeDateOptions(day) +
+    '</div></details><button style="width:auto;margin:0" onclick="routeShift(-1)">‹</button><button style="width:auto;margin:0" onclick="routeShift(1)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="' +
+    Math.max(1, rows.length) +
+    '" value="' +
+    done +
+    '"></progress><small>Осталось ' +
+    (rows.length - done) +
+    " · Посещено " +
+    visited +
+    " · Закрыто " +
+    closed +
+    " · Без заказа " +
+    no +
+    '</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">' +
+    [
+      ["all", "Все"],
+      ["todo", "Осталось"],
+      ["done", "Обработано"],
+    ]
+      .map(
+        ([k, n]) =>
+          '<option value="' +
+          k +
+          '" ' +
+          (routeFilter === k ? "selected" : "") +
+          ">" +
+          n +
+          "</option>",
+      )
+      .join("") +
+    '</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" ' +
+    (!s.nearby && s.routeSort !== "name" ? "selected" : "") +
+    '>Обычный порядок</option><option value="distance" ' +
+    (s.nearby ? "selected" : "") +
+    '>По расстоянию</option><option value="name" ' +
+    (!s.nearby && s.routeSort === "name" ? "selected" : "") +
+    '>По названию А–Я</option></select><input type="search" id="routeQuery" placeholder="Найти точку" value="' +
+    esc(routeQuery) +
+    '" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="' +
+    esc(day) +
+    '" onchange="if(this.value){s.routeDay=this.value;save();render()}">' +
+    routePicker() +
+    weekUI() +
+    '</details></section><div id="routeCards">' +
+    routeCards() +
+    "</div>" +
+    dayStatsUI(day)
   );
 }
 function routeSave() {
+  if (visitCurrent()) return alert("Завершите визит перед заменой маршрута");
   let day = s.routeDay || new Date().toLocaleDateString("sv-SE");
   s.routes ??= {};
   let old = routeRows(day);
@@ -2385,12 +2842,11 @@ function routeSave() {
   render();
 }
 function routeStatus(i, v) {
-  let day = s.routeDay || new Date().toLocaleDateString("sv-SE");
-  s.routes ??= {};
-  s.routes[day] ??= routeRows(day);
-  s.routes[day][i].status = v;
-  save();
-  render();
+  const day = routeDate(),
+    rows = structuredClone(routeRows(day));
+  if (!rows[i]) return;
+  rows[i].status = v;
+  if (commitState({ ...s, routes: { ...s.routes, [day]: rows } })) render();
 }
 
 function routeNoteKey(r) {
@@ -2423,11 +2879,9 @@ function routeGetNote(r) {
 function routeNote(i, v) {
   let r = routeRows(routeDate())[i];
   if (!r) return;
-  s.routeNotes ??= {};
   let k = noteKey(r);
-  s.routeNotes[k] = v.trim();
-  save();
-  render();
+  if (commitState({ ...s, routeNotes: { ...s.routeNotes, [k]: v.trim() } }))
+    render();
 }
 function routeMigrateNotes() {
   if (s.routeNotesMigrated) return;
@@ -2506,13 +2960,27 @@ async function monoLoad(html) {
     if (!/^\d{4}$/.test(year)) throw Error("Введите год четырьмя цифрами");
     let report = monoParse(html, year);
     s.monolit ??= {};
-    if (
-      s.monolit[report.date] &&
-      !confirm("Заменить отчёт за " + report.date + "?")
-    )
+    const previousReport = s.monolit[report.date];
+    if (previousReport && contentSame(previousReport, report)) return go(2);
+    if (previousReport && !confirm("Заменить отчёт за " + report.date + "?"))
       return;
     let previous = s;
     s = { ...s, monolit: { ...s.monolit, [report.date]: report } };
+    const month = report.date.slice(0, 7);
+    if (month !== s.activeMonth && s.monthArchives?.[month])
+      s = {
+        ...s,
+        monthArchives: {
+          ...s.monthArchives,
+          [month]: {
+            ...s.monthArchives[month],
+            monolit: {
+              ...s.monthArchives[month].monolit,
+              [report.date]: report,
+            },
+          },
+        },
+      };
     if (!save()) {
       s = previous;
       throw Error("Отчёт не сохранён");
@@ -2543,12 +3011,13 @@ function monoForecast() {
             : /csd/i.test(x.name)
               ? "CSD"
               : "BEER",
-        goal = cat === "Flash" ? 100 : 120,
+        goal = goalFor(cat),
         add = (n) =>
           Object.values(s.monolit || {})
             .filter((r) => {
               let ship = monoDay(r.date, 1);
               return (
+                !s.monoIncluded?.[r.date] &&
                 ship >= d &&
                 ship < monoDay(d, n) &&
                 ship.slice(5, 7) + "." + ship.slice(0, 4) === period
@@ -2592,7 +3061,7 @@ function monoUI() {
       b.date.localeCompare(a.date),
     );
   return (
-    '<div class="pagehead">Продажи и прогноз</div><section><h3>Monolit · ежедневные отчёты</h3><input type="file" accept=".html,.htm" onchange="if(this.files[0])loadMonolitFile(this.files[0])"><button onclick="importShortcut()">Из буфера WhatsApp</button><textarea id="shortcutpaste" placeholder="Вставьте Base64"></textarea><button onclick="importShortcut(true)">Обработать</button><p id="shortcutstatus"></p><label>Дата утренней детализации (подтвердите после загрузки KPI)</label><input type="date" value="' +
+    '<div class="pagehead">Продажи и прогноз</div><section><h3>Monolit · ежедневные отчёты</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Из буфера WhatsApp</button><textarea id="shortcutpaste" placeholder="Вставьте Base64 или HTML" onpaste="contextualPaste(event)"></textarea><button onclick="importShortcut(true)">Обработать</button><p id="shortcutstatus"></p><label>Дата утренней детализации (подтвердите после загрузки KPI)</label><input type="date" value="' +
     esc(d) +
     '" onchange="s.forecastDate=this.value;save();render()"><small>Период KPI: ' +
     esc(s.detail?.period || "не загружен") +
@@ -2673,6 +3142,11 @@ function monoUI() {
           " · " +
           fmt(r.total) +
           " ₸</summary>" +
+          '<label><input type="checkbox" style="width:auto" ' +
+          (s.monoIncluded?.[r.date] ? "checked" : "") +
+          " onchange=\"setMonoIncluded('" +
+          r.date +
+          "',this.checked)\"> Уже учтён в факте KPI — не добавлять в прогноз</label>" +
           ["BEER", "Flash", "CSD", "Lipton", "Прочее"]
             .map(
               (cat) =>
@@ -2726,7 +3200,7 @@ function homeActions() {
         : s.kpi
             .filter((k) => k.plan > 0)
             .map((k) => {
-              let goal = /flash/i.test(k.name) ? 100 : 120;
+              let goal = goalFor(k.name);
               return {
                 cat: k.name,
                 goal,
@@ -3068,10 +3542,16 @@ function fitKey(r, t) {
   return t?.id ? "shop:" + t.id : routeKey(r);
 }
 function fitSetKey(key, k, v) {
-  s.fitEquipment ??= {};
-  s.fitEquipment[key] ??= {};
-  s.fitEquipment[key][k] = v;
-  save();
+  if (
+    !commitState({
+      ...s,
+      fitEquipment: {
+        ...s.fitEquipment,
+        [key]: { ...s.fitEquipment?.[key], [k]: v },
+      },
+    })
+  )
+    return;
   render();
   document.querySelectorAll("details[data-fit-key]").forEach((el) => {
     if (el.dataset.fitKey === key) {
@@ -3538,6 +4018,14 @@ function fitAdvice(r, t, fm, i) {
         "</details>"
       : "") +
     "</section>";
+  const diotIndex = fm?.criterionHeaders?.findIndex((x) =>
+    /DIOT/i.test(x || ""),
+  );
+  if (diotIndex >= 0)
+    h +=
+      "<section><h3>DIOT · по детализации</h3><p>" +
+      routeFitValue(fm.criteria?.[diotIndex]) +
+      "</p><small>Проверьте применимость и условия DIOT в разделе разливного пива ниже.</small></section>";
   h +=
     header +
     "<p><small>URBAN · Жезказган. SKU и баллы из детализации — история, наличие проверяется во время визита.</small></p>";
@@ -3606,7 +4094,7 @@ function fitAdvice(r, t, fm, i) {
   if (beer === "yes")
     h +=
       "<small>Проверьте место ХО, планограмму, заполнение 80%, ценники 70% и FEFO.</small>";
-  return h + equipment + "</details>";
+  return h + diotUI(key, day, eq) + equipment + "</details>";
 }
 function promoUI() {
   return '<section><h3>Калькулятор акций</h3><label>Цена за штуку</label><input id="prPrice" type="number" min="0" value="0" oninput="promoCalc()"><label>Оплачиваемые штуки</label><input id="prQty" type="number" min="0" value="24" oninput="promoCalc()"><label>Акция</label><select id="prRule" onchange="promoCalc()"><option value="4">4+1</option><option value="6">6+1</option><option value="0">Без акции</option></select><label>Объём единицы, л</label><input id="prLit" type="number" min="0" step=".01" value=".43" oninput="promoCalc()"><div id="prResult">Введите цену</div></section>';
@@ -3652,6 +4140,7 @@ async function restoreMix(file) {
       throw e;
     }
     s = v;
+    persistedRaw = localStorage.getItem("mix-v1");
     storageProblem = "";
     activeVisit = v.activeVisit || null;
     const ui = v.uiState || {};
@@ -3671,6 +4160,7 @@ async function restoreMix(file) {
       sessionStorage.removeItem("mix-ui");
       sessionStorage.removeItem("mix-scroll");
     } catch {}
+    rolloverMonth();
     routeMigrateNotes();
     render();
     alert("Резервная копия восстановлена.");
@@ -3858,6 +4348,7 @@ function validateMix(v) {
   )
     fail();
   validatePilotState(v, fail);
+  validateAuditState(v, fail);
   return {
     ...structuredClone(initial),
     ...v,
@@ -4088,7 +4579,8 @@ function productInfo(name) {
       extra && extra !== "classic" && extra !== "original" ? extra : "classic";
   }
   const discontinued =
-    brand === "Flash" && ["night movie", "peach pineapple"].includes(flavor);
+    brand === "Flash" &&
+    (volume === 0.45 || ["night movie", "peach pineapple"].includes(flavor));
   const cat =
     brand === "Flash"
       ? "FLASH"
@@ -4161,6 +4653,13 @@ function pickStock(item) {
 }
 function shelfItems(group) {
   return group.items.flatMap((item) => {
+    if (
+      !currentStock().some((r) => productMatch(item, r.name)) &&
+      Object.values(s.stockExcluded || {}).some((r) =>
+        productMatch(item, r.name),
+      )
+    )
+      return [];
     if (item.count <= 1)
       return [
         {
@@ -4174,7 +4673,11 @@ function shelfItems(group) {
       ...currentStock().map((r) => r.name),
       ...(s.detail?.skuCatalog || []),
       ...(s.detail?.shops || []).flatMap((t) => t.known || []),
-    ].filter((n) => productMatch(item, n));
+    ].filter(
+      (n) =>
+        productMatch(item, n) &&
+        !Object.values(s.stockExcluded || {}).some((r) => r.name === n),
+    );
     const map = new Map();
     for (const name of candidates) {
       const p = productInfo(name),
@@ -4436,7 +4939,7 @@ async function loadMonolitFile(file) {
       encoding = /charset\s*=\s*["']?windows-1251/i.test(prefix)
         ? "windows-1251"
         : "utf-8";
-    await monoLoad(new TextDecoder(encoding).decode(bytes));
+    await monoLoad(decodeReportText(new Uint8Array(bytes)));
   } catch (e) {
     alert("Ошибка: " + e.message);
   }
@@ -4447,12 +4950,14 @@ function decodeShortcut(value) {
   if (text.length > 36 * 1024 * 1024) throw Error("Слишком большой отчёт");
   if (/<(?:html|table)\b/i.test(text) && /Table2/i.test(text))
     return { bytes: new TextEncoder().encode(text), pdf: false, excel: false };
-  text = text.replace(/^data:[^,]+;base64,/i, "").replace(/\s/g, "");
+  text = text.replace(/^data:[^,]*;base64\s*,/i, "").replace(/\s/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 === 1)
+    throw Error("Некорректный Base64");
   let raw = atob(text),
     bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
   return {
     bytes,
-    pdf: raw.startsWith("%PDF-"),
+    pdf: /^(?:\uFEFF|\xef\xbb\xbf)?\s*%PDF-/.test(raw.slice(0, 1024)),
     excel: raw.startsWith("PK\x03\x04") || raw.startsWith("\xd0\xcf\x11\xe0"),
   };
 }
@@ -4515,6 +5020,7 @@ function persistUI() {
       JSON.stringify({
         tab,
         visit: activeVisit,
+        visitCollapsed,
         client: clientEditIndex,
         clientName: s.clients[clientEditIndex]?.a,
         views: viewStates,
@@ -4554,13 +5060,27 @@ function persistVisit() {
   persistUI();
 }
 
+function documentFile(row) {
+  if (row.file && typeof row.file.arrayBuffer === "function") return row.file;
+  if (row.bytes && Number.isFinite(row.bytes.byteLength))
+    return new File([row.bytes], row.name, {
+      type: row.mime || "application/octet-stream",
+    });
+  throw Error("Повреждён оригинал документа: " + row.name);
+}
 async function storedDocuments() {
   if (typeof indexedDB === "undefined") return [];
   const db = await docDB();
   try {
     return await new Promise((ok, no) => {
       const r = db.transaction("files").objectStore("files").getAll();
-      r.onsuccess = () => ok(r.result);
+      r.onsuccess = () => {
+        try {
+          ok(r.result.map((row) => ({ ...row, file: documentFile(row) })));
+        } catch (e) {
+          no(e);
+        }
+      };
       r.onerror = () => no(r.error);
     });
   } finally {
@@ -4630,11 +5150,20 @@ async function restoreDocuments(rows) {
     if (!same) add.push(row);
   }
   if (!add.length) return;
+  const records = await Promise.all(
+    add.map(async (row) => ({
+      name: row.name,
+      type: row.type,
+      date: row.date,
+      bytes: await row.file.arrayBuffer(),
+      mime: row.file.type || "application/octet-stream",
+    })),
+  );
   const db = await docDB();
   try {
     await new Promise((ok, no) => {
       const tx = db.transaction("files", "readwrite");
-      for (const row of add) tx.objectStore("files").add(row);
+      for (const row of records) tx.objectStore("files").add(row);
       tx.oncomplete = ok;
       tx.onerror = () => no(tx.error);
       tx.onabort = () => no(tx.error || Error("Не восстановлены документы"));
@@ -4644,30 +5173,912 @@ async function restoreDocuments(rows) {
   }
 }
 
+// FIT DIOT: November 2026 cascade, pages 3 and 8, Zhezkazgan.
+// Applicability and sale must be confirmed by the user, never inferred from a name.
+function diotCandidates() {
+  const pool = [
+    /большая кружка.*мягк/i,
+    /алма.?ата.*жигул/i,
+    /beerkhan.*(?:мягк|№?\s*4)/i,
+    /дербес.*прага/i,
+  ];
+  return effectiveStock().filter(
+    (r) => r.keg && pool.some((re) => re.test(r.name)),
+  );
+}
+function diotMark(key, day, field, value) {
+  if (!validDate(day) || !["sold", "posm", "taps", "labels"].includes(field))
+    return;
+  const id = shelfHistoryKey(key, day),
+    previous = s.diotChecks?.[id] || {};
+  let next = { ...previous };
+  if (field === "sold") {
+    const row = diotCandidates().find(
+      (r) => stockKey(r) === value && r.qty > 0,
+    );
+    if (value && !row) return;
+    if (row)
+      next.sold = {
+        sku: stockKey(row),
+        name: row.name,
+        at: new Date().toISOString(),
+      };
+    else delete next.sold;
+  } else {
+    if (!["yes", "no", ""].includes(value)) return;
+    if (value) next[field] = value;
+    else delete next[field];
+  }
+  if (commitState({ ...s, diotChecks: { ...s.diotChecks, [id]: next } }))
+    render();
+}
+function diotUI(key, day, eq = {}) {
+  const args = (...xs) => xs.map((x) => esc(JSON.stringify(x))).join(","),
+    checks = s.diotChecks?.[shelfHistoryKey(key, day)] || {};
+  const labels = [
+    ["posm", "POSM по стандарту PICOS, исправность / своевременная заявка", 15],
+    ["taps", "Лидирование по атрибутам кранов ТТ подтверждено", 10],
+    ["labels", "Проливаемые сорта соответствуют медальонам и ценникам", 15],
+  ];
+  const rows = diotCandidates();
+  return (
+    '<details data-panel="diot"><summary>FIT DIOT · разливное пиво</summary><label>В точке есть кеговое оборудование?</label><select onchange="fitSetKey(' +
+    args(key, "diot") +
+    ',this.value)">' +
+    [
+      ["", "Не определено"],
+      ["yes", "Да — проверить DIOT"],
+      ["no", "Нет"],
+    ]
+      .map(
+        ([v, n]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          (eq.diot === v ? "selected" : "") +
+          ">" +
+          n +
+          "</option>",
+      )
+      .join("") +
+    "</select>" +
+    (eq.diot === "yes"
+      ? "<p>Жезказган · каскад ноября 2026. Продать минимум один SKU из пула (60%): Большая Кружка Мягкое, Алма-Ата Жигулевское, Beerkhan №4 Мягкое, Дербес Прага. Только кеги.</p>" +
+        (checks.sold
+          ? "<p>✓ Продажа подтверждена вручную: " +
+            esc(checks.sold.name) +
+            '</p><button onclick="diotMark(' +
+            args(key, day, "sold", "") +
+            ')">Отменить подтверждение</button>'
+          : rows
+              .filter((r) => r.qty > 0)
+              .map(
+                (r) =>
+                  "<p>" +
+                  esc(r.name) +
+                  " · " +
+                  fmt(r.qty) +
+                  ' кег</p><button onclick="diotMark(' +
+                  args(key, day, "sold", stockKey(r)) +
+                  ')">Подтвердить продажу этого SKU</button>',
+              )
+              .join("") ||
+            "<p>В складе нет доступного SKU из подтверждённого пула. Другие сорта Beerkhan не считаются эквивалентными №4 Мягкое.</p>") +
+        labels
+          .map(
+            ([field, label, weight]) =>
+              "<label>" +
+              esc(label) +
+              " · " +
+              weight +
+              '%</label><select onchange="diotMark(' +
+              args(key, day, field) +
+              ',this.value)">' +
+              [
+                ["", "Не проверено"],
+                ["yes", "Да"],
+                ["no", "Нет"],
+              ]
+                .map(
+                  ([v, n]) =>
+                    '<option value="' +
+                    v +
+                    '" ' +
+                    (checks[field] === v ? "selected" : "") +
+                    ">" +
+                    n +
+                    "</option>",
+                )
+                .join("") +
+              "</select>",
+          )
+          .join("") +
+        "<small>Отметки визита не заменяют подтверждённый факт KPI из детализации.</small>"
+      : "<small>Без подтверждения оборудования DIOT не применяется автоматически.</small>") +
+    "</details>"
+  );
+}
 
-function shortcutCandidate(t){return /^(?:data:[^,]+;base64,|JVBERi0|UEsDB|0M8R4|PGh0bW|PCFET0|PGh0|77u)/.test(String(t||"").trim())||/<(?:html|table)\b/i.test(t||"");}
-function effectiveStock(){return stockAliases((s.stockReport?.rows||[]).filter(r=>!Object.hasOwn(s.stockExcluded||{},stockKey(r)))).filter(r=>!(productInfo(r.name).brand==="Flash"&&productInfo(r.name).volume===0.45));}
-function excludeStock(i){const r=s.stockReport?.rows[i];if(!r)return;const reason=prompt("Причина: не производится / дубликат / старый артикул / не мой ассортимент / ошибка / другое","Не производится");if(!reason?.trim())return;s.stockExcluded??={};s.stockExcluded[stockKey(r)]={name:r.name,reason:reason.trim(),date:new Date().toISOString()};save();render();}
-function restoreStock(i){const key=Object.keys(s.stockExcluded||{})[i];if(key!==undefined){delete s.stockExcluded[key];save();render();}}
-function excludedStockUI(){return '<details><summary>Исключённые товары</summary>'+Object.values(s.stockExcluded||{}).map((r,i)=>'<p>'+esc(r.name)+' · '+esc(r.reason)+' · '+esc(r.date)+' <button onclick="restoreStock('+i+')">Восстановить</button></p>').join("")+'</details>';}
+function setCategorySku(category, id) {
+  if (!s.kpi.some((k) => k.name === category)) return;
+  if (
+    id &&
+    !currentStock().some(
+      (r) =>
+        r.cat.toLowerCase() === category.toLowerCase() && stockKey(r) === id,
+    )
+  )
+    return;
+  if (commitState({ ...s, categorySku: { ...s.categorySku, [category]: id } }))
+    render();
+}
+function categoryUnits(category, litres, days) {
+  const row = currentStock().find(
+    (r) => stockKey(r) === s.categorySku?.[category],
+  );
+  if (!row || !(row.volume > 0) || !(days > 0)) return null;
+  const units = Math.ceil(Math.max(0, litres) / days / row.volume - 1e-9);
+  return {
+    units,
+    packs: Math.ceil(units / row.pack),
+    pack: row.pack,
+    volume: row.volume,
+    name: row.name,
+  };
+}
+function categoryUnitsUI(category, left, days) {
+  const rows = currentStock().filter(
+      (r) => r.cat.toLowerCase() === category.toLowerCase() && r.volume > 0,
+    ),
+    value = s.categorySku?.[category] || "",
+    x = categoryUnits(category, left, days);
+  return (
+    "<details><summary>Штуки и упаковки в день</summary><label>SKU для расчёта " +
+    esc(category) +
+    '</label><select onchange="setCategorySku(' +
+    esc(JSON.stringify(category)) +
+    ',this.value)"><option value="">Выберите товар со склада</option>' +
+    rows
+      .map(
+        (r) =>
+          '<option value="' +
+          esc(stockKey(r)) +
+          '" ' +
+          (stockKey(r) === value ? "selected" : "") +
+          ">" +
+          esc(r.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select>" +
+    (x
+      ? "<p>" +
+        x.units +
+        " шт. · " +
+        x.packs +
+        " полных уп. по " +
+        x.pack +
+        " шт. в день · " +
+        fmt(x.volume) +
+        " л/шт.</p>"
+      : "<small>Укажите доступный SKU и рабочие дни для точного перевода литров в штуки и упаковки.</small>") +
+    "</details>"
+  );
+}
 
+function shortcutCandidate(t) {
+  const text = String(t || "").trim();
+  if (/<(?:html|table)\b/i.test(text)) return true;
+  try {
+    const x = decodeShortcut(text);
+    return (
+      x.pdf || x.excel || /<(?:html|table)\b/i.test(decodeReportText(x.bytes))
+    );
+  } catch {
+    return false;
+  }
+}
+function stockLevel(r) {
+  const packs = Math.floor(r.qty / r.pack);
+  return r.qty === 0
+    ? "zero"
+    : packs === 0
+      ? "critical"
+      : packs <= 30
+        ? "low"
+        : "sufficient";
+}
+function effectiveStock() {
+  return stockAliases(
+    (s.stockReport?.rows || []).filter(
+      (r) =>
+        !Object.hasOwn(s.stockExcluded || {}, stockKey(r)) &&
+        !productInfo(r.name).discontinued,
+    ),
+  );
+}
+const exclusionReasons = [
+  "Не производится",
+  "Дубликат",
+  "Старый артикул",
+  "Не мой ассортимент",
+  "Ошибка распознавания",
+  "Другое",
+];
+let excludingStock = null;
+function excludeStock(i) {
+  if (s.stockReport?.rows[i]) {
+    excludingStock = i;
+    render();
+  }
+}
+function stockExclusionEditor() {
+  const r = s.stockReport?.rows[excludingStock];
+  if (!r || excludingStock === null) return "";
+  return (
+    '<section role="region" aria-label="Исключение товара"><h3>' +
+    esc(r.name) +
+    '</h3><label>Причина</label><select id="excludeReason">' +
+    exclusionReasons.map((x) => "<option>" + esc(x) + "</option>").join("") +
+    '</select><label>Комментарий</label><textarea id="excludeComment"></textarea><label>Заменяющий артикул (при необходимости)</label><input id="excludeReplacement" list="stockReplacements"><datalist id="stockReplacements">' +
+    (s.stockReport?.rows || [])
+      .filter((x) => x !== r)
+      .map((x) => '<option value="' + esc(x.name) + '"></option>')
+      .join("") +
+    '</datalist><button onclick="confirmStockExclusion()">Исключить товар</button><button onclick="excludingStock=null;render()">Отмена</button><small>Оригинал складского отчёта сохраняется.</small></section>'
+  );
+}
+function confirmStockExclusion(
+  reason = $("excludeReason")?.value,
+  comment = $("excludeComment")?.value || "",
+  replacement = $("excludeReplacement")?.value || "",
+) {
+  const r = s.stockReport?.rows[excludingStock];
+  if (!r || !exclusionReasons.includes(reason)) return;
+  const entry = {
+    name: r.name,
+    reason,
+    comment,
+    replacement,
+    date: new Date().toISOString(),
+  };
+  if (
+    !commitState({
+      ...s,
+      stockExcluded: { ...s.stockExcluded, [stockKey(r)]: entry },
+    })
+  )
+    return;
+  excludingStock = null;
+  render();
+}
+function restoreStock(i) {
+  const key = Object.keys(s.stockExcluded || {})[i];
+  if (key === undefined) return;
+  const next = { ...s, stockExcluded: { ...s.stockExcluded } };
+  delete next.stockExcluded[key];
+  if (commitState(next)) render();
+}
+function excludedStockUI() {
+  return (
+    "<details><summary>Исключённые товары · " +
+    Object.keys(s.stockExcluded || {}).length +
+    "</summary>" +
+    Object.values(s.stockExcluded || {})
+      .map(
+        (r, i) =>
+          "<p>" +
+          esc(r.name) +
+          " · " +
+          esc(r.reason) +
+          "<small>" +
+          esc(r.comment || "") +
+          (r.replacement ? " · Замена: " + esc(r.replacement) : "") +
+          '</small><button onclick="restoreStock(' +
+          i +
+          ')">Восстановить</button></p>',
+      )
+      .join("") +
+    "</details>"
+  );
+}
 
-let routeLocation=null,geoWatch=null,geoGeneration=0;
-function setRouteSort(mode){s.routeSort=mode;s.nearby=mode==="distance";save();render();}
-function donePoint(r){return ["Посещено","Без заказа","Закрыто"].includes(r.status);}
-function distanceTo(r){const p=s.pointCoords?.[routeKey(r)];if(!p||!routeLocation)return Infinity;const rad=x=>x*Math.PI/180;const a=Math.sin(rad(p[0]-routeLocation[0])/2)**2+Math.cos(rad(p[0]))*Math.cos(rad(routeLocation[0]))*Math.sin(rad(p[1]-routeLocation[1])/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,a)));}
-function stopRouteGeo(){geoGeneration++;if(geoWatch!==null){navigator.geolocation.clearWatch(geoWatch);geoWatch=null;}routeLocation=null;}
-function syncRouteGeo(){const el=$("geoStatus");if(document.hidden||!el||!s.nearby){stopRouteGeo();return;}if(!navigator.geolocation){el.textContent="GPS недоступен";return;}el.textContent=routeLocation?"GPS активен · расстояние по прямой":"Получаю GPS…";if(geoWatch!==null)return;const token=++geoGeneration;geoWatch=navigator.geolocation.watchPosition(p=>{if(token!==geoGeneration||document.hidden||!$("geoStatus"))return;const next=[p.coords.latitude,p.coords.longitude];if(routeLocation&&Math.abs(next[0]-routeLocation[0])+Math.abs(next[1]-routeLocation[1])<0.0002)return;routeLocation=next;render();},()=>{if(token===geoGeneration&&$("geoStatus"))$("geoStatus").textContent="Нет доступа к GPS";},{enableHighAccuracy:false,maximumAge:30000,timeout:15000});}
-function capturePoint(i){const r=routeRows(routeDate())[i];if(!r||document.hidden)return;if(!navigator.geolocation)return alert("GPS недоступен");if(!confirm("Вы сейчас у этой торговой точки?"))return;navigator.geolocation.getCurrentPosition(p=>{if(document.hidden)return;s.pointCoords??={};s.pointCoords[routeKey(r)]=[p.coords.latitude,p.coords.longitude];save();render();},()=>alert("Не удалось получить GPS"),{enableHighAccuracy:false,timeout:15000,maximumAge:0});}
-function updateRouteClock(){const el=$("visitClock");if(!el)return;const a=visitCurrent(),start=a?Date.parse(a.startedAt):s.travelStarted;if(!start){el.textContent="Таймер не запущен";return;}const sec=Math.max(0,Math.floor((Date.now()-start)/1000));el.textContent=(a?"В точке: ":"Переезд: ")+Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");el.style.color=sec>(a?780:300)?"#ff929b":a&&sec>=600?"#f4c36b":"#66d5ac";}
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRouteGeo();else{syncRouteGeo();updateRouteClock();}});
-window.addEventListener("pagehide",stopRouteGeo);
-window.addEventListener("pageshow",syncRouteGeo);
-setInterval(()=>{if(!document.hidden)updateRouteClock();},1000);
+let routeLocation = null,
+  geoWatch = null,
+  geoGeneration = 0,
+  geoBlocked = false,
+  lastGeoRefresh = 0,
+  routeClockInterval = null;
+function setRouteSort(mode) {
+  if (!["default", "name", "distance"].includes(mode)) return;
+  if (!commitState({ ...s, routeSort: mode, nearby: mode === "distance" }))
+    return;
+  geoBlocked = false;
+  render();
+}
+function donePoint(r) {
+  return ["Посещено", "Без заказа", "Закрыто"].includes(r.status);
+}
+function routeComparator(a, b) {
+  if (visitCurrent() && !visitCollapsed) return 0;
+  if (!s.nearby && s.routeSort !== "name") return a.i - b.i;
+  const status = Number(donePoint(a.r)) - Number(donePoint(b.r));
+  if (status) return status;
+  if (s.nearby) {
+    const da = distanceTo(a.r),
+      db = distanceTo(b.r);
+    return da === db ? a.i - b.i : da < db ? -1 : 1;
+  }
+  return (
+    a.r.name.localeCompare(b.r.name, "ru", {
+      numeric: true,
+      sensitivity: "base",
+    }) || a.i - b.i
+  );
+}
+function distanceTo(r) {
+  const p = s.pointCoords?.[routeKey(r)];
+  if (!validCoords(p) || !routeLocation) return Infinity;
+  const rad = (x) => (x * Math.PI) / 180,
+    a =
+      Math.sin(rad(p[0] - routeLocation[0]) / 2) ** 2 +
+      Math.cos(rad(p[0])) *
+        Math.cos(rad(routeLocation[0])) *
+        Math.sin(rad(p[1] - routeLocation[1]) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
+}
+function validCoords(p) {
+  return (
+    Array.isArray(p) &&
+    p.length === 2 &&
+    p.every(Number.isFinite) &&
+    Math.abs(p[0]) <= 90 &&
+    Math.abs(p[1]) <= 180
+  );
+}
+function distanceLabel(d, saved = false) {
+  return Number.isFinite(d)
+    ? d < 0.05
+      ? "Рядом"
+      : d < 1
+        ? Math.floor(d * 1000) + " м"
+        : d.toFixed(1) + " км"
+    : saved
+      ? "GPS сохранён"
+      : "Нет GPS";
+}
+function stopRouteGeo() {
+  geoGeneration++;
+  if (geoWatch !== null) {
+    navigator.geolocation?.clearWatch(geoWatch);
+    geoWatch = null;
+  }
+  routeLocation = null;
+}
+function refreshRouteDistances() {
+  const rows = routeRows(routeDate()),
+    list = $("routeCards");
+  if (!list) return;
+  list.querySelectorAll("[data-distance]").forEach((el) => {
+    const r = rows[+el.dataset.distance];
+    if (r)
+      el.textContent = distanceLabel(
+        distanceTo(r),
+        !!s.pointCoords?.[routeKey(r)],
+      );
+  });
+  // Move existing nodes; never replace inputs, details, focus or scroll on GPS callbacks.
+  if (document.activeElement && list.contains(document.activeElement)) return;
+  const y = window.scrollY;
+  Array.from(list.querySelectorAll(".compact-route-row"))
+    .map((node) => ({
+      node,
+      i: +node.dataset.routeIndex,
+      r: rows[+node.dataset.routeIndex],
+    }))
+    .filter((x) => x.r)
+    .sort(routeComparator)
+    .forEach((x) => list.appendChild(x.node));
+  window.scrollTo(0, y);
+}
+function syncRouteGeo() {
+  const el = $("geoStatus");
+  if (document.hidden || tab !== 10 || !s.nearby) {
+    stopRouteGeo();
+    return;
+  }
+  if (!navigator.geolocation) {
+    if (el) el.textContent = "GPS недоступен";
+    return;
+  }
+  if (geoBlocked) {
+    if (el)
+      el.textContent =
+        "Нет доступа к GPS. Повторите выбор сортировки после разрешения доступа.";
+    return;
+  }
+  if (el)
+    el.textContent = routeLocation
+      ? "GPS активен · расстояние по прямой"
+      : "Получаю GPS…";
+  if (geoWatch !== null) return;
+  const token = ++geoGeneration;
+  try {
+    geoWatch = navigator.geolocation.watchPosition(
+      (p) => {
+        if (
+          token !== geoGeneration ||
+          document.hidden ||
+          tab !== 10 ||
+          !s.nearby
+        )
+          return;
+        const next = [p.coords.latitude, p.coords.longitude];
+        if (!validCoords(next)) return;
+        if (
+          routeLocation &&
+          (Date.now() - lastGeoRefresh < 10000 ||
+            Math.abs(next[0] - routeLocation[0]) +
+              Math.abs(next[1] - routeLocation[1]) <
+              0.0002)
+        )
+          return;
+        routeLocation = next;
+        lastGeoRefresh = Date.now();
+        if ($("geoStatus"))
+          $("geoStatus").textContent = "GPS активен · расстояние по прямой";
+        refreshRouteDistances();
+      },
+      (e) => {
+        if (token !== geoGeneration) return;
+        if (e.code === 1) {
+          geoBlocked = true;
+          stopRouteGeo();
+        }
+        if ($("geoStatus"))
+          $("geoStatus").textContent =
+            e.code === 1
+              ? "Нет доступа к GPS"
+              : "Не удалось получить GPS. Ожидаю повторное обновление.";
+      },
+      { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 },
+    );
+  } catch {
+    geoWatch = null;
+    geoBlocked = true;
+    if (el) el.textContent = "GPS недоступен";
+  }
+}
+function capturePoint(i) {
+  const day = routeDate(),
+    r = routeRows(day)[i];
+  if (!r || document.hidden || tab !== 10) return;
+  if (!navigator.geolocation) return alert("GPS недоступен");
+  if (!confirm("Вы сейчас у этой торговой точки?")) return;
+  const key = routeKey(r);
+  navigator.geolocation.getCurrentPosition(
+    (p) => {
+      if (document.hidden || tab !== 10) return;
+      const coords = [p.coords.latitude, p.coords.longitude];
+      if (!validCoords(coords)) return alert("Некорректные координаты GPS");
+      if (
+        commitState({ ...s, pointCoords: { ...s.pointCoords, [key]: coords } })
+      )
+        render();
+    },
+    () => alert("Не удалось получить GPS"),
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 },
+  );
+}
+function chooseRouteDay(day) {
+  if (!validDate(day)) return;
+  if (visitCurrent()) return alert("Сначала завершите текущий визит");
+  if (commitState({ ...s, routeDay: day })) render();
+}
+function finishTravel(next, now) {
+  if (!next.travelStarted) return;
+  const start = next.travelStarted,
+    day = next.travelDay || new Date(start).toLocaleDateString("sv-SE");
+  next.travelHistory ??= [];
+  if (!next.travelHistory.some((x) => x.startedAt === start))
+    next.travelHistory.push({
+      day,
+      startedAt: start,
+      endedAt: now,
+      ms: Math.max(0, now - start),
+    });
+  delete next.travelStarted;
+  delete next.travelDay;
+}
+function dayStats(day, now = Date.now()) {
+  const visits = (s.visitHistory || []).filter((x) => x.day === day),
+    travel = (s.travelHistory || []).filter((x) => x.day === day);
+  const ms = (x) =>
+    Math.max(
+      0,
+      (Date.parse(x.endedAt) || now) - (Date.parse(x.startedAt) || now),
+    );
+  const visitTotal = visits.reduce((a, x) => a + ms(x), 0),
+    travelTotal = travel.reduce((a, x) => a + x.ms, 0);
+  const work = s.workDays?.[day];
+  return {
+    visits: visits.length,
+    travels: travel.length,
+    visitTotal,
+    travelTotal,
+    visitAvg: visits.length ? visitTotal / visits.length : 0,
+    travelAvg: travel.length ? travelTotal / travel.length : 0,
+    workTotal: work ? Math.max(0, (work.endedAt || now) - work.startedAt) : 0,
+    visitOver: visits.reduce((a, x) => a + Math.max(0, ms(x) - 13 * 60000), 0),
+    travelOver: travel.reduce((a, x) => a + Math.max(0, x.ms - 5 * 60000), 0),
+  };
+}
+function dayStatsUI(day) {
+  const x = dayStats(day),
+    mins = (v) => fmt(v / 60000) + " мин";
+  return (
+    '<details class="day-stats"><summary>Статистика дня · ' +
+    x.visits +
+    " визитов</summary><p>Средний визит: " +
+    mins(x.visitAvg) +
+    " · Средний переезд: " +
+    mins(x.travelAvg) +
+    "</p><p>Всего визитов: " +
+    mins(x.visitTotal) +
+    " · Всего переездов: " +
+    mins(x.travelTotal) +
+    "</p><p>Рабочий день: " +
+    mins(x.workTotal) +
+    "</p><p>Сверх 13 минут на визит: " +
+    mins(x.visitOver) +
+    " · Сверх 5 минут на переезд: " +
+    mins(x.travelOver) +
+    '</p></details><button onclick="closeWorkDay()">' +
+    (s.closedDays?.[day] ? "Открыть рабочий день" : "Завершить рабочий день") +
+    "</button>"
+  );
+}
+function timerState(now = Date.now()) {
+  const a = visitCurrent(),
+    start = a ? Date.parse(a.startedAt) : s.travelStarted;
+  const sec = start ? Math.max(0, Math.floor((now - start) / 1000)) : 0;
+  return {
+    active: !!start,
+    sec,
+    visit: !!a,
+    color:
+      sec > (a ? 780 : 300)
+        ? "#ff929b"
+        : a && sec >= 600
+          ? "#f4c36b"
+          : "#66d5ac",
+  };
+}
+function updateRouteClock() {
+  const el = $("visitClock");
+  if (!el) return;
+  const x = timerState();
+  el.textContent = x.active
+    ? (x.visit ? "В точке: " : "Переезд: ") +
+      Math.floor(x.sec / 60) +
+      ":" +
+      String(x.sec % 60).padStart(2, "0")
+    : "Таймер не запущен";
+  el.style.color = x.color;
+}
+function syncRouteClock() {
+  if (routeClockInterval !== null) {
+    clearInterval(routeClockInterval);
+    routeClockInterval = null;
+  }
+  if (!document.hidden && tab === 10) {
+    updateRouteClock();
+    routeClockInterval = setInterval(updateRouteClock, 1000);
+  }
+}
+function localMonth(date = new Date()) {
+  return date.toLocaleDateString("sv-SE").slice(0, 7);
+}
+function periodMonth(period) {
+  return /^(0[1-9]|1[0-2])\.\d{4}$/.test(period || "")
+    ? period.slice(3) + "-" + period.slice(0, 2)
+    : null;
+}
+function setMonoIncluded(day, value) {
+  if (
+    validDate(day) &&
+    commitState({ ...s, monoIncluded: { ...s.monoIncluded, [day]: !!value } })
+  )
+    render();
+}
+function goalFor(name) {
+  return s.monthGoals?.[name] ?? (/flash/i.test(name) ? 100 : 120);
+}
+function monthSnapshot(month, state = s) {
+  return {
+    month,
+    archivedAt: new Date().toISOString(),
+    kpi: structuredClone(state.kpi),
+    detail: structuredClone(state.detail || null),
+    pay: structuredClone(state.pay),
+    sales: structuredClone(state.sales || []),
+    forecastDate: state.forecastDate || "",
+    monolit: Object.fromEntries(
+      Object.entries(state.monolit || {}).filter(([day]) =>
+        day.startsWith(month),
+      ),
+    ),
+    visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
+    travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
+  };
+}
+function rolloverMonth(now = new Date()) {
+  if (storageProblem) return false;
+  const current = localMonth(now),
+    previous = s.activeMonth || periodMonth(s.detail?.period) || current;
+  if (previous >= current) {
+    if (!s.activeMonth) return commitState({ ...s, activeMonth: previous });
+    return false;
+  }
+  const next = {
+    ...s,
+    activeMonth: current,
+    monthArchives: { ...s.monthArchives, [previous]: monthSnapshot(previous) },
+    kpi: structuredClone(initial.kpi),
+    detail: null,
+    detailPrevious: null,
+    sales: [],
+    forecastDate: "",
+    pay: { ...s.pay, bonus: 0, ho: 0, km: 0 },
+  };
+  // Date-keyed visits, FIT checks, reports and routes are historical records, not counters.
+  // Keep them; new dates start empty. An unfinished visit is preserved until explicitly ended.
+  if (!next.activeVisit && next.travelStarted) {
+    const td =
+      next.travelDay ||
+      new Date(next.travelStarted).toLocaleDateString("sv-SE");
+    const midnight = new Date(monoDay(td, 1) + "T00:00:00").getTime();
+    next.travelHistory = [...(next.travelHistory || [])];
+    finishTravel(next, Math.min(now.getTime(), midnight));
+  }
+  if (!next.activeVisit && next.routeDay?.slice(0, 7) < current)
+    delete next.routeDay;
+  return commitState(next);
+}
+function monthArchiveUI() {
+  const months = Object.keys(s.monthArchives || {})
+    .sort()
+    .reverse();
+  return (
+    "<section><details><summary>Архив месяцев · " +
+    months.length +
+    "</summary>" +
+    months
+      .map((m) => {
+        const a = s.monthArchives[m];
+        return (
+          "<details><summary>" +
+          esc(m) +
+          "</summary>" +
+          a.kpi
+            .map(
+              (k) =>
+                "<p>" +
+                esc(k.name) +
+                ": " +
+                fmt(k.fact) +
+                " / " +
+                fmt(k.plan) +
+                " л</p>",
+            )
+            .join("") +
+          "<p>Визитов: " +
+          (a.visits?.length || 0) +
+          " · Переездов: " +
+          (a.travels?.length || 0) +
+          "</p><p>Отчётов Monolit: " +
+          Object.keys(a.monolit || {}).length +
+          "</p><small>Зарплата: " +
+          fmt(a.pay?.base || 0) +
+          " ₸ оклад · " +
+          fmt(a.pay?.bonus || 0) +
+          " ₸ премия</small>" +
+          (a.detail
+            ? "<details><summary>Детализация " +
+              esc(a.detail.period) +
+              "</summary><p>Матриц: " +
+              a.detail.shops.length +
+              " · FIT: " +
+              a.detail.fit.length +
+              "</p>" +
+              a.detail.fit
+                .map(
+                  (t) =>
+                    "<p>" +
+                    esc(t.name) +
+                    " · Beer " +
+                    routeFitValue(t.beer) +
+                    " · NonAlco " +
+                    routeFitValue(t.non) +
+                    "</p>",
+                )
+                .join("") +
+              "</details>"
+            : "") +
+          "</details>"
+        );
+      })
+      .join("") +
+    "</details></section>"
+  );
+}
+function validateAuditState(v, fail) {
+  const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x),
+    month = (x) => /^\d{4}-(0[1-9]|1[0-2])$/.test(x);
+  if (v.activeMonth !== undefined && !month(v.activeMonth)) fail();
+  if (
+    v.pointCoords !== undefined &&
+    (!obj(v.pointCoords) ||
+      Object.values(v.pointCoords).some((x) => !validCoords(x)))
+  )
+    fail();
+  if (
+    v.stockExcluded !== undefined &&
+    (!obj(v.stockExcluded) ||
+      Object.values(v.stockExcluded).some(
+        (x) =>
+          !obj(x) || typeof x.name !== "string" || typeof x.reason !== "string",
+      ))
+  )
+    fail();
+  if (
+    v.travelStarted !== undefined &&
+    (!Number.isFinite(v.travelStarted) || v.travelStarted <= 0)
+  )
+    fail();
+  if (v.travelDay !== undefined && !validDate(v.travelDay)) fail();
+  if (
+    v.travelHistory !== undefined &&
+    (!Array.isArray(v.travelHistory) ||
+      v.travelHistory.some(
+        (x) =>
+          !obj(x) || !validDate(x.day) || !Number.isFinite(x.ms) || x.ms < 0,
+      ))
+  )
+    fail();
+  if (
+    v.workDays !== undefined &&
+    (!obj(v.workDays) ||
+      Object.entries(v.workDays).some(
+        ([d, x]) =>
+          !validDate(d) ||
+          !obj(x) ||
+          !Number.isFinite(x.startedAt) ||
+          (x.endedAt !== undefined &&
+            (!Number.isFinite(x.endedAt) || x.endedAt < x.startedAt)),
+      ))
+  )
+    fail();
+  for (const x of [v.activeVisit, ...(v.visitHistory || [])])
+    if (x?.startedAt !== undefined && !Number.isFinite(Date.parse(x.startedAt)))
+      fail();
+  if (v.monthArchives !== undefined) {
+    if (!obj(v.monthArchives)) fail();
+    for (const [m, a] of Object.entries(v.monthArchives)) {
+      if (
+        !month(m) ||
+        !obj(a) ||
+        !Array.isArray(a.kpi) ||
+        a.kpi.some(
+          (k) =>
+            !obj(k) ||
+            typeof k.name !== "string" ||
+            !Number.isFinite(k.fact) ||
+            !Number.isFinite(k.plan),
+        )
+      )
+        fail();
+      if (a.detail) validateMix({ ...initial, detail: a.detail });
+      if (a.visits !== undefined && !Array.isArray(a.visits)) fail();
+      if (a.travels !== undefined && !Array.isArray(a.travels)) fail();
+    }
+  }
+  if (v.diotChecks !== undefined) {
+    if (!obj(v.diotChecks)) fail();
+    for (const [id, x] of Object.entries(v.diotChecks)) {
+      let pair;
+      try {
+        pair = JSON.parse(id);
+      } catch {
+        fail();
+      }
+      if (
+        !Array.isArray(pair) ||
+        pair.length !== 2 ||
+        typeof pair[0] !== "string" ||
+        !validDate(pair[1]) ||
+        !obj(x)
+      )
+        fail();
+      for (const field of ["posm", "taps", "labels"])
+        if (x[field] !== undefined && !["yes", "no"].includes(x[field])) fail();
+      if (
+        x.sold !== undefined &&
+        (!obj(x.sold) ||
+          typeof x.sold.sku !== "string" ||
+          typeof x.sold.name !== "string" ||
+          !Number.isFinite(Date.parse(x.sold.at)))
+      )
+        fail();
+    }
+  }
+  if (
+    v.categorySku !== undefined &&
+    (!obj(v.categorySku) ||
+      Object.values(v.categorySku).some((x) => typeof x !== "string"))
+  )
+    fail();
+  if (
+    v.monoIncluded !== undefined &&
+    (!obj(v.monoIncluded) ||
+      Object.entries(v.monoIncluded).some(
+        ([day, x]) => !validDate(day) || typeof x !== "boolean",
+      ))
+  )
+    fail();
+  if (
+    v.monthGoals !== undefined &&
+    (!obj(v.monthGoals) ||
+      Object.values(v.monthGoals).some(
+        (x) => !Number.isFinite(x) || x < 0 || x > 300,
+      ))
+  )
+    fail();
+}
 
-routeMigrateNotes();
-render();
+let monthTimer = null;
+function scheduleMonthCheck() {
+  if (monthTimer !== null) clearTimeout(monthTimer);
+  if (document.hidden) {
+    monthTimer = null;
+    return;
+  }
+  const now = new Date(),
+    next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  monthTimer = setTimeout(
+    () => {
+      if (rolloverMonth()) render();
+      scheduleMonthCheck();
+    },
+    Math.max(1000, next - now + 1000),
+  );
+}
+document.addEventListener("visibilitychange", () => scheduleMonthCheck());
+scheduleMonthCheck();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopRouteGeo();
+    syncRouteClock();
+  } else {
+    rolloverMonth();
+    syncRouteGeo();
+    syncRouteClock();
+  }
+});
 window.addEventListener("pagehide", () => {
+  stopRouteGeo();
+  if (routeClockInterval !== null) {
+    clearInterval(routeClockInterval);
+    routeClockInterval = null;
+  }
   rememberView();
   persistUI();
 });
+window.addEventListener("pageshow", () => {
+  rolloverMonth();
+  syncRouteGeo();
+  syncRouteClock();
+});
+rolloverMonth();
+routeMigrateNotes();
+render();

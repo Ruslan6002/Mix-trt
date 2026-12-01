@@ -1,14 +1,16 @@
 {
   "name": "mix-assistant",
-  "version": "0.12.0-pilot6",
+  "version": "0.12.1",
   "private": true,
   "scripts": {
-    "test": "node tests/regression.cjs && node tests/stability.cjs",
-    "check": "node --check app.js"
+    "test": "node tests/regression.cjs && node tests/stability.cjs && node tests/audit.cjs",
+    "check": "node --check app.js && node --check tests/browser.cjs",
+    "test:browser": "node tests/browser.cjs && node tests/persistence-browser.cjs"
   },
   "devDependencies": {
     "fake-indexeddb": "6.0.1",
     "linkedom": "0.18.12",
+    "playwright": "1.62.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

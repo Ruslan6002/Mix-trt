@@ -375,7 +375,7 @@ function render() {
   } else if (tab === 8) {
     h = chatUI();
   } else if (tab === 7) {
-    h = detailUI();
+    h = kpiProjectionUI() + detailUI();
   } else if (tab === 4) {
     h = stockUI();
   } else if (tab === 6) {
@@ -550,7 +550,7 @@ function detailUI() {
         "</div>" +
         (detailTab === "plan"
           ? '<section><div class="grid"><div><label>Цель, %</label><select id="dgoal" onchange="detailResults()">' +
-            [90, 100, 110, 120]
+            [90, 100, 120]
               .map(
                 (v) =>
                   "<option " +
@@ -3042,6 +3042,45 @@ function forecastControls(){
 function setForecastPref(key,value){const n=Number(value);if(!Number.isInteger(n)||n<0||n>7)return; if(commitState({...s,forecastPrefs:{...s.forecastPrefs,[key]:n}}))render();}
 function forecastPending(cat,d,period){const p=s.forecastPrefs||{};return Object.values(s.monolit||{}).filter(r=>!s.monoIncluded?.[r.date]&&monoDay(r.date,p.ship??1).slice(5,7)+"."+monoDay(r.date,p.ship??1).slice(0,4)===period&&monoDay(r.date,(p.ship??1)+(p.lag??1))<d).flatMap(r=>r.rows).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0);}
 
+
+function kpiProjection(state,today,route){
+ const d=state.forecastDate, month=today.slice(0,7), period=month.slice(5)+"."+month.slice(0,4);
+ if(state.detail?.period!==period||!/^\d{4}-\d{2}-\d{2}$/.test(d||"")||d.slice(0,7)!==month||d>today)return null;
+ const tomorrow=monoDay(today,1), ship=state.forecastPrefs?.ship??1, lag=state.forecastPrefs?.lag??1, reports=Object.values(state.monolit||{});
+ const past=[], future=[];
+ for(let day=month+"-01";day.startsWith(month);day=monoDay(day,1)){
+ if(day<d&&(route(day).length||state.closedDays?.[day]))past.push(day);
+ if(day>=today&&route(day).length&&!state.closedDays?.[day]&&!reports.some(r=>r.date===day)&&monoDay(day,ship).startsWith(month))future.push(day);
+ }
+ return {tomorrow,days:future.length,items:(state.detail.kpi||[]).filter(x=>+x.plan>0).map(x=>{
+ const cat=/flash/i.test(x.name)?"Flash":/lipton/i.test(x.name)?"Lipton":/csd|pepsi/i.test(x.name)?"CSD":"BEER";
+ const vol=r=>(r.rows||[]).filter(z=>z.cat===cat).reduce((a,z)=>a+(+z.lit||0),0);
+ const eligible=reports.filter(r=>!state.monoIncluded?.[r.date]&&monoDay(r.date,ship).startsWith(month)&&monoDay(r.date,ship+lag)>=d);
+ const sum=rs=>rs.reduce((a,r)=>a+vol(r),0);
+ const pending=sum(eligible), next=sum(eligible.filter(r=>monoDay(r.date,ship)<=tomorrow)), tomorrowLit=sum(eligible.filter(r=>monoDay(r.date,ship)===tomorrow));
+ const fact=+x.fact||0, plan=+x.plan, goal=[90,100,120].includes(state.monthGoals?.[cat])?state.monthGoals[cat]:cat==="Flash"?100:120;
+ const recent=reports.filter(r=>r.date<today&&r.date.startsWith(month)&&r.date>=monoDay(today,-14)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10);
+ const avg=past.length>=3?fact/past.length:null, recentAvg=recent.length>=3?sum(recent)/recent.length:null;
+ const rate=avg===null?recentAvg:recentAvg===null?avg:avg*.6+recentAvg*.4;
+ const base=fact+pending,left=Math.max(0,plan*goal/100-base),pct=v=>v/plan*100;
+ const end=rate===null?null:pct(base+rate*future.length);
+ return {cat,goal,fact,plan,pending,tomorrowLit,now:pct(fact),next:pct(fact+next),left,rate,end,low:rate===null?null:pct(base+rate*.8*future.length),high:rate===null?null:pct(base+rate*1.2*future.length),need:future.length?left/future.length:null,uncertain:sum(reports.filter(r=>!state.monoIncluded?.[r.date]&&monoDay(r.date,ship).startsWith(month)&&monoDay(r.date,ship+lag)<d))};
+ })};
+}
+function kpiGoalSelect(cat,v){
+ const n=Number(v);if(![90,100,120].includes(n))return;
+ if(commitState({...s,monthGoals:{...s.monthGoals,[cat]:n}}))render();
+}
+function kpiProjectionUI(){
+ const p=kpiProjection(s,new Date().toLocaleDateString("sv-SE"),routeRows);
+ if(!p)return '<section><h3>Прогноз закрытия месяца</h3><p>Загрузите детализацию текущего месяца и подтвердите дату.</p><button onclick="go(2)">Отчёты Monolit и дата</button></section>';
+ const pc=v=>v===null?"Недостаточно данных":fmt(v)+"%";
+ return '<section><h3>Прогноз закрытия месяца</h3><small>Завтра: '+esc(p.tomorrow)+' · дней для новых заявок по маршруту: '+p.days+'</small>'+p.items.map(x=>{
+ const buttons=[90,100,120].map(v=>'<button class="'+(x.goal===v?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join("");
+ return '<div class="task"><b>'+x.cat+'</b><label>Цель выполнения</label><div class="stockchips">'+buttons+'</div><div class="grid"><div><small>Сейчас</small><h3>'+pc(x.now)+'</h3></div><div><small>После вывоза завтра</small><h3>'+pc(x.next)+'</h3></div></div><p>Факт: '+fmt(x.fact)+' л · завтра: +'+fmt(x.tomorrowLit)+' л · ожидаемые заявки: '+fmt(x.pending)+' л</p><small>Прогноз на конец месяца</small><h2>'+pc(x.end)+'</h2>'+(x.end===null?'<p>Нужно минимум 3 дня статистики.</p>':'<p>Пессимистичный: '+pc(x.low)+' · реалистичный: '+pc(x.end)+' · оптимистичный: '+pc(x.high)+'</p><p>'+(x.end>=x.goal?'Запас: ':'До цели по прогнозу: ')+fmt(Math.abs(x.end-x.goal))+' п.п.</p>')+'<p>До цели: '+fmt(x.left)+' л · необходимо в день: '+(x.need===null?'нет дней по маршруту':fmt(x.need)+' л')+'</p><small>Текущий темп: '+(x.rate===null?'нет данных':fmt(x.rate)+' л/день')+' · старые неподтверждённые отчёты исключены: '+fmt(x.uncertain)+' л</small></div>';
+ }).join("")+'<small>При полном вывозе. Сценарии: темп ±20%. Проверьте дату и отметки включения в факт в истории Monolit.</small><p><button onclick="go(2)">Импорт и история Monolit</button></p></section>';
+}
+
 function monoForecast() {
   let d = s.forecastDate,
     k = s.detail?.kpi || [],
@@ -3071,7 +3110,7 @@ function monoForecast() {
               return (
                 !s.monoIncluded?.[r.date] &&
                 expected >= d &&
-                expected < monoDay(d, n) &&
+                expected <= monoDay(d, n) &&
                 ship.slice(5, 7) + "." + ship.slice(0, 4) === period
               );
             })

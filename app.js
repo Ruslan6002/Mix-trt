@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.1-stable";
+const APP_VERSION = "0.12.2-preview";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -234,7 +234,7 @@ function render() {
         }),
       ) +
       "</small><small>Локальные данные</small></div>" +
-      homeActions() +
+      homeActions() + flashDistUI() +
       closeMonthUI() +
       monthArchiveUI() +
       '<div class="grid kpis">' +
@@ -2990,6 +2990,39 @@ async function monoLoad(html) {
     alert(e.message);
   }
 }
+
+function flashDistUI(){
+ return '<section><h3>Flash · дистрибуция по фото</h3><label>Недостающий SKU</label><select id="fdSku"><option>Ultra 0,25</option><option>Ultra 0,43</option><option>Classic 0,43</option></select><input type="file" accept="image/*" multiple onchange="flashReadPhotos(this.files)"><small>OCR выполняется в браузере; при первом запуске требуется интернет для загрузки модели. Проверьте распознанный текст.</small><textarea id="fdText" placeholder="Список точек и адресов"></textarea><label><input type="checkbox" id="fdToday" checked> Только сегодняшний маршрут</label><button onclick="flashMatch()">Сопоставить</button><p id="fdStatus"></p><div id="fdMatches"></div></section>';
+}
+let fdWorkerPromise,fdCandidates=[];
+async function flashReadPhotos(files){
+ const status=$("fdStatus"),area=$("fdText");if(!files.length)return;
+ try{
+ if(!fdWorkerPromise)fdWorkerPromise=(async()=>{if(!window.Tesseract)await new Promise((resolve,reject)=>{const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";script.onload=resolve;script.onerror=reject;document.head.appendChild(script)});return window.Tesseract.createWorker("rus+eng")})();
+ const worker=await fdWorkerPromise;
+ for(const file of Array.from(files)){status.textContent="Распознавание: "+file.name;const result=await worker.recognize(file);area.value+=(area.value?"\n":"")+result.data.text;}
+ status.textContent="Проверьте текст и нажмите «Сопоставить».";
+ }catch(e){fdWorkerPromise=null;status.textContent="OCR недоступен. Вставьте текст вручную.";}
+}
+function fdNorm(t){return String(t||"").toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]+/g," ").trim()}
+function flashMatch(){
+ const lines=$("fdText").value.split(/\n/).map(fdNorm).filter(Boolean),today=new Date().toLocaleDateString("sv-SE"),rows=routeRows(today),only=$("fdToday").checked;
+ fdCandidates=s.clients.filter(client=>{const name=fdNorm(client.a),address=fdNorm(client.b);if(!name)return false;const same=s.clients.filter(x=>fdNorm(x.a)===name);const hits=lines.some((line,i)=>(" "+line+" ").includes(" "+name+" ")&&(same.length===1||(address&&[line,lines[i+1]||"",lines[i-1]||""].join(" ").includes(address))));return hits&&(!only||rows.some(x=>fdNorm(x.name)===name&&(fdNorm(x.address)===address||(!x.address&&same.length===1))));});
+ $("fdMatches").innerHTML=fdCandidates.map((x,i)=>'<label><input type="checkbox" id="fdPick'+i+'" checked> '+esc(x.a)+' · '+esc(x.b)+'</label>').join("")+(fdCandidates.length?'<button onclick="flashCreateTasks()">Создать выбранные задачи</button>':"");
+ $("fdStatus").textContent="Совпадений: "+fdCandidates.length+". Неоднозначные названия без адреса пропущены. Сверьте список с фото.";
+}
+function flashCreateTasks(){
+ const sku=$("fdSku").value,today=new Date().toLocaleDateString("sv-SE"),tasks=[...s.tasks];let added=0;
+ fdCandidates.forEach((x,i)=>{if(!$("fdPick"+i)?.checked)return;const shop=routeKey({name:x.a,address:x.b}),name="Flash "+sku+" — дистрибуция";if(tasks.some(t=>!t.done&&t.name===name&&t.shop===shop))return;tasks.push({name,shop,boss:"Flash",due:today,priority:"Обычный",done:false});added++;});
+ if(commitState({...s,tasks})){alert("Добавлено задач: "+added);render();}
+}
+function forecastControls(){
+ const p=s.forecastPrefs||{};
+ return '<section><h3>Уточнение прогноза</h3><label>Дней от заявки до отгрузки</label><input type="number" min="0" max="7" value="'+(p.ship??1)+'" onchange="setForecastPref(\'ship\',this.value)"><label>Дней от отгрузки до детализации</label><input type="number" min="0" max="7" value="'+(p.lag??1)+'" onchange="setForecastPref(\'lag\',this.value)"><small>Настраиваемые допущения, не подтверждённые правила KPI. Старые неотмеченные отчёты показываются отдельно, чтобы не удваивать факт.</small></section>';
+}
+function setForecastPref(key,value){const n=Number(value);if(!Number.isInteger(n)||n<0||n>7)return; if(commitState({...s,forecastPrefs:{...s.forecastPrefs,[key]:n}}))render();}
+function forecastPending(cat,d,period){const p=s.forecastPrefs||{};return Object.values(s.monolit||{}).filter(r=>!s.monoIncluded?.[r.date]&&monoDay(r.date,p.ship??1).slice(5,7)+"."+monoDay(r.date,p.ship??1).slice(0,4)===period&&monoDay(r.date,(p.ship??1)+(p.lag??1))<d).flatMap(r=>r.rows).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0);}
+
 function monoForecast() {
   let d = s.forecastDate,
     k = s.detail?.kpi || [],
@@ -3015,11 +3048,11 @@ function monoForecast() {
         add = (n) =>
           Object.values(s.monolit || {})
             .filter((r) => {
-              let ship = monoDay(r.date, 1);
+              let ship = monoDay(r.date, s.forecastPrefs?.ship ?? 1), expected=monoDay(ship,s.forecastPrefs?.lag ?? 1);
               return (
                 !s.monoIncluded?.[r.date] &&
-                ship >= d &&
-                ship < monoDay(d, n) &&
+                expected >= d &&
+                expected < monoDay(d, n) &&
                 ship.slice(5, 7) + "." + ship.slice(0, 4) === period
               );
             })
@@ -3030,7 +3063,7 @@ function monoForecast() {
         b = ((x.fact + add(1)) / x.plan) * 100,
         c = ((x.fact + add(2)) / x.plan) * 100,
         left = Math.max(0, (x.plan * goal) / 100 - x.fact - add(2));
-      return { cat, goal, a, b, c, left, plan: x.plan };
+      return { cat, goal, a, b, c, left, plan: x.plan, uncertain:forecastPending(cat,d,period) };
     });
 }
 function monoSummary() {
@@ -3112,7 +3145,7 @@ function monoUI() {
               fmt(x.c) +
               "%</h2><small>Прирост " +
               fmt(x.c - x.a) +
-              " п.п. · Осталось " +
+              " п.п. · Старые неподтверждённые отчёты: "+fmt(x.uncertain)+" л (не включены) · Осталось " +
               fmt(x.left) +
               " л / " +
               Math.ceil(x.left / 10.32) +
@@ -3133,7 +3166,7 @@ function monoUI() {
           .join("") +
         "<small>Прогноз при полной отгрузке; симуляция упаковок условная.</small></section>"
       : "") +
-    "<section><h3>История Monolit</h3>" +
+    forecastControls() + "<section><h3>История Monolit</h3>" +
     reports
       .map(
         (r) =>

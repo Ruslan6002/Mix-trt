@@ -1,4 +1,4 @@
-const APP_VERSION = "0.12.7-preview5";
+const APP_VERSION = "0.12.7-preview6";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -35,7 +35,7 @@ const restoredUI = readUI();
 let tab =
   Number.isInteger(restoredUI.tab) &&
   restoredUI.tab >= 0 &&
-  restoredUI.tab <= 10
+  restoredUI.tab <= 12
     ? restoredUI.tab
     : 0;
 const tabs = [
@@ -50,6 +50,8 @@ const tabs = [
   "ChatGPT",
   "Ещё",
   "Маршрут",
+  "Прайс",
+  "FIT",
 ];
 const $ = (id) => document.getElementById(id),
   esc = (x) =>
@@ -187,7 +189,7 @@ function ico(i) {
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     (i === 10
       ? '<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/>'
-      : paths[i]) +
+      : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i]) +
     "</svg>"
   );
 }
@@ -298,11 +300,15 @@ function render() {
       '<button onclick="updateKpi()">Сохранить</button></details></section><button onclick="backup()">Экспорт данных</button>';
   } else if (tab === 2) {
     h = monoUI();
+  } else if (tab === 11) {
+    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+priceCalcUI();
+  } else if (tab === 12) {
+    h = '<div class="pagehead">FIT</div><button onclick="go(9)">← Инструменты</button>'+fitGuideUI();
   } else if (tab === 9) {
     h =
       '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
-      [1, 2, 3, 4, 5, 6, 7, 8].map((i) => shortcut(i)).join("") +
-      '</div></section>'+priceBookUI()+priceCalcUI()+fitGuideUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
+      [11, 12, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => shortcut(i)).join("") +
+      '</div></section><section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
     h =
       '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' +
@@ -4203,7 +4209,7 @@ async function savePricePDF(lines,name){
  const rows=parsePricePDF(lines);if(!rows)throw Error("Нужен текстовый PDF в формате Прайс-лист MIX");
  if(s.priceBook&&!confirm("Заменить текущий прайс? Новых позиций: "+rows.length))return;
  if(!commitState({...s,priceBook:{name,rows,importedAt:new Date().toISOString()}}))return;
- go(9);
+ go(11);
 }
 async function priceImport(file){try{await savePricePDF(await pricePdfLines(await checkedBytes(file)),file.name);}catch(e){alert(e.message);}}
 function priceBookUI(){
@@ -4314,7 +4320,7 @@ async function restoreMix(file) {
     activeVisit = v.activeVisit || null;
     const ui = v.uiState || {};
     tab =
-      Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab <= 10
+      Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab <= 12
         ? ui.tab
         : activeVisit
           ? 10

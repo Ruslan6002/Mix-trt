@@ -206,11 +206,11 @@ function shortcut(i, label) {
 function render() {
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 10, 12, 4, 9]
+  $("nav").innerHTML = [0, 10, 7, 12, 9]
     .map(
       (i) =>
         '<button class="' +
-        (tab === i || (i === 9 && ![0, 10, 12, 4].includes(tab))
+        (tab === i || (i === 9 && ![0, 10, 7, 12].includes(tab))
           ? "active"
           : "") +
         '" onclick="go(' +

@@ -44,11 +44,18 @@ async function main() {
         timezoneId: "Asia/Almaty",
       };
       if (name === "chromium" && process.env.MIX_CHROMIUM_MODULE) {
-        const mod = require(process.env.MIX_CHROMIUM_MODULE).default;
+        const moduleValue = require(process.env.MIX_CHROMIUM_MODULE),
+          mod = moduleValue.default || moduleValue;
         options = {
           ...options,
           executablePath: await mod.executablePath(),
-          args: mod.args,
+          args: [
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--no-zygote",
+            "--use-gl=angle",
+            "--use-angle=swiftshader",
+          ],
         };
       }
       try {

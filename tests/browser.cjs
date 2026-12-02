@@ -48,12 +48,25 @@ async function main() {
   try {
     for (const engine of engines) {
       let launch = { headless: true };
+      if (engine === "chromium" && process.env.MIX_CHROMIUM_EXECUTABLE)
+        launch = {
+          ...launch,
+          executablePath: process.env.MIX_CHROMIUM_EXECUTABLE,
+          args: ["--no-sandbox", "--disable-dev-shm-usage"],
+        };
       if (engine === "chromium" && process.env.MIX_CHROMIUM_MODULE) {
-        const mod = require(process.env.MIX_CHROMIUM_MODULE).default;
+        const moduleValue = require(process.env.MIX_CHROMIUM_MODULE),
+          mod = moduleValue.default || moduleValue;
         launch = {
           ...launch,
           executablePath: await mod.executablePath(),
-          args: mod.args,
+          args: [
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--no-zygote",
+            "--use-gl=angle",
+            "--use-angle=swiftshader",
+          ],
         };
       }
       const browser = await { chromium, webkit }[engine].launch(launch);
@@ -396,9 +409,13 @@ async function main() {
                 .locator("input[type=file]")
                 .setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
-                /Обработано|уже загружен/.test(
+                /Обработано|уже загружен|Повторный|Ошибка/.test(
                   document.getElementById("detailstatus")?.textContent || "",
                 ),
+              );
+              assert.doesNotMatch(
+                await r.locator("#detailstatus").textContent(),
+                /Ошибка/,
               );
               const actual = await r.evaluate(() => s.detail.kpi);
               for (const k of actual) {
@@ -407,6 +424,14 @@ async function main() {
               }
             });
           await check(engine + " real Excel Base64 import", async () => {
+            await r.evaluate(() => {
+              s.detail = null;
+              s.detailPrevious = null;
+              s.detailHistory = [];
+              s.reportMonths = {};
+              s.kpi = structuredClone(initial.kpi);
+              save();
+            });
             const [file, e] = Object.entries(real.kpi)[0];
             await r.evaluate(() => go(0));
             if (!(await r.locator("#shortcutpaste").isVisible()))
@@ -603,7 +628,11 @@ async function main() {
                 await r.locator("#docstatus").textContent(),
                 /Сохранено/,
               );
-              const docs = await r.evaluate(() => exportDocuments());
+              const docs = await r.evaluate(async () =>
+                (await exportDocuments()).filter(
+                  (x) => !x.type.startsWith("kpi-normalized:"),
+                ),
+              );
               assert.equal(docs.length, 1);
               assert.equal(
                 docs[0].base64,
@@ -611,7 +640,13 @@ async function main() {
               );
               await r.reload();
               assert.equal(
-                (await r.evaluate(() => exportDocuments()))[0].base64,
+                (
+                  await r.evaluate(async () =>
+                    (await exportDocuments()).filter(
+                      (x) => !x.type.startsWith("kpi-normalized:"),
+                    ),
+                  )
+                )[0].base64,
                 docs[0].base64,
               );
               await r.evaluate(async () => {
@@ -627,7 +662,13 @@ async function main() {
                 await restoreMix({ text: async () => JSON.stringify(value) });
               });
               assert.equal(
-                (await r.evaluate(() => exportDocuments()))[0].base64,
+                (
+                  await r.evaluate(async () =>
+                    (await exportDocuments()).filter(
+                      (x) => !x.type.startsWith("kpi-normalized:"),
+                    ),
+                  )
+                )[0].base64,
                 docs[0].base64,
               );
               const raw = await r.evaluate(() =>

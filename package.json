@@ -1,11 +1,12 @@
 {
   "name": "mix-assistant",
-  "version": "0.12.1",
+  "version": "0.13.0-stable",
   "private": true,
   "scripts": {
-    "test": "node tests/regression.cjs && node tests/stability.cjs && node tests/audit.cjs",
-    "check": "node --check app.js && node --check tests/browser.cjs",
-    "test:browser": "node tests/browser.cjs && node tests/persistence-browser.cjs"
+    "test": "node tests/regression.cjs && node tests/stability.cjs && node tests/audit.cjs && node tests/modern.cjs",
+    "check": "node --check app.js && node --check sw.js && node scripts/verify-release.cjs",
+    "test:browser": "node tests/browser.cjs && node tests/persistence-browser.cjs && node tests/modern-browser.cjs",
+    "build:cache": "node scripts/build-cache.cjs"
   },
   "devDependencies": {
     "fake-indexeddb": "6.0.1",

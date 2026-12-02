@@ -954,3 +954,14 @@ summary::before {
 details[open] > summary::before {
   transform: rotate(90deg);
 }
+/* Daily work centre and accessible disclosure panels. */
+#dailyCenter { border-color: #66d5ac; }
+.import-confirm { min-height: 56px; font-size: 1.1rem; width: 100%; }
+.client-card { margin-top: 12px; border-top: 1px solid #64748b; padding-top: 8px; }
+.prewrap { white-space: pre-wrap; }
+#noticeList p { color: #f4c36b; margin: 6px 0; }
+input[type="checkbox"] { width: auto; min-height: 20px; vertical-align: middle; }
+section, details, .task { overflow-wrap: anywhere; }
+select { max-width: 100%; }
+button, a { touch-action: manipulation; }
+@media (prefers-color-scheme: light) { #noticeList p { color: #865500; } }

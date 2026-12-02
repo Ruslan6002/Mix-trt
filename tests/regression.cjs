@@ -31,6 +31,8 @@ const context = vm.createContext({
   DOMParser,
   xlsx,
   structuredClone,
+  crypto: require("node:crypto").webcrypto,
+  TextEncoder,
   console,
   Date: class extends Date {
     constructor(...args) {
@@ -70,10 +72,7 @@ const context = vm.createContext({
 });
 let source = fs
   .readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8")
-  .replace(
-    /await import\(\s*['"]https:\/\/cdn.sheetjs.com\/xlsx-0\.20\.3\/package\/xlsx.mjs['"]\s*\)/g,
-    "xlsx",
-  );
+  .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");
 vm.runInContext(source, context);
 const run = (code) => vm.runInContext(code, context);
 let count = 0;
@@ -225,7 +224,7 @@ async function main() {
   );
   test(
     "two-day forecast avoids already-accounted reports",
-    "s.detail={period:'11.2026',kpi:[{name:'CSD',fact:100,plan:1000}]};s.forecastDate='2026-11-27';s.monolit={'2026-11-25':{date:'2026-11-25',rows:[{cat:'CSD',lit:999}]},'2026-11-26':{date:'2026-11-26',rows:[{cat:'CSD',lit:24}]},'2026-11-27':{date:'2026-11-27',rows:[{cat:'CSD',lit:12}]}};JSON.stringify(monoForecast()[0])",
+    "s.detail={period:'11.2026',kpi:[{name:'CSD',fact:100,plan:1000}]};s.forecastDate='2026-11-27';s.shipmentStatus={'2026-11-26':'notIncluded','2026-11-27':'notIncluded'};s.monolit={'2026-11-25':{date:'2026-11-25',rows:[{cat:'CSD',lit:999}]},'2026-11-26':{date:'2026-11-26',rows:[{cat:'CSD',lit:24}]},'2026-11-27':{date:'2026-11-27',rows:[{cat:'CSD',lit:12}]}};JSON.stringify(monoForecast()[0])",
     (v) => {
       const f = JSON.parse(v);
       assert.equal(f.a, 10);

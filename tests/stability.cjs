@@ -335,7 +335,7 @@ async function main() {
     );
   });
   await check("ending two visits preserves separate snapshots", () => {
-    run("visitEnd('Посещено');visitStart(1);visitEnd('Без заказа')");
+    run("visitEnd('Посещено');visitStart(0);visitEnd('Без заказа')");
     assert.equal(h.state().visitHistory.length, 2);
     assert.notEqual(h.state().visitHistory[0].id, h.state().visitHistory[1].id);
     assert.equal(h.state().activeVisit, null);

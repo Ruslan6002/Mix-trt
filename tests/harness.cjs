@@ -46,6 +46,8 @@ function createHarness(options = {}) {
     DOMParser,
     xlsx: require("xlsx"),
     structuredClone,
+    crypto: require("node:crypto").webcrypto,
+    TextEncoder,
     console,
     Date:
       options.Date ||
@@ -93,10 +95,7 @@ function createHarness(options = {}) {
   });
   const source = fs
     .readFileSync(path.join(__dirname, "../app.js"), "utf8")
-    .replace(
-      /await import\(\s*['"]https:\/\/cdn.sheetjs.com\/xlsx-0\.20\.3\/package\/xlsx.mjs['"]\s*\)/g,
-      "xlsx",
-    );
+    .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");
   vm.runInContext(source, context);
   const run = (code) => vm.runInContext(code, context);
   return {
@@ -173,7 +172,7 @@ function workbook({
     ),
   );
   return {
-    name: "synthetic.xlsx",
+    name: "synthetic-"+period.slice(3)+period.slice(0,2)+"01.xlsx",
     arrayBuffer: async () =>
       x.write(book, { type: "buffer", bookType: "xlsx" }),
   };

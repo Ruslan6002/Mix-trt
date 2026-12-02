@@ -48,18 +48,32 @@ async function main() {
   try {
     for (const engine of engines) {
       let launch = { headless: true };
+      if (engine === "chromium" && process.env.MIX_CHROMIUM_EXECUTABLE)
+        launch = {
+          ...launch,
+          executablePath: process.env.MIX_CHROMIUM_EXECUTABLE,
+          args: ["--no-sandbox", "--disable-dev-shm-usage"],
+        };
       if (engine === "chromium" && process.env.MIX_CHROMIUM_MODULE) {
-        const mod = require(process.env.MIX_CHROMIUM_MODULE).default;
+        const moduleValue = require(process.env.MIX_CHROMIUM_MODULE),
+          mod = moduleValue.default || moduleValue;
         launch = {
           ...launch,
           executablePath: await mod.executablePath(),
-          args: mod.args,
+          args: [
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--no-zygote",
+            "--use-gl=angle",
+            "--use-angle=swiftshader",
+          ],
         };
       }
       const browser = await { chromium, webkit }[engine].launch(launch);
       try {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
           isMobile: true,
           hasTouch: true,
           timezoneId: "Asia/Almaty",
@@ -119,7 +133,7 @@ async function main() {
         await p.goto(url);
         await check(engine + " app starts", async () => {
           assert.equal(await p.title(), "MIX Assistant");
-          assert.equal(await p.locator("#nav button").count(), 6);
+          assert.equal(await p.locator("#nav button").count(), 5);
         });
         const seed = {
           kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -302,6 +316,7 @@ async function main() {
         const restored = await browser.newContext({
           storageState: state,
           viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
           timezoneId: "Asia/Almaty",
         });
         const q = await restored.newPage();
@@ -322,7 +337,7 @@ async function main() {
         });
         for (const width of [375, 390, 393, 430]) {
           await q.setViewportSize({ width, height: 844 });
-          for (let tab = 0; tab <= 10; tab++)
+          for (let tab = 0; tab <= 12; tab++)
             await check(
               engine + " width " + width + " tab " + tab + " no overflow",
               async () => {
@@ -353,10 +368,13 @@ async function main() {
             );
           }
         });
+        await check(engine+" exclusive home accordion tolerates rapid taps and rerender",async()=>{await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll('.home-fold')];for(let i=0;i<50;i++)folds[i%folds.length]?.querySelector('summary').click();});assert.ok(await q.locator('.home-fold[open]').count()<=1);await q.evaluate(()=>render());assert.ok(await q.locator('.home-fold[open]').count()<=1);});
+        if(process.env.MIX_SCREENSHOT_DIR){await q.setViewportSize({width:390,height:844});for(const [i,label]of [[0,'home'],[7,'kpi'],[10,'route'],[12,'fit'],[11,'price'],[5,'finance']]){await q.evaluate(i=>go(i),i);await q.screenshot({path:path.join(process.env.MIX_SCREENSHOT_DIR,engine+'-'+label+'.png'),fullPage:true});}}
         await restored.close();
         if (real) {
           const rc = await browser.newContext({
             viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
             timezoneId: "Asia/Almaty",
           });
           const r = await rc.newPage();
@@ -396,9 +414,13 @@ async function main() {
                 .locator("input[type=file]")
                 .setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
-                /Обработано|уже загружен/.test(
+                /Обработано|уже загружен|Повторный|Ошибка/.test(
                   document.getElementById("detailstatus")?.textContent || "",
                 ),
+              );
+              assert.doesNotMatch(
+                await r.locator("#detailstatus").textContent(),
+                /Ошибка/,
               );
               const actual = await r.evaluate(() => s.detail.kpi);
               for (const k of actual) {
@@ -407,8 +429,17 @@ async function main() {
               }
             });
           await check(engine + " real Excel Base64 import", async () => {
+            await r.evaluate(() => {
+              s.detail = null;
+              s.detailPrevious = null;
+              s.detailHistory = [];
+              s.reportMonths = {};
+              s.kpi = structuredClone(initial.kpi);
+              save();
+            });
             const [file, e] = Object.entries(real.kpi)[0];
             await r.evaluate(() => go(0));
+            await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
             if (!(await r.locator("#shortcutpaste").isVisible()))
               await r
                 .locator("summary")
@@ -433,10 +464,11 @@ async function main() {
               await r.evaluate(() => go(4));
               await r.locator("#stockfile").setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
-                /Распознано|уже загружен/.test(
+                /Распознано|уже загружен|Ошибка/.test(
                   document.getElementById("stockstatus")?.textContent || "",
                 ),
               );
+              assert.doesNotMatch(await r.locator("#stockstatus").textContent(),/Ошибка/);
               const rows = await r.evaluate(() => s.stockReport.rows);
               assert.equal(rows.length, e.rows.length);
               for (const row of rows) {
@@ -458,6 +490,7 @@ async function main() {
                   .readFileSync(file)
                   .toString("base64")
                   .replace(/.{76}/g, "$&\n");
+                if(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).isVisible() && !(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).evaluate(el=>el.parentElement.open))) await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
                 if (!(await r.locator("#shortcutpaste").isVisible()))
                   await r
                     .locator("summary")
@@ -603,7 +636,11 @@ async function main() {
                 await r.locator("#docstatus").textContent(),
                 /Сохранено/,
               );
-              const docs = await r.evaluate(() => exportDocuments());
+              const docs = await r.evaluate(async () =>
+                (await exportDocuments()).filter(
+                  (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
+                ),
+              );
               assert.equal(docs.length, 1);
               assert.equal(
                 docs[0].base64,
@@ -611,7 +648,13 @@ async function main() {
               );
               await r.reload();
               assert.equal(
-                (await r.evaluate(() => exportDocuments()))[0].base64,
+                (
+                  await r.evaluate(async () =>
+                    (await exportDocuments()).filter(
+                      (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
+                    ),
+                  )
+                )[0].base64,
                 docs[0].base64,
               );
               await r.evaluate(async () => {
@@ -627,7 +670,13 @@ async function main() {
                 await restoreMix({ text: async () => JSON.stringify(value) });
               });
               assert.equal(
-                (await r.evaluate(() => exportDocuments()))[0].base64,
+                (
+                  await r.evaluate(async () =>
+                    (await exportDocuments()).filter(
+                      (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
+                    ),
+                  )
+                )[0].base64,
                 docs[0].base64,
               );
               const raw = await r.evaluate(() =>

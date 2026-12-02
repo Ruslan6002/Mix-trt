@@ -954,6 +954,17 @@ summary::before {
 details[open] > summary::before {
   transform: rotate(90deg);
 }
+/* Daily work centre and accessible disclosure panels. */
+#dailyCenter { border-color: #66d5ac; }
+.import-confirm { min-height: 56px; font-size: 1.1rem; width: 100%; }
+.client-card { margin-top: 12px; border-top: 1px solid #64748b; padding-top: 8px; }
+.prewrap { white-space: pre-wrap; }
+#noticeList p { color: #f4c36b; margin: 6px 0; }
+input[type="checkbox"] { width: auto; min-height: 20px; vertical-align: middle; }
+section, details, .task { overflow-wrap: anywhere; }
+select { max-width: 100%; }
+button, a { touch-action: manipulation; }
+@media (prefers-color-scheme: light) { #noticeList p { color: #865500; } }
 
 /* Unified mobile reading rhythm */
 #view { line-height:1.45; }
@@ -985,3 +996,15 @@ details[open] > summary::before {
  #view .stocktop > * { min-width:0; }
 }
 @media(prefers-reduced-motion:reduce){#view .home-fold > summary::before{transition:none}}
+.home-fold[open] > .fold-body { animation: fold-in .18s ease-out; }
+@keyframes fold-in { from { opacity: .4; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (prefers-color-scheme: light) {
+ :root { color-scheme: light; } body { background: #f1f5fa; color: #182334; }
+ section, .task, .home-fold, .rthero { background: #fff; color: #182334; border-color: #d2dce9; }
+ input, select, textarea, button { color: #182334; background: #eaf0f9; }
+ small, label { color: #526078; } a { color: #164c96; }
+ nav { background: #fff; } .route-open { color: #182334; }
+}
+#view .compact-route-row > details > summary { padding: 3px 0; min-height: 26px; line-height: 20px; }
+#view .route-open { line-height: 1.2; }

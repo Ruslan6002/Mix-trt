@@ -132,7 +132,7 @@ async function main() {
         await p.goto(url);
         await check(engine + " app starts", async () => {
           assert.equal(await p.title(), "MIX Assistant");
-          assert.equal(await p.locator("#nav button").count(), 6);
+          assert.equal(await p.locator("#nav button").count(), 5);
         });
         const seed = {
           kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({

@@ -172,7 +172,7 @@ function workbook({
     ),
   );
   return {
-    name: "synthetic.xlsx",
+    name: "synthetic-"+period.slice(3)+period.slice(0,2)+"01.xlsx",
     arrayBuffer: async () =>
       x.write(book, { type: "buffer", bookType: "xlsx" }),
   };

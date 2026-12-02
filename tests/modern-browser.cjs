@@ -86,6 +86,8 @@ function mime(f) {
         ];
       }
       const browser = await { chromium, webkit }[engine].launch(launch);
+      const port=server.address().port;
+      async function offline(value){if(engine!=='webkit')return context.setOffline(value);if(value){server.closeAllConnections();await new Promise(r=>server.close(r));}else await new Promise(r=>server.listen(port,'127.0.0.1',r));}
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -381,7 +383,7 @@ function mime(f) {
           " browser offline restart retains active visit and every business screen",
         async () => {
           const before = await p.evaluate(() => JSON.stringify(s.activeVisit));
-          await context.setOffline(true);
+          await offline(true);
           await p.reload();
           assert.equal(
             await p.evaluate(() => JSON.stringify(s.activeVisit)),
@@ -391,20 +393,20 @@ function mime(f) {
             await p.evaluate((i) => go(i), tab);
             assert.ok(await p.locator("#view").textContent());
           }
-          await context.setOffline(false);
+          await offline(false);
         },
       );
       await check(
         engine + " offline Excel parser remains importable",
         async () => {
-          await context.setOffline(true);
+          await offline(true);
           assert.equal(
             await p.evaluate(
               async () => typeof (await import("./vendor/xlsx.mjs")).read,
             ),
             "function",
           );
-          await context.setOffline(false);
+          await offline(false);
         },
       );
       await check(

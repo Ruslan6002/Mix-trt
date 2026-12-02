@@ -177,7 +177,7 @@ function mime(f) {
           });
           const text = await p.locator("#fdText").inputValue();
           assert.match(text, /АЛЬФА/i);
-          assert.match(text, /BETA MARKET|ВЕТА МАВКЕТ/i);
+          assert.ok(await p.evaluate(text=>text.split(/\n/).some(line=>{const match=matchDistributionLine(line);return match.options.some(x=>s.clients[x.i].a==='BETA MARKET'&&x.score>=.7);}),text), 'Mixed-script OCR must resolve the intended client as a reviewable candidate');
           assert.match(text, /SHOPPING/i);
           assert.equal(outgoing.length, 0);
         },

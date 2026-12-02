@@ -73,6 +73,7 @@ async function main() {
       try {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
           isMobile: true,
           hasTouch: true,
           timezoneId: "Asia/Almaty",
@@ -315,6 +316,7 @@ async function main() {
         const restored = await browser.newContext({
           storageState: state,
           viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
           timezoneId: "Asia/Almaty",
         });
         const q = await restored.newPage();
@@ -335,7 +337,7 @@ async function main() {
         });
         for (const width of [375, 390, 393, 430]) {
           await q.setViewportSize({ width, height: 844 });
-          for (let tab = 0; tab <= 10; tab++)
+          for (let tab = 0; tab <= 12; tab++)
             await check(
               engine + " width " + width + " tab " + tab + " no overflow",
               async () => {
@@ -366,10 +368,13 @@ async function main() {
             );
           }
         });
+        await check(engine+" exclusive home accordion tolerates rapid taps and rerender",async()=>{await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll('.home-fold')];for(let i=0;i<50;i++)folds[i%folds.length]?.querySelector('summary').click();});assert.ok(await q.locator('.home-fold[open]').count()<=1);await q.evaluate(()=>render());assert.ok(await q.locator('.home-fold[open]').count()<=1);});
+        if(process.env.MIX_SCREENSHOT_DIR){await q.setViewportSize({width:390,height:844});for(const [i,label]of [[0,'home'],[7,'kpi'],[10,'route'],[12,'fit'],[11,'price'],[5,'finance']]){await q.evaluate(i=>go(i),i);await q.screenshot({path:path.join(process.env.MIX_SCREENSHOT_DIR,engine+'-'+label+'.png'),fullPage:true});}}
         await restored.close();
         if (real) {
           const rc = await browser.newContext({
             viewport: { width: 390, height: 844 },
+          colorScheme:"dark",
             timezoneId: "Asia/Almaty",
           });
           const r = await rc.newPage();
@@ -434,6 +439,7 @@ async function main() {
             });
             const [file, e] = Object.entries(real.kpi)[0];
             await r.evaluate(() => go(0));
+            await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
             if (!(await r.locator("#shortcutpaste").isVisible()))
               await r
                 .locator("summary")
@@ -458,10 +464,11 @@ async function main() {
               await r.evaluate(() => go(4));
               await r.locator("#stockfile").setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
-                /Распознано|уже загружен/.test(
+                /Распознано|уже загружен|Ошибка/.test(
                   document.getElementById("stockstatus")?.textContent || "",
                 ),
               );
+              assert.doesNotMatch(await r.locator("#stockstatus").textContent(),/Ошибка/);
               const rows = await r.evaluate(() => s.stockReport.rows);
               assert.equal(rows.length, e.rows.length);
               for (const row of rows) {
@@ -483,6 +490,7 @@ async function main() {
                   .readFileSync(file)
                   .toString("base64")
                   .replace(/.{76}/g, "$&\n");
+                if(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).isVisible() && !(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).evaluate(el=>el.parentElement.open))) await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
                 if (!(await r.locator("#shortcutpaste").isVisible()))
                   await r
                     .locator("summary")
@@ -630,7 +638,7 @@ async function main() {
               );
               const docs = await r.evaluate(async () =>
                 (await exportDocuments()).filter(
-                  (x) => !x.type.startsWith("kpi-normalized:"),
+                  (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
                 ),
               );
               assert.equal(docs.length, 1);
@@ -643,7 +651,7 @@ async function main() {
                 (
                   await r.evaluate(async () =>
                     (await exportDocuments()).filter(
-                      (x) => !x.type.startsWith("kpi-normalized:"),
+                      (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
                     ),
                   )
                 )[0].base64,
@@ -665,7 +673,7 @@ async function main() {
                 (
                   await r.evaluate(async () =>
                     (await exportDocuments()).filter(
-                      (x) => !x.type.startsWith("kpi-normalized:"),
+                      (x) => !x.type.startsWith("kpi-normalized:") && !x.type.startsWith("import-undo:"),
                     ),
                   )
                 )[0].base64,

@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node tests/regression.cjs && node tests/stability.cjs && node tests/audit.cjs && node tests/modern.cjs && node tests/dynamics.cjs",
     "check": "node --check app.js && node --check sw.js && node scripts/verify-release.cjs",
-    "test:browser": "node tests/browser.cjs && node tests/persistence-browser.cjs && node tests/modern-browser.cjs",
+    "test:browser": "node tests/browser.cjs && node tests/persistence-browser.cjs && node tests/modern-browser.cjs && node tests/dynamics-browser.cjs",
     "build:cache": "node scripts/build-cache.cjs"
   },
   "devDependencies": {

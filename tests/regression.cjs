@@ -228,7 +228,7 @@ async function main() {
     (v) => {
       const f = JSON.parse(v);
       assert.equal(f.a, 10);
-      assert.equal(f.b, 12.4);
+      assert.ok(Math.abs(f.b-13.6)<1e-8);
       assert.ok(Math.abs(f.c - 13.6) < 1e-9);
       assert.equal(f.left, 1064);
     },

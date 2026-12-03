@@ -6176,20 +6176,7 @@ function analyticsData(from, to) {
         t.completedAt.slice(0, 10) >= from &&
         t.completedAt.slice(0, 10) <= to,
     ),
-    work = Object.entries(s.workDays || {})
-      .filter(([d]) => d >= from && d <= to)
-      .reduce(
-        (a, [d, w]) =>
-          a +
-          Math.max(
-            0,
-            Math.min(
-              w.endedAt || Date.now(),
-              new Date(monoDay(d, 1) + "T00:00:00").getTime(),
-            ) - w.startedAt,
-          ),
-        0,
-      );
+    activityMinutes = (visits.reduce((sum,v)=>sum+Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt)),0)+travels.reduce((sum,t)=>sum+t.ms,0))/60000;
   return {
     from,
     to,
@@ -6208,7 +6195,7 @@ function analyticsData(from, to) {
     avgTravel: travels.length
       ? travels.reduce((a, v) => a + v.ms, 0) / travels.length / 60000
       : null,
-    workMinutes: work / 60000,
+    workMinutes: activityMinutes,
     tasks: tasks.length,
     distribution: tasks.filter((t) => t.kind === "distribution").length,
   };
@@ -6230,7 +6217,7 @@ function analyticsText(a) {
     (a.avgVisit === null ? "нет данных" : fmt(a.avgVisit) + " мин") +
     "; переезд: " +
     (a.avgTravel === null ? "нет данных" : fmt(a.avgTravel) + " мин") +
-    "\nРабота: " +
+    "\nВ точках и дороге: " +
     fmt(a.workMinutes) +
     " мин; задачи: " +
     a.tasks +
@@ -6500,9 +6487,7 @@ function notificationPrefs() {
     tasks: true,
     detail: true,
     stock: true,
-    day: false,
     month: false,
-    salary: false,
     ...s.notificationPrefs,
   };
 }

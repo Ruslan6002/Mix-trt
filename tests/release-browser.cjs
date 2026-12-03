@@ -59,6 +59,20 @@ const server=http.createServer((req,res)=>{
     await p.locator('[data-choice=now]').click();await p.locator('.visit-finish').click();
     assert.equal(await p.evaluate(()=>s.visitHistory.length),3);
     assert.equal(await p.evaluate(()=>!!(s.activeVisit||s.travelStarted)),false);
+    await p.evaluate(()=>{const day=routeDate();s.routes[day].push({name:"Тест Г"},{name:"Тест Д"});save();render()});
+    await row(3).locator('.route-open').click();await p.locator('.route-back').click();
+    await row(4).locator('.route-open').click();await p.locator('[data-choice=edit]').click();
+    await p.evaluate(()=>{const date=new Date();document.getElementById("visitCorrectEnd").value=new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,-1)});
+    await p.locator('#applyVisitEnd').click();
+    await p.waitForFunction(()=>s.activeVisit?.key.startsWith("Тест Д"));
+    await p.locator('.visit-stop').click();
+    assert.equal(await p.evaluate(()=>!!(s.activeVisit||s.travelStarted)),false);
+    assert.equal(await p.evaluate(()=>s.visitHistory.length),5);
+    await p.evaluate(()=>{const day=routeDate();s.routes[day].push({name:"Тест Е"},{name:"Тест Ж"});save();render()});
+    await row(5).locator('.route-open').click();await p.locator('.visit-finish').click();
+    await p.locator('.visit-stop').click();
+    assert.equal(await p.evaluate(()=>s.visitHistory.length),6);
+    assert.equal(await p.evaluate(()=>!!s.travelStarted),false);
     for (const tab of [0,1,2,3,4,6,7,8,9,10,11,12]){
       await p.evaluate(i=>go(i),tab);
       assert.ok((await p.locator('#view').innerText()).trim());

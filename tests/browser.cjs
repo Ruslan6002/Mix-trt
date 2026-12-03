@@ -257,7 +257,7 @@ async function main() {
               await (d.type() === "prompt" ? d.accept("2026") : d.accept());
             } catch {}
           });
-          await r.clock.install({ time: new Date("2026-11-28T10:00:00Z") });
+          await r.clock.install({ time: new Date("2026-11-30T10:00:00Z") });
           if (process.env.MIX_XLSX_MODULE)
             await rc.route(
               "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs",
@@ -290,7 +290,7 @@ async function main() {
                 /Обработано|уже загружен|Повторный|Ошибка/.test(
                   document.getElementById("salesImportStatus")?.textContent || "",
                 ),
-              );
+              ).catch(async e=>{throw Error((await r.locator("#salesImportStatus").textContent())+" · "+e.message);});
               assert.doesNotMatch(
                 await r.locator("#salesImportStatus").textContent(),
                 /Ошибка/,
@@ -401,19 +401,11 @@ async function main() {
                 const count = await r.evaluate(
                   () => Object.keys(s.monolit).length,
                 );
-                await r.evaluate(
-                  () =>
-                    (window.qaRenderNode =
-                      document.getElementById("view").firstChild),
-                );
+                await r.evaluate(()=>document.getElementById("salesImportStatus").textContent="");
                 await r
                   .locator("#salesFile")
                   .setInputFiles(path.resolve(file));
-                await r.waitForFunction(
-                  () =>
-                    window.qaRenderNode !==
-                    document.getElementById("view").firstChild,
-                );
+                await r.waitForFunction(()=>/повторный отчёт/i.test(document.getElementById("salesImportStatus")?.textContent||""));
                 assert.equal(
                   await r.evaluate(() => Object.keys(s.monolit).length),
                   count,
@@ -435,19 +427,11 @@ async function main() {
                     ? fs.readFileSync(file, "utf8")
                     : fs.readFileSync(file).toString("base64"),
                 );
-              await r.evaluate(
-                () =>
-                  (window.qaRenderNode =
-                    document.getElementById("view").firstChild),
-              );
+              await r.evaluate(()=>document.getElementById("salesImportStatus").textContent="");
               await r
                 .getByRole("button", { name: "Обработать", exact: true })
                 .click();
-              await r.waitForFunction(
-                () =>
-                  window.qaRenderNode !==
-                  document.getElementById("view").firstChild,
-              );
+              await r.waitForFunction(()=>/повторный отчёт/i.test(document.getElementById("salesImportStatus")?.textContent||""));
               assert.equal(
                 await r.evaluate(() => Object.keys(s.monolit).length),
                 count,

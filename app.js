@@ -1854,22 +1854,8 @@ function clientOpen(i) {
   render();
   window.scrollTo(0, 0);
 }
-function clientSettings() {
-  const x = s.clients[clientEditIndex],
-    r = { name: x.a, address: x.b || "" };
-  const { t, fm } = resolveShop(r);
-  return (
-    '<section><button onclick="clientEditIndex=null;render()">← Клиенты</button><h2>' +
-    esc(x.a) +
-    "</h2><p>" +
-    esc(x.b) +
-    "</p>" +
-    fitAdvice(r, t, fm, null) +
-    '<label>Заметка</label><textarea id="clientmemo">' +
-    esc(routeGetNote(r)) +
-    '</textarea><button onclick="clientSaveNote()">Сохранить заметку</button></section>'
-  );
-}
+function clientSettings(){const x=s.clients[clientEditIndex],r={name:x.a,address:x.b||""};const {current,old}=routeFitComparison(r);return '<section><button onclick="clientEditIndex=null;render()">← Клиенты</button><h2>'+esc(x.a)+'</h2><p>'+esc(x.b)+'</p><div class="grid">'+fitCompareTile('FIT Beer',current?.beer,old?.beer)+fitCompareTile('FIT NonAlco',current?.non,old?.non)+'</div><label>Заметка</label><textarea id="clientmemo">'+esc(routeGetNote(r))+'</textarea><button onclick="clientSaveNote()">Сохранить заметку</button></section>';}
+
 function clientSaveNote() {
   const x = s.clients[clientEditIndex];
   s.routeNotes ??= {};
@@ -2154,13 +2140,8 @@ function visitTasks(r) {
     .join("");
 }
 
-function routeDate() {
-  return (
-    (typeof activeVisit !== "undefined" ? activeVisit?.day : null) ||
-    s.routeDay ||
-    new Date().toLocaleDateString("sv-SE")
-  );
-}
+function routeDate(){return s.routeDay||new Date().toLocaleDateString("sv-SE");}
+
 function routeKey(r) {
   return r.name + "\u001f" + (r.address || "");
 }
@@ -2223,8 +2204,7 @@ function routePicker() {
   );
 }
 function routeChange(row, remove, weekly) {
-  if (remove && visitCurrent()?.key === routeKey(row))
-    return alert("Завершите визит перед удалением точки из маршрута");
+
   let day = routeDate(),
     dow = new Date(day + "T12:00:00").getDay(),
     key = routeKey(row),
@@ -2472,7 +2452,7 @@ function visitEnd(value) {
 }
 function routeFitComparison(r){
  const current=resolveShop(r).fm, prev=s.detailPrevious;
- const same=prev&&periodMonth(prev.period)===periodMonth(s.detail?.period);
+ const same=prev&&periodMonth(prev.period)&&periodMonth(prev.period)===periodMonth(s.detail?.period);
  const old=same&&current?routeMatch(prev.fit||[],r.name,r.address,current.id||r.id||r.shopId):null;
  return {current,old};
 }
@@ -2764,7 +2744,7 @@ function kpiProjectionUI(){
  const pc=v=>v===null?"Недостаточно данных":fmt(v)+"%";
  return '<section><h3>Прогноз закрытия месяца</h3><small>Завтра: '+esc(p.tomorrow)+' · дней для новых заявок по маршруту: '+p.days+'</small>'+p.items.map(x=>{
  const buttons=[90,100,120].map(v=>'<button class="'+(x.goal===v?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join("");
- return '<div class="task forecast-card"><b>'+x.cat+'</b><label>Цель выполнения</label><div class="stockchips">'+buttons+'</div><div class="grid"><div><small>Сейчас</small><h3>'+pc(x.now)+'</h3></div><div><small>После вывоза завтра</small><h3>'+pc(x.next)+'</h3></div></div><p>Факт: '+fmt(x.fact)+' л · заявки сегодня: '+(s.monolit?.[new Date().toLocaleDateString('sv-SE')]?fmt(x.todayLit)+' л':'нет отчёта')+' · завтра: +'+fmt(x.tomorrowLit)+' л · ожидаемые заявки: '+fmt(x.pending)+' л</p><small>Прогноз на конец месяца</small><h2>'+pc(x.end)+'</h2>'+(x.end===null?'<p>Нужно минимум 3 дня статистики.</p>':'<details><summary>Сценарии закрытия</summary><p>Пессимистичный: '+pc(x.low)+' · реалистичный: '+pc(x.end)+' · оптимистичный: '+pc(x.high)+'</p></details><p>'+(x.end>=x.goal?'Запас: ':'До цели по прогнозу: ')+fmt(Math.abs(x.end-x.goal))+' п.п.</p>')+'<p>До цели: '+fmt(x.left)+' л · необходимо в день: '+(x.need===null?'нет дней по маршруту':fmt(x.need)+' л')+'</p><small>Текущий темп: '+(x.rate===null?'нет данных':fmt(x.rate)+' л/день')+' · старые неподтверждённые отчёты исключены: '+fmt(x.uncertain)+' л</small></details></div>';
+ return '<div class="task forecast-card"><b>'+x.cat+'</b><label>Цель выполнения</label><div class="stockchips">'+buttons+'</div><div class="grid"><div><small>Сейчас</small><h3>'+pc(x.now)+'</h3></div><div><small>После вывоза завтра</small><h3>'+pc(x.next)+'</h3></div></div><p>Факт: '+fmt(x.fact)+' л · заявки сегодня: '+(s.monolit?.[new Date().toLocaleDateString('sv-SE')]?fmt(x.todayLit)+' л':'нет отчёта')+' · завтра: +'+fmt(x.tomorrowLit)+' л · ожидаемые заявки: '+fmt(x.pending)+' л</p><small>Прогноз на конец месяца</small><h2>'+pc(x.end)+'</h2>'+(x.end===null?'<p>Нужно минимум 3 дня статистики.</p>':'<details><summary>Сценарии закрытия</summary><p>Пессимистичный: '+pc(x.low)+' · реалистичный: '+pc(x.end)+' · оптимистичный: '+pc(x.high)+'</p></details><p>'+(x.end>=x.goal?'Запас: ':'До цели по прогнозу: ')+fmt(Math.abs(x.end-x.goal))+' п.п.</p>')+'<p>До цели: '+fmt(x.left)+' л · необходимо в день: '+(x.need===null?'нет дней по маршруту':fmt(x.need)+' л')+'</p><small>Текущий темп: '+(x.rate===null?'нет данных':fmt(x.rate)+' л/день')+' · старые неподтверждённые отчёты исключены: '+fmt(x.uncertain)+' л</small></div>';
  }).join("")+'<small>При полном вывозе. Сценарии: темп ±20%. Проверьте дату и отметки включения в факт в истории Monolit.</small><p><button onclick="go(2)">Импорт и история Monolit</button></p></section>';
 }
 
@@ -4841,7 +4821,7 @@ function viewScope() {
     String(tab) +
     "|" +
     (tab === 10
-      ? routeDate() + "|" + (visitCurrent()?.key || "")
+      ? routeDate()
       : tab === 3 && clientEditIndex != null
         ? routeKey({
             name: s.clients[clientEditIndex]?.a,
@@ -5697,16 +5677,8 @@ function updateRouteClock() {
   el.style.color = x.color;
   updateNotices();
 }
-function syncRouteClock() {
-  if (routeClockInterval !== null) {
-    clearInterval(routeClockInterval);
-    routeClockInterval = null;
-  }
-  if (!document.hidden && (tab === 10 || tab === 0)) {
-    updateRouteClock();
-    routeClockInterval = setInterval(updateRouteClock, 1000);
-  }
-}
+function syncRouteClock(){if(routeClockInterval!==null){clearInterval(routeClockInterval);routeClockInterval=null;}}
+
 function localMonth(date = new Date()) {
   return date.toLocaleDateString("sv-SE").slice(0, 7);
 }
@@ -7961,45 +7933,8 @@ function notificationPrefs() {
     ...s.notificationPrefs,
   };
 }
-function notices(now = Date.now()) {
-  const p = notificationPrefs(),
-    today = new Date(now).toLocaleDateString("sv-SE"),
-    timer = timerState(now),
-    items = [];
-  if (p.visit10 && timer.visit && timer.sec >= 600)
-    items.push("Визит длится более 10 минут");
-  if (p.visit13 && timer.visit && timer.sec >= 780)
-    items.push("Визит длится более 13 минут");
-  if (
-    p.travel &&
-    timer.active &&
-    !timer.visit &&
-    timer.sec >= (s.travelLimit || 15) * 60
-  )
-    items.push("Длительный переезд");
-  if (p.tasks && s.tasks.some((t) => !t.done && t.due && t.due <= today))
-    items.push("Есть незавершённые задачи со сроком сегодня или раньше");
-  if (p.detail && periodMonth(s.detail?.period) !== today.slice(0, 7))
-    items.push("Ожидается детализация за " + today.slice(0, 7));
-  if (p.stock && s.stockReport?.importedAt?.slice(0, 10) !== today)
-    items.push("Обновите складские остатки");
-  if (
-    p.day &&
-    s.workDays?.[today] &&
-    !s.closedDays?.[today] &&
-    new Date(now).getHours() >= 18
-  )
-    items.push("Рабочий день не завершён");
-  if (p.month && +today.slice(8) >= 25)
-    items.push("Приближается окончание месяца");
-  if (
-    p.salary &&
-    +today.slice(8) > 15 &&
-    financeRecord(previousMonth(today.slice(0, 7))).status !== "Выплачена"
-  )
-    items.push("Ожидается выплата за предыдущий месяц");
-  return items;
-}
+function notices(now=Date.now()){const today=new Date(now).toLocaleDateString("sv-SE"),items=[];if(periodMonth(s.detail?.period)!==today.slice(0,7))items.push("Ожидается детализация текущего месяца");if(s.stockReport?.importedAt?.slice(0,10)!==today)items.push("Обновите складские остатки");return items;}
+
 function updateNotices() {
   const el = $("noticeList");
   if (el)
@@ -8134,8 +8069,7 @@ async function checkPWA(refresh = false) {
   }
 }
 async function applyPWAUpdate() {
-  if (visitCurrent() || s.travelStarted)
-    return alert("Завершите визит или рабочий день перед обновлением");
+
   const reg = await navigator.serviceWorker?.getRegistration();
   if (!reg?.waiting) return;
   rememberView();
@@ -8180,7 +8114,7 @@ function modernUI() {
       "beforeend",
       dataToolsUI(),
     );
-  if (tab === 3 && clientEditIndex !== null && s.clients[clientEditIndex]) {
+  if (false && tab === 3 && clientEditIndex !== null && s.clients[clientEditIndex]) {
     const c = s.clients[clientEditIndex];
     view.insertAdjacentHTML(
       "beforeend",
@@ -8355,7 +8289,7 @@ function bindHomeAccordion(){
 }
 function chartUI(){const months=[...new Set([localMonth(),...Object.keys(s.kpiSnapshots||{})])].sort().reverse(),month=s.chartMonth||localMonth(),cat=s.chartCat||'BEER',days=Object.keys(s.kpiSnapshots?.[month]||{}).sort(),points=days.map(day=>({day,k:s.kpiSnapshots[month][day].find(k=>k.name===cat)})).filter(x=>x.k),plan=points.at(-1)?.k.plan||0,goal=goalFor(cat),projection=month===localMonth()?kpiProjection(s,new Date().toLocaleDateString('sv-SE'),routeRows):null,p=projection?.items.find(x=>x.cat===cat),lastDay=new Date(+month.slice(0,4),+month.slice(5,7),0).getDate(),max=Math.max(1,plan*goal/100,...points.map(x=>x.k.fact),p?.end?plan*p.end/100:0)*1.1,x=day=>20+(+day.slice(8)-1)/(lastDay-1)*300,y=v=>175-v/max*145;
  const line=points.map((v,i)=>(i?'L':'M')+x(v.day)+','+y(v.k.fact)).join(' '),observed=points.map((v,i)=>'<circle tabindex="0" role="button" aria-label="'+esc(v.day+' '+fmt(v.k.fact)+' л')+'" cx="'+x(v.day)+'" cy="'+y(v.k.fact)+'" r="5" data-day="'+v.day+'" data-lit="'+v.k.fact+'" onclick="showChartPoint(this.dataset.day,+this.dataset.lit,'+plan+')" onkeydown="if(event.key===\'Enter\')this.click()"><title>'+esc(v.day)+' · '+fmt(v.k.fact)+' л</title></circle>').join('');
- return '<section id="kpiCharts"><h3>Динамика KPI</h3><label>Месяц</label><select onchange="s.chartMonth=this.value;save();render()">'+months.map(m=>'<option '+(m===month?'selected':'')+'>'+m+'</option>').join('')+'</select><div class="stockchips">'+['BEER','Flash','CSD','Lipton'].map(c=>'<button class="'+(cat===c?'selected':'')+'" onclick="s.chartCat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>'+(points.length?'<svg viewBox="0 0 340 200" role="img" aria-label="Факт и прогноз '+cat+'" style="width:100%;overflow:visible"><path d="M20,175 L320,'+y(plan*goal/100)+'" fill="none" stroke="#f4c36b" stroke-dasharray="3 3"/><path d="'+line+'" fill="none" stroke="#66d5ac" stroke-width="3"/>'+(p&&points.length&&p.end!==null?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L320,'+y(plan*p.end/100)+'" stroke="#a8c7ff" stroke-dasharray="7 4" fill="none"/>':'')+(p&&points.length&&projection.tomorrow.startsWith(month)?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L'+x(projection.tomorrow)+','+y(plan*p.next/100)+'" stroke="#c2a8ff" stroke-dasharray="2 3" fill="none"/>':'')+observed+'</svg><small>Зелёная — факт; жёлтая — целевой темп; фиолетовая — после ожидаемого вывоза; пунктир — прогноз месяца.</small><p id="chartPoint" role="status">Нажмите точку: дата, литры и процент</p><details><summary>Ежедневные изменения и заявки</summary>'+points.map((v,i)=>'<p>'+v.day+' · изменение KPI '+(i?fmt(v.k.fact-points[i-1].k.fact)+' л за интервал с '+points[i-1].day:'нет предыдущего снимка')+' · заявки '+fmt((s.monolit?.[v.day]?.rows||[]).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0))+' л</p>').join('')+'</details>':'<p>Нет снимков за этот месяц. История не восстанавливается вымышленными значениями.</p>')+'</section>';
+ return '<section id="kpiCharts"><h3>Динамика KPI</h3><label>Месяц</label><select onchange="s.chartMonth=this.value;save();render()">'+months.map(m=>'<option '+(m===month?'selected':'')+'>'+m+'</option>').join('')+'</select><div class="stockchips">'+['BEER','Flash','CSD','Lipton'].map(c=>'<button class="'+(cat===c?'selected':'')+'" onclick="s.chartCat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>'+(points.length?'<svg viewBox="0 0 340 200" role="img" aria-label="Факт и прогноз '+cat+'" style="width:100%;overflow:visible"><path d="M20,175 L320,'+y(plan*goal/100)+'" fill="none" stroke="#f4c36b" stroke-dasharray="3 3"/><path d="'+line+'" fill="none" stroke="#66d5ac" stroke-width="3"/>'+(p&&points.length&&p.end!==null?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L320,'+y(plan*p.end/100)+'" stroke="#a8c7ff" stroke-dasharray="7 4" fill="none"/>':'')+(p&&points.length&&projection.tomorrow.startsWith(month)?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L'+x(projection.tomorrow)+','+y(plan*p.next/100)+'" stroke="#c2a8ff" stroke-dasharray="2 3" fill="none"/>':'')+observed+'</svg><small>Зелёная — факт; жёлтая — целевой темп; фиолетовая — после ожидаемого вывоза; пунктир — прогноз месяца.</small><p id="chartPoint" role="status">Нажмите точку: дата, литры и процент</p><details><summary>Ежедневные изменения и заявки</summary>'+points.map((v,i)=>'<p>'+v.day+' · изменение KPI '+(i?fmt(v.k.fact-points[i-1].k.fact)+' л за интервал с '+points[i-1].day:'нет предыдущего снимка')+' · заявки '+fmt((s.monolit?.[v.day]?.rows||[]).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0))+' л</p>').join('')+'</details>'+dailySalesChart(month,cat,points):'<p>Нет снимков за этот месяц. История не восстанавливается вымышленными значениями.</p>')+'</section>';
 }
 function dailySalesChart(month,cat,points){const dates=[...new Set([...points.map(x=>x.day),...Object.keys(s.monolit||{}).filter(d=>d.startsWith(month))])].sort(),data=dates.map(d=>{const i=points.findIndex(p=>p.day===d);return {d,actual:i>0?points[i].k.fact-points[i-1].k.fact:null,orders:s.monolit?.[d]?(s.monolit[d].rows||[]).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0):null};}),max=Math.max(1,...data.flatMap(d=>[Math.abs(d.actual||0),Math.abs(d.orders)])),step=300/Math.max(1,data.length);return '<h3>Литры: изменения KPI и заявки</h3><svg viewBox="0 0 340 180" role="img" aria-label="Изменения KPI и заявки" style="width:100%"><path d="M15 115H325" stroke="#64748b"/>'+data.map((r,i)=>[r.actual,r.orders].map((v,j)=>v===null?'':'<rect x="'+(20+i*step+j*step/2)+'" y="'+(v>=0?115-v/max*90:115)+'" width="'+Math.max(1,step/2-2)+'" height="'+Math.max(1,Math.abs(v)/max*90)+'" fill="'+(j?'#a8c7ff':'#66d5ac')+'"><title>'+r.d+' · '+(j?'заявки':'изменение с предыдущего снимка')+' '+fmt(v)+' л</title></rect>').join('')).join('')+'</svg><small>Зелёный — изменение между доступными снимками, синий — заявки Monolit. Пропуски факта не заменяются нулями.</small>';}
 function showChartPoint(day,lit,plan){$('chartPoint').textContent=day+' · '+fmt(lit)+' л · '+(plan?fmt(lit/plan*100)+'%':'нет плана');}
@@ -8385,7 +8319,7 @@ document.addEventListener("visibilitychange", () => {
     syncRouteClock();
   } else {
     rolloverMonth();
-    syncRouteGeo();
+    stopRouteGeo();
     syncRouteClock();
   }
 });
@@ -8400,7 +8334,7 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", () => {
   rolloverMonth();
-  syncRouteGeo();
+  stopRouteGeo();
   syncRouteClock();
 });
 window.addEventListener("hashchange", () => {

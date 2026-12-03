@@ -1,9 +1,9 @@
 {
-  "version": "0.13.0-stable",
+  "version": "0.13.1-preview1",
   "assets": [
     {
       "url": "./app.js",
-      "hash": "e0f23b597bb3628bd799192f07bb81797710518cfb7f9f6ce25b47233b53d36d"
+      "hash": "9bae80075a59febbfb7eb1d83ca282009076c47a6d0669b5c5c8f21aaa2fff02"
     },
     {
       "url": "./icons/mix-180.png",
@@ -19,7 +19,7 @@
     },
     {
       "url": "./index.html",
-      "hash": "a6938b80a3c055e4e5d3222901c24b4098d0da2baa0feb8989e3fccf2783c5d5"
+      "hash": "f8c887ac6e7335a809b3c274f02c3ace83305a476906128e6a2ded030573196b"
     },
     {
       "url": "./manifest.webmanifest",

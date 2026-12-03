@@ -15,6 +15,10 @@ async function check(name, fn) {
   results.push(name);
   console.log("PASS browser", name);
 }
+async function openPaste(p) {
+  await p.evaluate(() => go(6));
+  await p.locator("#shortcutpaste").evaluate(el => {for(let parent=el.parentElement;parent;parent=parent.parentElement)if(parent.tagName==="DETAILS")parent.open=true;});
+}
 async function main() {
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, "http://qa").pathname);
@@ -177,200 +181,69 @@ async function main() {
           .getByRole("button", { name: "Маршрут", exact: true })
           .first()
           .click();
-        await check(engine + " compact list has no FIT blocks", async () => {
-          assert.equal(await p.locator(".compact-route-row").count(), 18);
-          assert.equal(await p.locator("[data-fit-key]").count(), 0);
-          assert.ok(
-            (await p.locator(".compact-route-row").first().boundingBox())
-              .height < 110,
-          );
-          assert.ok(
-            await p
-              .locator(".route-open")
-              .first()
-              .evaluate((el) =>
-                getComputedStyle(el)
-                  .color.match(/\d+/g)
-                  .slice(0, 3)
-                  .every((x) => Number(x) > 180),
-              ),
-          );
+        const q = p;
+        const rows = q.locator(".sales-route-row");
+        await check(engine + " route shows the original order and supports search", async () => {
+          assert.equal(await rows.count(), 18);
+          await q.locator("#routeQuery").fill("Market 04");
+          assert.equal(await rows.count(), 1);
+          assert.match(await rows.first().textContent(), /Market 04/);
+          await q.locator("#routeQuery").fill("");
         });
-        await p.locator("#routeDateMenu summary").click();
-        await check(
-          engine + " date menu scrolls above cards and nav",
-          async () => {
-            const box = await p.locator("#routeDateMenu > div").boundingBox();
-            const prop = await p
-              .locator("#routeDateMenu > div")
-              .evaluate((el) => ({
-                scroll: el.scrollHeight > el.clientHeight,
-                z: getComputedStyle(el).zIndex,
-              }));
-            assert.ok(prop.scroll);
-            assert.ok(box.width < 390);
-            assert.equal(
-              await p.locator("#routeDateMenu > div button").count(),
-              39,
-            );
-            assert.ok(
-              await p
-                .locator("#routeDateMenu > div button")
-                .first()
-                .isVisible(),
-            );
-          },
-        );
-        await p.locator("#routeDateMenu summary").click();
-        await p.getByText("Фильтры и сортировка", { exact: true }).click();
-        await p
-          .getByLabel("Сортировка", { exact: true })
-          .selectOption("distance");
-        await p.getByPlaceholder("Найти точку", { exact: true }).fill("QA");
-        await p.evaluate(() => {
-          window.qaInput = document.getElementById("routeQuery");
-          window.qaGps.callback({ coords: { latitude: 0, longitude: 0 } });
+        await check(engine + " inline note edits persist across reload", async () => {
+          const row = rows.nth(3);
+          await row.locator(".route-note-toggle").click();
+          await row.locator(".route-note-input").fill("QA first");
+          await row.locator(".route-note-input").fill("QA edited");
+          await row.locator(".route-note-input").blur();
+          await q.reload();
+          await q.evaluate(() => go(10));
+          await q.locator("#routeFilter").selectOption("note");
+          assert.equal(await rows.count(), 1);
+          assert.match(await rows.first().textContent(), /QA edited/);
+          assert.equal(await q.evaluate(() => !!s.activeVisit), false);
+          await q.locator("#routeFilter").selectOption("all");
         });
-        await check(
-          engine + " GPS does not replace focused search or close menu",
-          async () => {
-            assert.equal(
-              await p.evaluate(
-                () => window.qaInput === document.getElementById("routeQuery"),
-              ),
-              true,
-            );
-            assert.equal(
-              await p
-                .getByPlaceholder("Найти точку", { exact: true })
-                .inputValue(),
-              "QA",
-            );
-            assert.equal(await p.evaluate(() => window.qaGps.starts), 1);
-            assert.equal(
-              await p.evaluate(() => window.qaGps.options.enableHighAccuracy),
-              false,
-            );
-          },
-        );
-        await p.getByLabel("Сортировка", { exact: true }).selectOption("name");
-        await check(engine + " name sorting stops GPS", async () =>
-          assert.equal(await p.evaluate(() => window.qaGps.stops), 1),
-        );
-        await p.getByPlaceholder("Найти точку", { exact: true }).fill("");
-        await p.locator(".route-open").first().click();
-        const start = await p.evaluate(() => s.activeVisit.startedAt);
-        await p.clock.fastForward(120000);
-        await p
-          .getByRole("button", { name: "К маршруту", exact: false })
-          .click();
-        await check(
-          engine + " route timer continues and no false history",
-          async () => {
-            assert.match(await p.locator("#visitClock").textContent(), /2:0/);
-            assert.equal(
-              await p.evaluate(() => s.visitHistory?.length || 0),
-              0,
-            );
-          },
-        );
-        await p.reload();
-        await check(
-          engine + " reload keeps visit id and elapsed time",
-          async () => {
-            assert.equal(
-              await p.evaluate(() => s.activeVisit.startedAt),
-              start,
-            );
-            assert.match(await p.locator("#visitClock").textContent(), /2:0/);
-          },
-        );
-        await p.getByRole("button", { name: /Продолжить визит/ }).click();
-        await p.getByRole("button", { name: "Посещено", exact: true }).click();
-        await p.clock.fastForward(30000);
-        await check(
-          engine + " finish starts travel and writes one history entry",
-          async () => {
-            assert.match(
-              await p.locator("#visitClock").textContent(),
-              /Переезд:/,
-            );
-            assert.equal(await p.evaluate(() => s.visitHistory.length), 1);
-          },
-        );
-        await p
-          .getByRole("button", { name: "Завершить рабочий день", exact: true })
-          .click();
-        await check(engine + " workday end stops travel", async () => {
-          assert.equal(await p.evaluate(() => s.travelStarted), undefined);
-          assert.equal(await p.evaluate(() => s.travelHistory.length), 1);
-        });
-        // Full browser shutdown/reopen with persisted localStorage and a live active visit.
-        await p.evaluate(() => {
-          delete s.closedDays[s.routeDay];
-          visitStart(1);
-        });
-        const state = await context.storageState();
-        const restartVisit = await p.evaluate(() => s.activeVisit.id);
-        await context.close();
-        const restored = await browser.newContext({
-          storageState: state,
-          viewport: { width: 390, height: 844 },
-          colorScheme:"dark",
-          timezoneId: "Asia/Almaty",
-        });
-        const q = await restored.newPage();
-        await q.clock.install({ time: new Date("2026-11-28T10:04:00Z") });
-        await q.goto(url);
-        await check(
-          engine + " new browser context resumes active visit",
-          async () =>
-            assert.equal(
-              await q.evaluate(() => s.activeVisit.id),
-              restartVisit,
-            ),
-        );
-        await q.evaluate(() => {
-          activeVisit = null;
-          s.activeVisit = null;
-          save();
+        await check(engine + " open and finish one visit; revisit keeps travel history", async () => {
+          await rows.nth(2).locator(".route-open-point").click();
+          await q.locator(".sales-client-card").waitFor();
+          assert.equal(await q.evaluate(() => !!s.activeVisit), true);
+          assert.equal(await q.locator("#visitClock:visible").count(), 0);
+          await q.clock.fastForward(90000);
+          await q.locator(".visit-finish").click();
+          if(await q.locator(".route-back").isVisible()) await q.locator(".route-back").click();
+          const history = await q.evaluate(() => JSON.stringify([s.visitHistory,s.travelStarted]));
+          assert.equal(await q.evaluate(() => s.visitHistory.length), 1);
+          await rows.nth(2).locator(".route-open-point").click();
+          assert.equal(await q.evaluate(() => JSON.stringify([s.visitHistory,s.travelStarted])), history);
+          await q.locator(".route-back").click();
         });
         for (const width of [375, 390, 393, 430]) {
-          await q.setViewportSize({ width, height: 844 });
-          for (let tab = 0; tab <= 12; tab++)
-            await check(
-              engine + " width " + width + " tab " + tab + " no overflow",
-              async () => {
-                await q.evaluate((i) => go(i), tab);
-                const dims = await q.evaluate(() => ({
-                  scroll: document.documentElement.scrollWidth,
-                  client: document.documentElement.clientWidth,
-                }));
-                assert.ok(dims.scroll <= dims.client, JSON.stringify(dims));
-              },
-            );
-          if (process.env.MIX_SCREENSHOT_DIR) {
-            fs.mkdirSync(process.env.MIX_SCREENSHOT_DIR, { recursive: true });
-            await q.screenshot({
-              path: path.join(
-                process.env.MIX_SCREENSHOT_DIR,
-                engine + "-" + width + ".png",
-              ),
+          await q.setViewportSize({width, height:844});
+          for (const tab of [0,1,2,3,4,6,7,8,9,10,11,12,13,14,15]) {
+            await check(engine+" width "+width+" view "+tab, async () => {
+              await q.evaluate(i => go(i),tab);
+              const dims = await q.evaluate(() => [document.documentElement.scrollWidth,document.documentElement.clientWidth]);
+              assert.ok(dims[0]<=dims[1],JSON.stringify(dims));
+              assert.doesNotMatch(await q.locator("#view").innerText(), /Расчёт зарплаты|Сохранить начисления|Холодильное оборудование/i);
             });
           }
         }
-        await check(engine + " import panel stays contextual", async () => {
-          for (const i of [1, 3, 5, 8, 9, 10]) {
-            await q.evaluate((i) => go(i), i);
-            assert.equal(
-              await q.locator("#shortcutpaste,#stockfile,#docfile").count(),
-              0,
-            );
-          }
+        await check(engine+" exclusive accordion remains stable after rapid taps",async()=>{
+          await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll(".home-fold")];if(folds.length<2)throw Error("Need two collapsible sections");for(let i=0;i<50;i++)folds[i%folds.length].querySelector("summary").click()});
+          assert.ok(await q.locator(".home-fold[open]").count()<=1);
+          await q.evaluate(()=>render());
+          assert.ok(await q.locator(".home-fold[open]").count()<=1);
         });
-        await check(engine+" exclusive home accordion tolerates rapid taps and rerender",async()=>{await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll('.home-fold')];for(let i=0;i<50;i++)folds[i%folds.length]?.querySelector('summary').click();});assert.ok(await q.locator('.home-fold[open]').count()<=1);await q.evaluate(()=>render());assert.ok(await q.locator('.home-fold[open]').count()<=1);});
-        if(process.env.MIX_SCREENSHOT_DIR){await q.setViewportSize({width:390,height:844});for(const [i,label]of [[0,'home'],[7,'kpi'],[10,'route'],[12,'fit'],[11,'price'],[5,'finance']]){await q.evaluate(i=>go(i),i);await q.screenshot({path:path.join(process.env.MIX_SCREENSHOT_DIR,engine+'-'+label+'.png'),fullPage:true});}}
-        await restored.close();
+        if(process.env.MIX_SCREENSHOT_DIR){
+          fs.mkdirSync(process.env.MIX_SCREENSHOT_DIR,{recursive:true});
+          await q.setViewportSize({width:390,height:844});
+          for(const [i,label] of [[0,"home"],[10,"route"],[12,"fit"],[9,"more"],[11,"price"],[6,"import"]]){
+            await q.evaluate(i=>go(i),i);
+            await q.screenshot({path:path.join(process.env.MIX_SCREENSHOT_DIR,engine+"-"+label+".png")});
+          }
+        }
+        await context.close();
         if (real) {
           const rc = await browser.newContext({
             viewport: { width: 390, height: 844 },
@@ -384,7 +257,7 @@ async function main() {
               await (d.type() === "prompt" ? d.accept("2026") : d.accept());
             } catch {}
           });
-          await r.clock.install({ time: new Date("2026-11-28T10:00:00Z") });
+          await r.clock.install({ time: new Date("2026-11-30T10:00:00Z") });
           if (process.env.MIX_XLSX_MODULE)
             await rc.route(
               "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs",
@@ -409,17 +282,17 @@ async function main() {
           await r.goto(url);
           for (const [file, e] of Object.entries(real.kpi))
             await check(engine + " real Excel file import", async () => {
-              await r.evaluate(() => go(7));
+              await r.evaluate(() => go(6));
               await r
-                .locator("input[type=file]")
+                .locator("#salesFile")
                 .setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
                 /Обработано|уже загружен|Повторный|Ошибка/.test(
-                  document.getElementById("detailstatus")?.textContent || "",
+                  document.getElementById("salesImportStatus")?.textContent || "",
                 ),
-              );
+              ).catch(async e=>{throw Error((await r.locator("#salesImportStatus").textContent())+" · "+e.message);});
               assert.doesNotMatch(
-                await r.locator("#detailstatus").textContent(),
+                await r.locator("#salesImportStatus").textContent(),
                 /Ошибка/,
               );
               const actual = await r.evaluate(() => s.detail.kpi);
@@ -438,13 +311,7 @@ async function main() {
               save();
             });
             const [file, e] = Object.entries(real.kpi)[0];
-            await r.evaluate(() => go(0));
-            await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
-            if (!(await r.locator("#shortcutpaste").isVisible()))
-              await r
-                .locator("summary")
-                .filter({ hasText: "Если вставка не работает" })
-                .click();
+            await openPaste(r);
             await r
               .locator("#shortcutpaste")
               .fill(fs.readFileSync(file).toString("base64"));
@@ -453,7 +320,7 @@ async function main() {
               .click();
             await r.waitForFunction(() =>
               /Обработано|уже загружен/.test(
-                document.getElementById("detailstatus")?.textContent || "",
+                document.getElementById("salesImportStatus")?.textContent || "",
               ),
             );
             for (const k of await r.evaluate(() => s.detail.kpi))
@@ -461,14 +328,14 @@ async function main() {
           });
           for (const [file, e] of Object.entries(real.stock)) {
             await check(engine + " real PDF file import", async () => {
-              await r.evaluate(() => go(4));
-              await r.locator("#stockfile").setInputFiles(path.resolve(file));
+              await r.evaluate(() => go(6));
+              await r.locator("#salesFile").setInputFiles(path.resolve(file));
               await r.waitForFunction(() =>
                 /Распознано|уже загружен|Ошибка/.test(
-                  document.getElementById("stockstatus")?.textContent || "",
+                  document.getElementById("salesImportStatus")?.textContent || "",
                 ),
               );
-              assert.doesNotMatch(await r.locator("#stockstatus").textContent(),/Ошибка/);
+              assert.doesNotMatch(await r.locator("#salesImportStatus").textContent(),/Ошибка/);
               const rows = await r.evaluate(() => s.stockReport.rows);
               assert.equal(rows.length, e.rows.length);
               for (const row of rows) {
@@ -490,12 +357,7 @@ async function main() {
                   .readFileSync(file)
                   .toString("base64")
                   .replace(/.{76}/g, "$&\n");
-                if(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).isVisible() && !(await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).evaluate(el=>el.parentElement.open))) await r.locator(".home-fold > summary").filter({hasText:"Импорт из буфера или файла"}).click();
-                if (!(await r.locator("#shortcutpaste").isVisible()))
-                  await r
-                    .locator("summary")
-                    .filter({ hasText: "Если вставка не работает" })
-                    .click();
+                await openPaste(r);
                 await r
                   .locator("#shortcutpaste")
                   .fill("data:application/pdf;base64," + base64);
@@ -516,10 +378,10 @@ async function main() {
             await check(
               engine + " real Monolit file and repeat import",
               async () => {
-                await r.evaluate(() => go(2));
+                await r.evaluate(() => go(6));
                 const total = e.rows.reduce((a, x) => a + x.money, 0);
                 await r
-                  .locator("input[type=file]")
+                  .locator("#salesFile")
                   .setInputFiles(path.resolve(file));
                 await r.waitForFunction(
                   (total) =>
@@ -539,19 +401,11 @@ async function main() {
                 const count = await r.evaluate(
                   () => Object.keys(s.monolit).length,
                 );
-                await r.evaluate(
-                  () =>
-                    (window.qaRenderNode =
-                      document.getElementById("view").firstChild),
-                );
+                await r.evaluate(()=>document.getElementById("salesImportStatus").textContent="");
                 await r
-                  .locator("input[type=file]")
+                  .locator("#salesFile")
                   .setInputFiles(path.resolve(file));
-                await r.waitForFunction(
-                  () =>
-                    window.qaRenderNode !==
-                    document.getElementById("view").firstChild,
-                );
+                await r.waitForFunction(()=>/повторный отчёт/i.test(document.getElementById("salesImportStatus")?.textContent||""));
                 assert.equal(
                   await r.evaluate(() => Object.keys(s.monolit).length),
                   count,
@@ -561,10 +415,11 @@ async function main() {
           for (const mode of ["html", "base64"])
             await check(engine + " real Monolit manual " + mode, async () => {
               const file = Object.keys(real.monolit)[0];
-              await r.evaluate(() => go(2));
+              await r.evaluate(() => go(6));
               const count = await r.evaluate(
                 () => Object.keys(s.monolit).length,
               );
+              await openPaste(r);
               await r
                 .locator("#shortcutpaste")
                 .fill(
@@ -572,19 +427,11 @@ async function main() {
                     ? fs.readFileSync(file, "utf8")
                     : fs.readFileSync(file).toString("base64"),
                 );
-              await r.evaluate(
-                () =>
-                  (window.qaRenderNode =
-                    document.getElementById("view").firstChild),
-              );
+              await r.evaluate(()=>document.getElementById("salesImportStatus").textContent="");
               await r
                 .getByRole("button", { name: "Обработать", exact: true })
                 .click();
-              await r.waitForFunction(
-                () =>
-                  window.qaRenderNode !==
-                  document.getElementById("view").firstChild,
-              );
+              await r.waitForFunction(()=>/повторный отчёт/i.test(document.getElementById("salesImportStatus")?.textContent||""));
               assert.equal(
                 await r.evaluate(() => Object.keys(s.monolit).length),
                 count,
@@ -600,28 +447,16 @@ async function main() {
               .click();
             await r.waitForFunction(() => s.clients.length === 43);
           });
-          await check(engine + " real payroll file recognized", async () => {
-            await r.evaluate(() => go(5));
-            await r
-              .locator("input[type=file]")
-              .setInputFiles(process.env.MIX_REAL_PAYROLL);
-            await r.waitForFunction(() => payrollRows.length > 0);
-            assert.ok((await r.locator("#payroute option").count()) > 1);
-          });
-          await check(engine + " all real FIT stores render", async () => {
-            await r.evaluate(() => {
-              go(7);
-              detailTab = "fit";
-              render();
-            });
-            assert.ok(
-              !(await r.locator("#fitlist").textContent()).includes("NaN"),
-            );
+          await check(engine + " all real FIT records include source identifiers", async () => {
+            const fit = await r.evaluate(() => s.detail.fit);
+            assert.ok(fit.length > 0 && fit.every(row => row.id));
+            await r.evaluate(() => go(12));
+            assert.doesNotMatch(await r.locator("#view").textContent(), /NaN/);
           });
           await check(
             engine + " original PDF preserved in IndexedDB and backup",
             async () => {
-              await r.evaluate(() => go(6));
+              await r.evaluate(() => go(13));
               const file = Object.keys(real.stock)[0];
               await r.locator("#docfile").setInputFiles(path.resolve(file));
               await r

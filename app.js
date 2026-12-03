@@ -1,4 +1,4 @@
-const APP_VERSION = "0.13.0-stable";
+const APP_VERSION = "0.13.1-preview1";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -212,6 +212,7 @@ function compactHomeUI(){
  return '<div class="pagehead">MIX Assistant</div><small>'+esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))+'</small><section><small>Детализация: '+esc(s.detail?.dataAsOf||s.detail?.name||'Не загружена')+'</small><p>Маршрут сегодня: '+rows.length+' ТТ <button onclick="homeRoute()">Открыть</button></p></section><div class="grid kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">'+cards+'</div><section><h3>Загрузить отчёт</h3><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Из буфера</button><details class="home-fold"><summary>Вставить вручную</summary><div class="fold-body"><textarea id="shortcutpaste"></textarea><button onclick="importShortcut(true)">Обработать</button></div></details><p id="shortcutstatus" role="status"></p><div class="menu">'+shortcut(2,'Monolit')+shortcut(4,'Склад')+shortcut(11,'Прайс')+shortcut(7,'KPI')+'</div></section>';
 }
 function render() {
+  if ([1,5,8].includes(tab)) tab=9;
   rolloverMonth();
   rememberView();
   $("nav").innerHTML = [0, 10, 7, 12, 9]
@@ -232,7 +233,6 @@ function render() {
         "</span></button>",
     )
     .join("");
-  if ([1,5,8].includes(tab)) tab=9;
   let h = "";
   if (tab === 0) {
     h = compactHomeUI();
@@ -2573,8 +2573,9 @@ function routeNote(i, v) {
   let r = routeRows(routeDate())[i];
   if (!r) return;
   let k = noteKey(r);
-  if (commitState({ ...s, routeNotes: { ...s.routeNotes, [k]: v.trim() } }))
-    render();
+  if (commitState({ ...s, routeNotes: { ...s.routeNotes, [k]: v.trim() } })) {
+    const el=$("rtnote"+i);if(el)el.value=v.trim();render();
+  }
 }
 function routeMigrateNotes() {
   if (s.routeNotesMigrated) return;
@@ -2748,7 +2749,7 @@ function kpiProjectionUI(){
  }).join("")+'<small>При полном вывозе. Сценарии: темп ±20%. Проверьте дату и отметки включения в факт в истории Monolit.</small><p><button onclick="go(2)">Импорт и история Monolit</button></p></section>';
 }
 
-function monoForecast(){const p=kpiProjection(s,s.forecastDate||new Date().toLocaleDateString("sv-SE"),routeRows);return (p?.items||[]).map(x=>({cat:x.cat,goal:x.goal,a:x.now,b:x.next,c:x.next,left:x.left,plan:x.plan,uncertain:x.uncertain}));}
+function monoForecast(){const p=kpiProjection(s,new Date().toLocaleDateString("sv-SE"),routeRows);return (p?.items||[]).map(x=>({cat:x.cat,goal:x.goal,a:x.now,b:x.next,c:x.next,left:x.left,plan:x.plan,uncertain:x.uncertain}));}
 function monoSummary() {
   let f = monoForecast();
   return (
@@ -8284,9 +8285,12 @@ function kpiProjection(state,today,route){
  })};
 }
 function bindHomeAccordion(){
- const folds=Array.from(document.querySelectorAll('#view .home-fold'));let active=folds.find(x=>x.open)||null;folds.forEach(x=>{if(x!==active)x.open=false;});
- folds.forEach(el=>{const summary=el.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();const opening=!el.open;for(const other of folds){other.getAnimations?.().forEach(a=>a.cancel());other.style.height='';other.style.overflow='';if(other!==el)other.open=false;}el.open=opening;active=opening?el:null;});});
+ const folds=[...document.querySelectorAll('#view .home-fold')];let active=folds.find(x=>x.open)||null;folds.forEach(x=>{if(x!==active)x.open=false;});
+ const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ function change(el,open){if(!el)return;const start=el.getBoundingClientRect().height;el.getAnimations?.().forEach(a=>a.cancel());el.style.overflow='';if(open)el.open=true;const end=open?el.getBoundingClientRect().height:el.querySelector('summary').getBoundingClientRect().height;if(reduce||!el.animate){el.open=open;return;}el.style.overflow='hidden';const a=el.animate([{height:start+'px'},{height:end+'px'}],{duration:200,easing:'ease-out'});a.onfinish=()=>{el.open=open;el.style.overflow='';};}
+ folds.forEach(el=>el.querySelector('summary').addEventListener('click',e=>{e.preventDefault();if(active===el){active=null;change(el,false);}else{const old=active;active=el;change(old,false);change(el,true);}}));
 }
+
 function chartUI(){const months=[...new Set([localMonth(),...Object.keys(s.kpiSnapshots||{})])].sort().reverse(),month=s.chartMonth||localMonth(),cat=s.chartCat||'BEER',days=Object.keys(s.kpiSnapshots?.[month]||{}).sort(),points=days.map(day=>({day,k:s.kpiSnapshots[month][day].find(k=>k.name===cat)})).filter(x=>x.k),plan=points.at(-1)?.k.plan||0,goal=goalFor(cat),projection=month===localMonth()?kpiProjection(s,new Date().toLocaleDateString('sv-SE'),routeRows):null,p=projection?.items.find(x=>x.cat===cat),lastDay=new Date(+month.slice(0,4),+month.slice(5,7),0).getDate(),max=Math.max(1,plan*goal/100,...points.map(x=>x.k.fact),p?.end?plan*p.end/100:0)*1.1,x=day=>20+(+day.slice(8)-1)/(lastDay-1)*300,y=v=>175-v/max*145;
  const line=points.map((v,i)=>(i?'L':'M')+x(v.day)+','+y(v.k.fact)).join(' '),observed=points.map((v,i)=>'<circle tabindex="0" role="button" aria-label="'+esc(v.day+' '+fmt(v.k.fact)+' л')+'" cx="'+x(v.day)+'" cy="'+y(v.k.fact)+'" r="5" data-day="'+v.day+'" data-lit="'+v.k.fact+'" onclick="showChartPoint(this.dataset.day,+this.dataset.lit,'+plan+')" onkeydown="if(event.key===\'Enter\')this.click()"><title>'+esc(v.day)+' · '+fmt(v.k.fact)+' л</title></circle>').join('');
  return '<section id="kpiCharts"><h3>Динамика KPI</h3><label>Месяц</label><select onchange="s.chartMonth=this.value;save();render()">'+months.map(m=>'<option '+(m===month?'selected':'')+'>'+m+'</option>').join('')+'</select><div class="stockchips">'+['BEER','Flash','CSD','Lipton'].map(c=>'<button class="'+(cat===c?'selected':'')+'" onclick="s.chartCat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>'+(points.length?'<svg viewBox="0 0 340 200" role="img" aria-label="Факт и прогноз '+cat+'" style="width:100%;overflow:visible"><path d="M20,175 L320,'+y(plan*goal/100)+'" fill="none" stroke="#f4c36b" stroke-dasharray="3 3"/><path d="'+line+'" fill="none" stroke="#66d5ac" stroke-width="3"/>'+(p&&points.length&&p.end!==null?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L320,'+y(plan*p.end/100)+'" stroke="#a8c7ff" stroke-dasharray="7 4" fill="none"/>':'')+(p&&points.length&&projection.tomorrow.startsWith(month)?'<path d="M'+x(points.at(-1).day)+','+y(points.at(-1).k.fact)+' L'+x(projection.tomorrow)+','+y(plan*p.next/100)+'" stroke="#c2a8ff" stroke-dasharray="2 3" fill="none"/>':'')+observed+'</svg><small>Зелёная — факт; жёлтая — целевой темп; фиолетовая — после ожидаемого вывоза; пунктир — прогноз месяца.</small><p id="chartPoint" role="status">Нажмите точку: дата, литры и процент</p><details><summary>Ежедневные изменения и заявки</summary>'+points.map((v,i)=>'<p>'+v.day+' · изменение KPI '+(i?fmt(v.k.fact-points[i-1].k.fact)+' л за интервал с '+points[i-1].day:'нет предыдущего снимка')+' · заявки '+fmt((s.monolit?.[v.day]?.rows||[]).filter(r=>r.cat===cat).reduce((a,r)=>a+r.lit,0))+' л</p>').join('')+'</details>'+dailySalesChart(month,cat,points):'<p>Нет снимков за этот месяц. История не восстанавливается вымышленными значениями.</p>')+'</section>';

@@ -1017,3 +1017,27 @@ button, a { touch-action: manipulation; }
 .sales-kpi span {font-size:13px}
 .sales-kpi footer {margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 @media(prefers-color-scheme:light){:root{--panel:#fff;--line:#d2dce9;--muted:#526078}}
+
+/* The route stays in the imported order, with comparisons and notes at hand. */
+#routeDays {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0}
+#routeDays button {min-width:0;padding:9px 0;margin:0;background:transparent;color:inherit;font-size:.86rem}
+#routeDays button[aria-pressed="true"] {background:#284d79;color:#fff}
+.sales-route-controls select,.sales-route-controls input[type=search] {margin:4px 0}
+#routeCards {display:grid;gap:8px}
+#routeCards .sales-route-row {border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--panel);overflow-wrap:anywhere}
+.sales-route-head {display:flex;align-items:flex-start;gap:8px;justify-content:space-between}
+.sales-route-head .route-open-point {display:grid;min-width:0;flex:1;background:transparent;color:inherit;text-align:left;border:0;padding:0;margin:0}
+.sales-route-head .route-open-point strong {font-size:1rem}
+.route-id {font-size:.74rem;overflow-wrap:anywhere;max-width:28%}
+.route-fit-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:.45rem 0}
+.route-note-text {margin:.3rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.route-note-text[hidden],.route-note-editor[hidden],.route-note-delete[hidden],#visitCorrection[hidden] {display:none}
+.route-note-toggle {font-size:.86rem;padding:.5rem .75rem}
+.route-note-input {min-height:3.25rem;margin:.45rem 0}
+.note-save-state {display:block}
+.route-map-links {display:flex;gap:.45rem;flex-wrap:wrap;margin:.75rem 0}
+.route-map-links a {color:var(--accent)}
+.route-activity {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin:.55rem 0}
+.route-activity small {flex-basis:100%}
+.route-activity button {margin:0}
+.sales-client-card summary {padding:.45rem 0}

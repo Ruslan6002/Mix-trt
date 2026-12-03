@@ -35,7 +35,7 @@ const restoredUI = readUI();
 let tab =
   Number.isInteger(restoredUI.tab) &&
   restoredUI.tab >= 0 &&
-  restoredUI.tab <= 12
+  restoredUI.tab <= 15
     ? restoredUI.tab
     : 0;
 if(tab===5) tab=9;
@@ -52,7 +52,7 @@ const tabs = [
   "Ещё",
   "Маршрут",
   "Прайс",
-  "FIT",
+  "FIT", "Архив отчётов", "Настройки iPhone", "Резервная копия",
 ];
 const $ = (id) => document.getElementById(id),
   esc = (x) =>
@@ -93,7 +93,7 @@ function save() {
   }
 }
 function go(i) {
-  if(i===5)i=9;
+  if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
   rememberView();
   tab = i;
   render();
@@ -116,7 +116,7 @@ function ico(i) {
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     (i === 10
       ? '<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/>'
-      : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i]) +
+      : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
     "</svg>"
   );
 }
@@ -156,6 +156,7 @@ function compactHomeUI() {
 }
 
 function render() {
+  if (!flushInlineNote()) return;
   rolloverMonth();
   rememberView();
   $("nav").innerHTML = [0, 10, 7, 12, 9]
@@ -188,8 +189,12 @@ function render() {
   } else if (tab === 9) {
     h =
       '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
-      [4, 11, 6, 2, 3, 1, 8].map((i) => shortcut(i)).join("") +
-      '</div></section><section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
+      [4, 11, 6, 2, 3, 1, 8, 13, 14, 15].map((i) => shortcut(i)).join("") +
+      '</div></section>';
+  } else if (tab === 14) {
+    h=iosSettingsUI();setTimeout(checkPWA,0);
+  } else if (tab === 15) {
+    h=dataToolsUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
     h =
       '<section><h3>Новое поручение</h3><label>Задача</label><textarea id="task"></textarea><label>Торговая точка</label><select id="taskShop"><option value="">Общая задача</option>' +
@@ -233,8 +238,10 @@ function render() {
   } else if (tab === 4) {
     h = stockUI();
   } else if (tab === 6) {
-    h = salesImportUI() +
-      '<section><details><summary>Сохранить исходные документы</summary><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></details></section><section id="doclist">Загрузка списка…</section>';
+    h = salesImportUI();
+  } else if (tab === 13) {
+    h = reportHistoryUI()+monthArchiveUI()+closeMonthUI()+
+      '<section><details open><summary>Сохранить исходные документы</summary><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></details></section><section id="doclist">Загрузка списка…</section>';
     setTimeout(listDocs, 0);
   } else if (tab === 10) {
     h = routeUI();
@@ -301,94 +308,7 @@ let detailTab = "plan",
   detailQuery = "",
   detailGroup = "Все",
   detailOnly = true;
-function detailUI() {
-  let d = s.detail,
-    p = {goal: s.detailPrefs?.goal ?? 100, days: workDays(new Date().toLocaleDateString("sv-SE"), routeRows, s.closedDays).length};
-  return (
-    '<div class="pagehead">Детализация KPI</div><section><small>Последний отчёт</small><h3>' +
-    esc(d?.name || "Не загружен") +
-    "</h3><details " +
-    (d ? "" : "open") +
-    '><summary>Обновить отчёт</summary><input type="file" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><button onclick="contextualClipboard()">Из WhatsApp / буфера</button><details><summary>Вставить вручную</summary><textarea id="shortcutpaste" placeholder="Base64 или HTML" onpaste="contextualPaste(event)"></textarea><button onclick="importShortcut(true)">Обработать</button></details></details><p id="detailstatus" role="status"></p></section>' +
-    reportHistoryUI() +
-    (d
-      ? '<div class="stockchips">' +
-        [
-          ["plan", "Планы"],
-          ["shops", "Точки Flash"],
-          ["fit", "FIT"],
-          ["visits", "Визиты"],
-        ]
-          .map(
-            ([k, n]) =>
-              '<button class="' +
-              (detailTab === k ? "selected" : "") +
-              '" onclick="detailTab=\'' +
-              k +
-              "';render()\">" +
-              n +
-              "</button>",
-          )
-          .join("") +
-        "</div>" +
-        (detailTab === "plan"
-          ? '<section><div class="grid"><div><label>Цель, %</label><select id="dgoal" onchange="detailResults()">' +
-            [90, 100, 120]
-              .map(
-                (v) =>
-                  "<option " +
-                  (v === p.goal ? "selected" : "") +
-                  ">" +
-                  v +
-                  "</option>",
-              )
-              .join("") +
-            '</select></div><div><label>Рабочих дней осталось</label><input id="ddays" type="number" readonly value="' +
-            p.days +
-            '" aria-label="Автоматически по маршруту"><small>По маршруту до конца месяца</small></div></div></section><div id="dresults">' +
-            detailMetrics(p.goal, p.days) +
-            "</div>"
-          : detailTab === "shops"
-            ? '<section><h3>Незакрытые позиции Flash</h3><small>По положительным значениям в отчёте за месяц, не по фактическим остаткам магазина.</small><input type="search" placeholder="Название магазина" value="' +
-              esc(detailQuery) +
-              '" oninput="detailQuery=this.value;detailShops(this.value)"><div class="stockchips">' +
-              ["Все", ...new Set(d.shops.flatMap((t) => t.missing))]
-                .map(
-                  (n) =>
-                    '<button class="' +
-                    (detailGroup === n ? "selected" : "") +
-                    '" data-group="' +
-                    esc(n) +
-                    '" onclick="detailGroup=this.dataset.group;render()">' +
-                    esc(n) +
-                    "</button>",
-                )
-                .join("") +
-              '</div><label><input type="checkbox" style="width:auto" ' +
-              (detailOnly ? "checked" : "") +
-              ' onchange="detailOnly=this.checked;detailShops(detailQuery)"> Только незакрытые точки</label></section><div id="dshops">' +
-              shopRows(detailQuery) +
-              "</div>"
-            : detailTab === "fit"
-              ? '<section><h3>FIT по точкам</h3><input type="search" placeholder="Поиск точки" oninput="fitRows(this.value)"><div id="fitlist">' +
-                fitHTML("") +
-                "</div></section>"
-              : '<div class="grid"><section><small>Пробег</small><h2>' +
-                fmt(d.km) +
-                " км</h2></section><section><small>Визиты</small><h2>" +
-                fmt(d.visits.fact) +
-                " / " +
-                fmt(d.visits.plan) +
-                "</h2>" +
-                (d.visits.monthPlan !== undefined
-                  ? "<small>План по дням за весь месяц: " +
-                    fmt(d.visits.monthPlan) +
-                    "</small>"
-                  : "") +
-                "</section></div>")
-      : "")
-  );
-}
+
 function detailMetrics(goal, days) {
   let d = s.detail,
     p = s.detailPrevious;
@@ -442,13 +362,7 @@ function detailMetrics(goal, days) {
     })
     .join("");
 }
-function detailResults() {
-  let goal = +$("dgoal").value,
-    days = workDays(new Date().toLocaleDateString("sv-SE"), routeRows, s.closedDays).length;
-  s.detailPrefs = { goal, days };
-  save();
-  $("dresults").innerHTML = detailMetrics(goal, days);
-}
+
 function shopRows(q) {
   let rows = s.detail.shops.filter(
     (t) =>
@@ -477,33 +391,8 @@ function shopRows(q) {
 function detailShops(q) {
   $("dshops").innerHTML = shopRows(q);
 }
-function fitHTML(q) {
-  return (
-    s.detail.fit
-      .filter((t) => t.name.toLowerCase().includes(q.toLowerCase()))
-      .map((fm) => {
-        let t =
-            s.detail.shops.find((t) => t.id === fm.id) ||
-            routeMatch(s.detail.shops, fm.name),
-          r = { name: fm.name };
-        return (
-          '<div class="task"><b>' +
-          esc(fm.name) +
-          "</b><br>Beer: " +
-          routeFitValue(fm.beer) +
-          " · NonAlco: " +
-          routeFitValue(fm.non) +
-          fitAdvice(r, t, fm, null) +
-          "</div>"
-        );
-      })
-      .join("") || "Нет точек"
-  );
-}
-function fitRows(q) {
-  $("fitlist").innerHTML = fitHTML(q);
-  bindLabels();
-}
+
+
 function detailPaste(e) {
   return contextualPaste(e);
 }
@@ -1679,28 +1568,8 @@ function clientOpen(i) {
   window.scrollTo(0, 0);
 }
 function clientSettings() {
-  const x = s.clients[clientEditIndex],
-    r = { name: x.a, address: x.b || "" };
-  const { t, fm } = resolveShop(r);
-  return (
-    '<section><button onclick="clientEditIndex=null;render()">← Клиенты</button><h2>' +
-    esc(x.a) +
-    "</h2><p>" +
-    esc(x.b) +
-    "</p>" +
-    fitAdvice(r, t, fm, null) +
-    '<label>Заметка</label><textarea id="clientmemo">' +
-    esc(routeGetNote(r)) +
-    '</textarea><button onclick="clientSaveNote()">Сохранить заметку</button></section>'
-  );
-}
-function clientSaveNote() {
-  const x = s.clients[clientEditIndex];
-  s.routeNotes ??= {};
-  s.routeNotes[noteKey({ name: x.a, address: x.b || "" })] =
-    $("clientmemo").value.trim();
-  save();
-  render();
+  const c = s.clients[clientEditIndex];
+  return pointCardUI({name:c.a,address:c.b,id:c.kpiId || c.id},null);
 }
 function clientRows(q) {
   return (
@@ -1898,84 +1767,12 @@ async function backup() {
   }
 }
 
-function workDays(today, rows, closed) {
-  const d = new Date(today + "T12:00:00"),
-    month = d.getMonth(),
-    out = [];
-  for (; d.getMonth() === month; d.setDate(d.getDate() + 1)) {
-    const day = d.toLocaleDateString("sv-SE"),
-      rr = rows(day);
-    if (
-      !closed?.[day] &&
-      rr.length &&
-      (day !== today || rr.some((r) => !r.status || r.status === "Не посещено"))
-    )
-      out.push(day);
-  }
-  return out;
-}
 function closeMonthUI() {
-  const today = new Date().toLocaleDateString("sv-SE"),
-    days = workDays(today, routeRows, s.closedDays),
-    valid = s.detail?.period === today.slice(5, 7) + "." + today.slice(0, 4);
-  return (
-    "<section><h3>Закрытие месяца</h3><b>" +
-    days.length +
-    " рабочих дней</b><small> · по маршруту, включая сегодня до завершения</small>" +
-    (!valid
-      ? "<p>Загрузите детализацию текущего месяца.</p>"
-      : s.kpi
-          .map((k, i) => {
-            const goal =
-                s.monthGoals?.[k.name] ?? (/flash/i.test(k.name) ? 100 : 120),
-              left = Math.max(0, (k.plan * goal) / 100 - k.fact);
-            return (
-              '<div class="task"><b>' +
-              esc(k.name) +
-              '</b><label>Цель, %</label><input type="number" min="0" max="300" value="' +
-              goal +
-              '" onchange="monthGoal(' +
-              i +
-              ',this.value)"><small>Остаток: ' +
-              fmt(left) +
-              " л · в день: " +
-              (days.length
-                ? fmt(left / days.length) + " л"
-                : left
-                  ? "нет рабочих дней"
-                  : "0 л") +
-              "</small>" +
-              categoryUnitsUI(k.name, left, days.length) +
-              "</div>"
-            );
-          })
-          .join("")) +
-    "</section>"
-  );
+  return '<section><details><summary>Закрытие месяца</summary><p>Сохранить текущие показатели за '+esc(s.activeMonth)+' в архив. Исправленные отчёты можно загрузить позже.</p><button onclick="archiveCurrentMonth()">Сохранить итог месяца</button></details></section>';
 }
-function monthGoal(i, v) {
-  if (v === "" || !Number.isFinite(+v) || +v < 0 || +v > 300) return;
-  s.monthGoals ??= {};
-  s.monthGoals[s.kpi[i].name] = +v;
-  save();
-  render();
-}
-function closeWorkDay() {
-  const day = routeDate();
-  if (visitCurrent()) return alert("Сначала завершите текущий визит");
-  const next = structuredClone(s);
-  next.closedDays ??= {};
-  next.workDays ??= {};
-  if (next.closedDays[day]) {
-    delete next.closedDays[day];
-    if (next.workDays[day]) delete next.workDays[day].endedAt;
-  } else {
-    if (!confirm("Завершить рабочий день?")) return;
-    next.closedDays[day] = true;
-    finishTravel(next, Date.now());
-    if (next.workDays[day]) next.workDays[day].endedAt = Date.now();
-  }
-  if (commitState(next)) render();
+function archiveCurrentMonth() {
+  if(!confirm("Сохранить текущий итог месяца в архив?")) return;
+  if(commitState({...s,monthArchives:{...s.monthArchives,[s.activeMonth]:monthSnapshot(s.activeMonth)}})) render();
 }
 function visitTasks(r) {
   return s.tasks
@@ -1995,11 +1792,7 @@ function visitTasks(r) {
 }
 
 function routeDate() {
-  return (
-    (typeof activeVisit !== "undefined" ? activeVisit?.day : null) ||
-    s.routeDay ||
-    new Date().toLocaleDateString("sv-SE")
-  );
+  return s.routeDay || new Date().toLocaleDateString("sv-SE");
 }
 function routeKey(r) {
   return r.name + "\u001f" + (r.address || "");
@@ -2130,7 +1923,7 @@ function weekUI() {
           " ТТ</p>",
       )
       .join("") +
-    '<button onclick="closeWorkDay()">Завершить / открыть рабочий день</button><small>Повторяется каждый месяц. Для редактирования выберите дату нужного дня недели.</small></details>'
+    '<small>Повторяется каждый месяц. Для редактирования выберите дату нужного дня недели.</small></details>'
   );
 }
 
@@ -2185,7 +1978,7 @@ function routeFitValue(v) {
     : "Нет данных";
 }
 
-let routeFilter = restoredUI.routeFilter || "all",
+let routeFilter = ["all","up","down","same","missing","note"].includes(restoredUI.routeFilter) ? restoredUI.routeFilter : "all",
   routeQuery =
     typeof restoredUI.routeQuery === "string" ? restoredUI.routeQuery : "";
 function routeShift(n) {
@@ -2209,393 +2002,246 @@ function routeFitTile(label, v) {
     '"></i></div></div>'
   );
 }
-let activeVisit = Object.hasOwn(s, "activeVisit")
-  ? s.activeVisit
-  : restoredUI.visit || null;
-function visitStart(i) {
-  const day = routeDate(),
-    r = routeRows(day)[i],
-    pending = visitCurrent();
-  if (!r) return;
-  if (donePoint(r)) {
-    routeReview = { day, key: routeKey(r) };
-    render();
-    window.scrollTo(0, 0);
-    return;
-  }
-  routeReview = null;
-  if (pending) {
-    if (pending.day !== day || pending.key !== routeKey(r))
-      return alert("Сначала завершите текущий визит");
-    visitCollapsed = false;
-    render();
-    return;
-  }
-  if (s.closedDays?.[day])
-    return alert("Рабочий день завершён. Откройте его в настройках маршрута.");
-  const next = structuredClone(s),
-    now = Date.now(),
-    { t, fm } = resolveShop(r),
-    key = fitKey(r, t || fm);
-  next.fitChecks ??= {};
-  next.fitChecks[shelfHistoryKey(key, day)] ??= {
-    ...fitSnapshot(key, day, s.fitChecks),
-  };
-  finishTravel(next, now);
-  next.workDays ??= {};
-  next.workDays[day] ??= { startedAt: now };
-  delete next.workDays[day].endedAt;
-  next.activeVisit = {
-    day,
-    i,
-    key: routeKey(r),
-    shopKey: key,
-    id: now.toString(36) + "-" + Math.random().toString(36).slice(2, 8),
-    startedAt: new Date(now).toISOString(),
-  };
-  if (!commitState(next)) return;
-  activeVisit = structuredClone(s.activeVisit);
-  visitCollapsed = false;
-  persistUI();
-  render();
-  window.scrollTo(0, 0);
-}
+// Navigation state is separate from the time record. Reading another date or a
+// completed point must never stop a trip or change the active visit.
+let routePoint = null, visitConflict = null;
+let activeVisit = Object.hasOwn(s, "activeVisit") ? s.activeVisit : restoredUI.visit || null;
+let visitCollapsed = true, routeReview = null;
+
 function visitCurrent() {
-  if (
-    !activeVisit ||
-    !validDate(activeVisit.day) ||
-    typeof activeVisit.key !== "string"
-  )
-    return null;
-  const i = routeRows(activeVisit.day).findIndex(
-    (r) => routeKey(r) === activeVisit.key,
-  );
-  if (i < 0) return null;
-  activeVisit.i = i;
-  return activeVisit;
+  return activeVisit && validDate(activeVisit.day) && typeof activeVisit.key === "string" ? activeVisit : null;
 }
-function visitEnd(value) {
-  const a = visitCurrent();
-  if (!a) return;
-  if (!value) {
-    visitCollapsed = true;
-    persistUI();
+function pointFinished(row, day) {
+  return donePoint(row) || (s.visitHistory || []).some(v =>
+    !v.voided && v.day === day && v.key === routeKey(row));
+}
+function showRoutePoint(day, key) {
+  routePoint = {day, key};
+  visitConflict = null;
+  if (routeDate() !== day && !commitState({...s, routeDay:day})) return;
+  render();
+}
+function addActiveVisit(next, day, i, row, now) {
+  finishTravel(next, now);
+  next.activeVisit = {
+    id: crypto.randomUUID(), day, i, key: routeKey(row), startedAt: new Date(now).toISOString()
+  };
+}
+function startPointVisit(i) {
+  const day = routeDate(), rows = routeRows(day), row = rows[i], active = visitCurrent();
+  if (!row) return;
+  const key = routeKey(row);
+  if (day !== new Date().toLocaleDateString("sv-SE") || pointFinished(row,day) ||
+      (active?.day === day && active.key === key)) return showRoutePoint(day,key);
+  if (active) {
+    visitConflict = {day,key,activeId:active.id};
+    routePoint = null;
     render();
+    document.getElementById("visitConflict")?.scrollIntoView?.({block:"nearest"});
     return;
   }
-  if (!["Посещено", "Без заказа", "Закрыто"].includes(value)) return;
-  const next = structuredClone(s),
-    now = Date.now(),
-    row = routeRows(a.day)[a.i];
-  const shop =
-    a.shopKey || fitKey(row, resolveShop(row).t || resolveShop(row).fm);
-  next.visitHistory ??= [];
-  if (!next.visitHistory.some((v) => v.id === a.id))
-    next.visitHistory.push({
-      ...structuredClone(a),
-      endedAt: new Date(now).toISOString(),
-      status: value,
-      checks: structuredClone(fitSnapshot(shop, a.day, s.fitChecks)),
-    });
-  next.routes ??= {};
-  next.routes[a.day] ??= structuredClone(routeRows(a.day));
-  next.routes[a.day][a.i].status = value;
-  next.travelStarted = now;
-  next.travelDay = a.day;
+  const next = {...s, travelHistory:[...(s.travelHistory || [])]};
+  addActiveVisit(next,day,i,row,Date.now());
+  if (!commitState(next)) return;
+  activeVisit = s.activeVisit;
+  showRoutePoint(day,key);
+}
+// Kept as a callable entry point for older sessions/bookmarks.
+function visitStart(i) { startPointVisit(i); }
+
+function recordVisit(next, active, end, startTravel) {
+  const rows = routeRows(active.day), i = rows.findIndex(r=>routeKey(r) === active.key);
+  next.visitHistory = [...(next.visitHistory || [])];
+  if (!next.visitHistory.some(v=>v.id === active.id)) {
+    next.visitHistory.push({...active, endedAt:new Date(end).toISOString(), status:"Посещено"});
+  }
+  // Freeze a date-specific route before future weekly edits can change it.
+  next.routes = {...next.routes,[active.day]:rows.map(r=>({...r}))};
+  if (i >= 0) next.routes[active.day][i].status = "Посещено";
   next.activeVisit = null;
+  const remaining = rows.some(r=>routeKey(r) !== active.key && !pointFinished(r,active.day));
+  if (startTravel && remaining) {
+    next.travelStarted = end;
+    next.travelDay = active.day;
+  } else {
+    delete next.travelStarted;
+    delete next.travelDay;
+  }
+}
+function finishPointVisit(startTravel = true) {
+  const active = visitCurrent();
+  if (!active) return;
+  const next = {...s};
+  recordVisit(next,active,Math.max(Date.now(),Date.parse(active.startedAt)),startTravel);
   if (!commitState(next)) return;
   activeVisit = null;
-  visitCollapsed = false;
-  persistUI();
+  closeRoutePoint();
+}
+function visitEnd(value) {
+  if (!value) return closeRoutePoint();
+  finishPointVisit();
+}
+function closeRoutePoint() {
+  routePoint = null;
+  visitConflict = null;
   render();
-  window.scrollTo(0, 0);
 }
-function compactRouteRow(r, i, st, note) {
-  const saved = !!s.pointCoords?.[routeKey(r)],
-    matches = s.clients.filter(
-      (x) => x.a.trim().toLowerCase() === r.name.trim().toLowerCase(),
-    );
-  const address = r.address || (matches.length === 1 ? matches[0].b : "");
-  return (
-    '<div class="compact-route-row" data-route-index="' +
-    i +
-    '"><div class="route-line"><button class="route-open" onclick="visitStart(' +
-    i +
-    ')"><b>' +
-    esc(r.name) +
-    '</b> <span class="route-state" aria-label="' +
-    esc(st) +
-    '" title="' +
-    esc(st) +
-    '">' +
-    (st === "Посещено"
-      ? "✓"
-      : st === "Закрыто"
-        ? "×"
-        : st === "Без заказа"
-          ? "−"
-          : "○") +
-    (note ? " · ✎" : "") +
-    "</span><small>" +
-    esc(address) +
-    '</small></button><div class="route-gps"><span aria-label="' +
-    (saved ? "GPS сохранён" : "Нет GPS") +
-    '">' +
-    (saved ? "📍" : "◇") +
-    '</span><small data-distance="' +
-    i +
-    '">' +
-    distanceLabel(distanceTo(r), saved) +
-    '</small></div></div><details><summary>Действия</summary><textarea id="rtnote' +
-    i +
-    '" placeholder="Заметка">' +
-    esc(note) +
-    '</textarea><button onclick="routeNote(' +
-    i +
-    ",document.getElementById('rtnote" +
-    i +
-    '\').value)">Сохранить заметку</button><button onclick="routeStatus(' +
-    i +
-    ",'Не посещено')\">Сбросить статус</button>" +
-    (saved
-      ? '<small>✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint(' +
-        i +
-        ')">Обновить координаты</button></details>'
-      : '<button onclick="capturePoint(' +
-        i +
-        ')">Запомнить GPS точки</button>') +
-    "</details></div>"
-  );
+function resumePointVisit() {
+  const active = visitCurrent();
+  if (active) showRoutePoint(active.day,active.key);
 }
-function reviewIndex() {
-  return routeReview?.day === routeDate()
-    ? routeRows(routeDate()).findIndex(
-        (r) => routeKey(r) === routeReview.key && donePoint(r),
-      )
-    : -1;
+function resolveVisitConflict(choice) {
+  const active = visitCurrent(), target = visitConflict;
+  if (!active || !target || target.activeId !== active.id) return closeRoutePoint();
+  if (choice === "continue") return resumePointVisit();
+  const rows = routeRows(target.day), i = rows.findIndex(r=>routeKey(r)===target.key);
+  if (i < 0 || target.day !== new Date().toLocaleDateString("sv-SE") || pointFinished(rows[i],target.day))
+    return closeRoutePoint();
+  if (choice === "edit") {
+    const field = $("visitCorrection");
+    field.hidden = false;
+    $("visitCorrectEnd").focus();
+    return;
+  }
+  const now = Date.now();
+  const end = choice === "corrected" ? new Date($("visitCorrectEnd").value).getTime() : now;
+  if (!Number.isFinite(end) || end < Date.parse(active.startedAt) || end > now)
+    return alert("Окончание должно быть между началом визита и текущим временем.");
+  const next = {...s,travelHistory:[...(s.travelHistory || [])]};
+  recordVisit(next,active,end,end < now);
+  addActiveVisit(next,target.day,i,rows[i],now);
+  if (!commitState(next)) return;
+  activeVisit = s.activeVisit;
+  showRoutePoint(target.day,target.key);
 }
-function routeCards() {
-  let rows = routeRows(routeDate()),
-    fit = s.detail?.fit || [],
-    shops = s.detail?.shops || [];
-  return (
-    rows
-      .map((r, i) => ({ r, i }))
-      .filter(({ r, i }) => {
-        if (reviewIndex() >= 0) return i === reviewIndex();
-        if (visitCurrent() && !visitCollapsed) return i === activeVisit.i;
-        let st = r.status || "Не посещено";
-        return (
-          (routeFilter === "all" ||
-            (routeFilter === "todo"
-              ? st === "Не посещено"
-              : st !== "Не посещено")) &&
-          (r.name + " " + (r.address || ""))
-            .toLowerCase()
-            .includes(routeQuery.toLowerCase())
-        );
-      })
-      .sort(routeComparator)
-      .map(({ r, i }) => {
-        let { t, fm } = resolveShop(r),
-          st = r.status || "Не посещено",
-          note = routeGetNote(r);
-        if (reviewIndex() < 0 && (!visitCurrent() || visitCollapsed))
-          return compactRouteRow(r, i, st, note);
-        return (
-          '<section class="rtcard"><div class="rttop"><span class="rtnum">' +
-          (i + 1) +
-          '</span><div class="rtname"><b>' +
-          esc(r.name) +
-          "</b>" +
-          (r.address ? "<small>" + esc(r.address) + "</small>" : "") +
-          (s.nearby && Number.isFinite(distanceTo(r))
-            ? "<small>" + fmt(distanceTo(r)) + " км</small>"
-            : "") +
-          (s.pointCoords?.[routeKey(r)]
-            ? '<small style="color:#66d5ac">✓ GPS сохранён</small><details><summary>Изменить GPS</summary><button onclick="capturePoint(' +
-              i +
-              ')">Обновить координаты</button></details>'
-            : '<button onclick="capturePoint(' +
-              i +
-              ')">Запомнить GPS точки</button>') +
-          '</div><span class="rtstatus ' +
-          (st === "Посещено"
-            ? "rtgreen"
-            : st === "Не посещено"
-              ? ""
-              : "rtamber") +
-          '">' +
-          esc(st) +
-          "</span></div>" +
-          (visitCurrent() || reviewIndex() >= 0 ? visitTasks(r) : "") +
-          (note
-            ? '<div class="rtmemo"><small>ВАЖНО · ЗАМЕТКА</small><div>' +
-              esc(note) +
-              "</div></div>"
-            : "") +
-          '<div class="grid rtmetrics">' +
-          routeFitTile("FIT Beer", fm?.beer) +
-          routeFitTile("FIT NonAlco", fm?.non) +
-          '</div><div class="rtflash"><small>Flash</small><div>' +
-          (t
-            ? t.missing.length
-              ? t.missing
-                  .map((n) => '<span class="missingchip">' + esc(n) + "</span>")
-                  .join(" ")
-              : '<span class="rtgreen">Все группы были отмечены в отчёте</span>'
-            : "<small>Нет однозначных данных</small>") +
-          "</div></div>" +
-          (visitCurrent() || reviewIndex() >= 0
-            ? fitAdvice(r, t, fm, i)
-            : '<button onclick="visitStart(' + i + ')">Начать визит</button>') +
-          '<details class="rtdetails"><summary>Заметка и действия' +
-          (note ? " · есть заметка" : "") +
-          '</summary><textarea placeholder="Постоянная заметка: что обещал клиенту" id="rtnote' +
-          i +
-          '">' +
-          esc(note) +
-          '</textarea><button onclick="routeNote(' +
-          i +
-          ",$('rtnote" +
-          i +
-          '\').value)">Сохранить заметку</button> <button onclick="routeNote(' +
-          i +
-          ',\'\')">Очистить</button><div class="rtactions"><button onclick="routeStatus(' +
-          i +
-          ",'Не посещено')\">Сбросить статус</button>" +
-          "</div></details></section>"
-        );
-      })
-      .join("") ||
-    "<section><small>Нет точек по выбранному фильтру.</small></section>"
-  );
+function stopRouteTracking() {
+  if (visitCurrent()) return finishPointVisit(false);
+  if (!s.travelStarted) return;
+  const next = {...s,travelHistory:[...(s.travelHistory || [])]};
+  finishTravel(next,Math.max(Date.now(),next.travelStarted));
+  if (commitState(next)) render();
 }
-function routeRefresh() {
-  let el = $("routeCards");
-  if (el) {
-    el.innerHTML = routeCards();
-    bindLabels();
+function visitConflictUI() {
+  if (!visitConflict) return "";
+  const active = visitCurrent();
+  if (!active) return "";
+  const now = new Date();
+  const localValue = new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+  return '<section role="dialog" aria-label="Другой визит" id="visitConflict"><h3>Открыт визит · '+esc(active.key.split("\u001f")[0])+'</h3>'+
+    '<p>Перейти в точку «'+esc(visitConflict.key.split("\u001f")[0])+'»?</p>'+
+    '<button data-choice="now" onclick="resolveVisitConflict(\'now\')">Завершить сейчас и перейти</button> '+
+    '<button data-choice="edit" onclick="resolveVisitConflict(\'edit\')">Исправить время окончания</button> '+
+    '<button data-choice="continue" onclick="resolveVisitConflict(\'continue\')">Продолжить предыдущий визит</button>'+
+    '<div id="visitCorrection" hidden><label>Окончание предыдущего визита<input id="visitCorrectEnd" type="datetime-local" step="1" value="'+localValue+'"></label>'+
+    '<button id="applyVisitEnd" onclick="resolveVisitConflict(\'corrected\')">Применить и перейти</button></div></section>';
+}
+const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT"};
+
+function pointClient(r) {
+  const same = s.clients.filter(c=>c.a.trim().toLowerCase() === r.name.trim().toLowerCase());
+  const hits = r.address ? same.filter(c=>c.b === r.address || (addressKey(r.address) && addressKey(c.b) === addressKey(r.address))) : same;
+  return hits.length === 1 ? hits[0] : null;
+}
+function pointAddress(r) { return r.address || pointClient(r)?.b || ""; }
+
+function pointMatchesFilter(fit,note) {
+  const both = [fit.beer,fit.non];
+  switch (routeFilter) {
+    case "note": return Boolean(note);
+    case "missing": return both.some(v=>v.current === null);
+    case "same": return both.every(v=>v.status === "same");
+    case "up": case "down": return both.some(v=>v.status === routeFilter);
+    default: return true;
   }
 }
+function routeNavLinks(r) {
+  const gps = s.pointCoords?.[routeKey(r)], coords = validCoords(gps);
+  const query = encodeURIComponent([r.name,pointAddress(r)].filter(Boolean).join(" "));
+  const yandex = coords ? "rtext=~"+gps.join(",") : "text="+query;
+  const gis = coords ? "https://2gis.kz/geo/"+gps[1]+","+gps[0] : "https://2gis.kz/search/"+query;
+  return '<div class="route-map-links"><a rel="noopener" target="_blank" href="https://maps.apple.com/?'+(coords?'daddr='+gps.join(","):'q='+query)+'">Карты Apple</a> · <a rel="noopener" target="_blank" href="https://yandex.ru/maps/?'+yandex+'">Яндекс</a> · <a rel="noopener" target="_blank" href="'+gis+'">2ГИС</a></div>';
+}
+function noteEditorUI(r,i,note) {
+  return '<p class="route-note-text"'+(note?'':' hidden')+'>'+esc(note)+'</p>'+
+    '<button class="route-note-toggle" aria-expanded="false" onclick="toggleInlineNote(this)">'+(note?'Изменить заметку':'+ Заметка')+'</button>'+
+    '<div class="route-note-editor" hidden><textarea class="route-note-input" aria-label="Постоянная заметка" rows="2" oninput="queueInlineNote(this)" onblur="flushInlineNote()">'+esc(note)+'</textarea>'+
+    '<small class="note-save-state" role="status"></small><button class="route-note-delete" onclick="deleteInlineNote(this)"'+(note?'':' hidden')+'>Удалить заметку</button></div>';
+}
+function pointFitUI(fit) {
+  return '<div class="route-fit-pair">'+reportFitMetricUI("FIT Beer",fit.beer)+reportFitMetricUI("FIT NonAlco",fit.non)+'</div>';
+}
+function routeCards() {
+  const day = routeDate(), query = routeQuery.trim().toLocaleLowerCase("ru");
+  return routeRows(day).map((r,i)=>({r,i})).sort(routeComparator).map(({r,i})=>{
+    const address = pointAddress(r), fit = getReportFit(r,day.slice(0,7)), note = routeGetNote(r);
+    const id = fit.id || r.id || pointClient(r)?.id || "";
+    if (!pointMatchesFilter(fit,note) || ![r.name,address,id].join(" ").toLocaleLowerCase("ru").includes(query)) return "";
+    const gps = s.pointCoords?.[routeKey(r)];
+    return '<article class="sales-route-row compact-route-row" data-route-index="'+i+'" data-row="'+i+'"><div class="sales-route-head"><button class="route-open-point route-open" onclick="startPointVisit('+i+')"><strong>'+esc(r.name)+'</strong><small>'+esc(address || "Адрес не указан")+'</small></button>'+
+      (id?'<small class="route-id">ID '+esc(id)+'</small>':'')+'</div>'+pointFitUI(fit)+noteEditorUI(r,i,note)+
+      (s.nearby?'<small data-distance="'+i+'">'+esc(distanceLabel(distanceTo(r),validCoords(gps)))+'</small>':'')+'</article>';
+  }).join("") || '<p class="route-empty">Нет точек по выбранным условиям.</p>';
+}
 
+function routeRefresh() {
+  if (!flushInlineNote()) return;
+  const el = $("routeCards");
+  if (el) el.innerHTML = routeCards();
+}
 function routeDateLabel(d) {
-  return esc(
-    new Date(d + "T12:00:00").toLocaleDateString("ru-RU", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      weekday: "short",
-    }),
-  );
+  return esc(new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"long",weekday:"long"}));
 }
 function routeDateOptions(day) {
-  return Array.from({ length: 39 }, (_, i) => {
-    const d = monoDay(day, i - 7),
-      rows = routeRows(d),
-      left = rows.filter((r) => !donePoint(r)).length;
-    return (
-      "<button onclick=\"chooseRouteDay('" +
-      d +
-      '\')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin:0;padding:8px;background:' +
-      (d === day ? "#315e91" : "transparent") +
-      ';color:inherit;border:0;border-bottom:1px solid #64748b33;border-radius:3px"><span style="display:inline-block;min-width:26px;text-align:center;border-radius:4px;background:' +
-      (left ? "#b94b45" : rows.length ? "#287a65" : "transparent") +
-      '">' +
-      (left || (rows.length ? "✓" : "–")) +
-      "</span>" +
-      routeDateLabel(d) +
-      "</button>"
-    );
+  const dow = new Date(day+"T12:00:00").getDay() || 7;
+  return ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((name,i)=>{
+    const date = monoDay(day,i+1-dow);
+    return '<button data-day="'+date+'" aria-pressed="'+(day===date)+'" onclick="chooseRouteDay(this.dataset.day)">'+name+'</button>';
   }).join("");
 }
-
-let routeReview = null;
-let visitCollapsed = Boolean(restoredUI.visitCollapsed);
+function currentRouteActivity(card = false) {
+  const active = visitCurrent(), travel = Boolean(s.travelStarted);
+  if (!active && !travel) return "";
+  return '<div class="route-activity">'+(active?'<small>Визит · '+esc(active.key.split("\u001f")[0])+'</small>':'<small>Переезд</small>')+
+    (s.showRouteTimer?'<strong id="visitClock"></strong>':'')+
+    (active?'<button class="visit-finish" onclick="finishPointVisit()">Завершить визит</button>':'')+
+    (active && !card?'<button onclick="resumePointVisit()">К текущей точке</button>':'')+
+    '<button class="visit-stop" onclick="stopRouteTracking()">Остановить учёт времени</button></div>';
+}
+function pointHistoryUI(r) {
+  const history = (s.visitHistory || []).filter(v=>v.key===routeKey(r) && !v.voided);
+  return '<details><summary>История визитов · '+history.length+'</summary>'+history.slice().reverse().map(v=>
+    '<p>'+esc(v.day)+' · '+fmt(Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt))/60000)+' мин <button data-id="'+esc(v.id)+'" onclick="editVisit(this.dataset.id)">Исправить время</button><button data-id="'+esc(v.id)+'" onclick="reopenVisit(this.dataset.id)">Отменить завершение</button><button data-id="'+esc(v.id)+'" onclick="confirmVisitOrder(this.dataset.id)">'+(v.orderConfirmed?'Отменить подтверждение заказа':'Подтвердить заказ')+'</button></p>').join("")+'</details>';
+}
+function pointCardUI(r,i) {
+  const key = routeKey(r), day = i === null ? new Date().toLocaleDateString("sv-SE") : routeDate();
+  const active = visitCurrent(), c = pointClient(r), profile = s.clientProfiles?.[key] || {}, fit = getReportFit(r,day.slice(0,7));
+  const note = routeGetNote(r), coords = s.pointCoords?.[key], monoId = c?.monolitId;
+  const rowData = i===null?' data-client="'+clientEditIndex+'"':' data-row="'+i+'"';
+  return '<section class="sales-client-card"'+rowData+'><button class="route-back" onclick="'+(i === null?'clientEditIndex=null;render()':'closeRoutePoint()')+'">← '+(i===null?'Клиенты':'Маршрут')+'</button><h2>'+esc(r.name)+'</h2><p>'+esc(pointAddress(r)||"Адрес не указан")+'</p>'+
+    '<small>ID KPI · '+esc(fit.id || "Нет данных")+(monoId?' · ID Monolit '+esc(monoId):'')+'</small>'+
+    (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
+    pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
+    (c?'<details><summary>Идентификаторы источников</summary><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
+    (fit.id?clientQuantitiesUI(fit.id):'')+
+    (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
+    (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
+    '<details><summary>Обещания и фотографии</summary><label>Обещание клиенту<textarea id="cardPromise">'+esc(profile.promise || "")+'</textarea></label>'+
+    '<button data-key="'+esc(key)+'" onclick="saveClientPromise(this.dataset.key)">Сохранить обещание</button><label>Фото полок<input type="file" accept="image/*" multiple data-key="'+esc(key)+'" onchange="saveShelfPhotos(this.dataset.key,this.files)"></label>'+
+    '<button data-key="'+esc(key)+'" onclick="showShelfPhotos(this.dataset.key)">Показать фото</button><div id="shelfPhotos"></div></details>'+pointHistoryUI(r)+'</section>';
+}
 function routeUI() {
-  if (reviewIndex() >= 0)
-    return (
-      '<div class="pagehead">Завершённая точка</div><section><small id="visitClock"></small><p>Просмотр без нового визита</p><button onclick="routeReview=null;render()">← К маршруту</button></section><div id="routeCards">' +
-      routeCards() +
-      "</div>"
-    );
-  routeReview = null;
-  if (visitCurrent() && !visitCollapsed)
-    return (
-      '<div class="pagehead">Активный визит</div><small id="geoStatus"></small><section><h2 id="visitClock"></h2><small>Цель 10–13 минут</small></section><section><button onclick="visitEnd()">← К маршруту</button></section><div id="routeCards">' +
-      routeCards() +
-      "</div><section><h3>Завершить визит</h3><button onclick=\"visitEnd('Посещено')\">Посещено</button> <button onclick=\"visitEnd('Без заказа')\">Без заказа</button> <button onclick=\"visitEnd('Закрыто')\">Закрыто</button></section>"
-    );
-  if (!visitCurrent()) activeVisit = null;
-  let day = routeDate(),
-    rows = routeRows(day),
-    dow = new Date(day + "T12:00:00").getDay(),
-    visited = rows.filter((r) => r.status === "Посещено").length,
-    closed = rows.filter((r) => r.status === "Закрыто").length,
-    no = rows.filter((r) => r.status === "Без заказа").length,
-    done = visited + closed + no;
-  return (
-    '<section class="route-header"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Маршрут · ' +
-    done +
-    "/" +
-    rows.length +
-    '</b><small id="visitClock"></small></div>' +
-    (visitCurrent()
-      ? '<button onclick="visitCollapsed=false;render()">Продолжить визит · ' +
-        esc(routeRows(activeVisit.day)[activeVisit.i].name) +
-        "</button>"
-      : "") +
-    '<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><details style="flex:1;min-width:0;position:relative;margin:0" id="routeDateMenu"><summary style="padding:8px;white-space:nowrap">' +
-    routeDateLabel(day) +
-    '</summary><div style="position:absolute;z-index:50;top:100%;left:0;width:240px;max-width:80vw;max-height:55vh;overflow:auto;background:#182334;color:#e5edf9;border:1px solid #64748b;border-radius:8px;padding:4px">' +
-    routeDateOptions(day) +
-    '</div></details><button style="width:auto;margin:0" onclick="routeShift(-1)">‹</button><button style="width:auto;margin:0" onclick="routeShift(1)">›</button><button style="width:auto;margin:0" onclick="delete s.routeDay;save();render()">Сегодня</button></div><progress style="height:4px;margin:5px 0" max="' +
-    Math.max(1, rows.length) +
-    '" value="' +
-    done +
-    '"></progress><small>Осталось ' +
-    (rows.length - done) +
-    " · Посещено " +
-    visited +
-    " · Закрыто " +
-    closed +
-    " · Без заказа " +
-    no +
-    '</small><details><summary>Фильтры и сортировка</summary><select aria-label="Статус" onchange="routeFilter=this.value;render()">' +
-    [
-      ["all", "Все"],
-      ["todo", "Осталось"],
-      ["done", "Обработано"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<option value="' +
-          k +
-          '" ' +
-          (routeFilter === k ? "selected" : "") +
-          ">" +
-          n +
-          "</option>",
-      )
-      .join("") +
-    '</select><select aria-label="Сортировка" onchange="setRouteSort(this.value)"><option value="default" ' +
-    (!s.nearby && s.routeSort !== "name" ? "selected" : "") +
-    '>Обычный порядок</option><option value="distance" ' +
-    (s.nearby ? "selected" : "") +
-    '>По расстоянию</option><option value="name" ' +
-    (!s.nearby && s.routeSort === "name" ? "selected" : "") +
-    '>По названию А–Я</option></select><input type="search" id="routeQuery" placeholder="Найти точку" value="' +
-    esc(routeQuery) +
-    '" oninput="routeQuery=this.value;routeRefresh()"><small id="geoStatus"></small></details><details><summary>Настройки маршрута</summary><input type="date" value="' +
-    esc(day) +
-    '" onchange="if(this.value){s.routeDay=this.value;save();render()}">' +
-    routePicker() +
-    weekUI() +
-    '</details></section><div id="routeCards">' +
-    routeCards() +
-    "</div>" +
-    dayStatsUI(day) + routeSmartUI(day) + routeWeekAnalytics(day)
-  );
+  const day = routeDate(), rows = routeRows(day);
+  if (routePoint?.day === day) {
+    const i = rows.findIndex(r=>routeKey(r)===routePoint.key);
+    if (i >= 0) return pointCardUI(rows[i],i);
+  }
+  return '<section class="sales-route-controls"><div class="rttop"><h2>Маршрут</h2><small>'+rows.length+' ТТ</small></div><div class="rttop"><small>'+routeDateLabel(day)+'</small><button onclick="chooseRouteDay(new Date().toLocaleDateString(\'sv-SE\'))">Сегодня</button></div>'+
+    '<div id="routeDays">'+routeDateOptions(day)+'</div><div class="route-search"><input id="routeQuery" type="search" aria-label="Поиск по маршруту" placeholder="Название, адрес или ID" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()">'+
+    '<select id="routeFilter" aria-label="Фильтр точек" onchange="routeFilter=this.value;routeRefresh()">'+Object.entries(routeFilterLabels).map(([val,label])=>'<option value="'+val+'"'+(routeFilter===val?' selected':'')+'>'+label+'</option>').join("")+'</select></div>'+
+    '<details><summary>Настройки маршрута</summary><label>Дата<input type="date" value="'+day+'" onchange="chooseRouteDay(this.value)"></label>'+
+    '<label>Порядок точек<select onchange="setRouteSort(this.value)">'+[["default","Как в маршруте"],["name","По названию"],["distance","По расстоянию"]].map(([val,label])=>'<option value="'+val+'"'+((s.nearby?"distance":s.routeSort || "default")===val?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+    '<small id="geoStatus"></small><label><input id="routeShowTimer" type="checkbox" onchange="if(commitState({...s,showRouteTimer:this.checked}))render()"'+(s.showRouteTimer?' checked':'')+'> Показывать таймер</label>'+
+    routePicker()+'</details></section>'+visitConflictUI()+currentRouteActivity()+'<div id="routeCards">'+routeCards()+'</div>'+dayStatsUI(day);
 }
 function routeSave() {
   if (visitCurrent()) return alert("Завершите визит перед заменой маршрута");
@@ -2627,34 +2273,107 @@ function routeNoteKey(r) {
     same = s.clients.filter((x) => String(x.a).trim().toLowerCase() === name);
   return name + "\u001f" + (same.length > 1 ? r.address || "" : "");
 }
+function noteAnchor(r) {
+  const c = pointClient(r);
+  return routeKey(c ? {name:c.a,address:c.b} : r);
+}
 function noteKey(r) {
-  const key = canonicalShelfKey(routeKey(r));
-  if (key.startsWith("shop:")) return key;
-  const same = s.clients.filter(
-    (x) =>
-      String(x.a).trim().toLowerCase() === String(r.name).trim().toLowerCase(),
-  );
-  if (same.length === 1 && (!r.address || r.address === same[0].b))
-    return routeKey({ name: same[0].a, address: same[0].b });
-  return routeKey(r);
+  const anchor = noteAnchor(r), id = reportFitId(r);
+  return id ? "shop:"+id : s.routeNoteIds?.[anchor] || anchor;
 }
 function routeGetNote(r) {
-  const key = noteKey(r),
-    notes = s.routeNotes || {};
-  for (const candidate of [key, routeKey(r), routeNoteKey(r)])
-    if (Object.hasOwn(notes, candidate)) return notes[candidate];
-  const aliases = Object.keys(notes).filter((k) => {
-    const [name, address = ""] = k.split("\u001f");
-    return k.includes("\u001f") && noteKey({ name, address }) === key;
-  });
-  return aliases.length === 1 ? notes[aliases[0]] : "";
+  const key = noteKey(r), anchor = noteAnchor(r), notes = s.routeNotes || {};
+  const keys = [key,anchor,routeKey(r),routeNoteKey(r)];
+  const linked = s.routeNoteIds?.[anchor];
+  if (linked && !(linked.startsWith("shop:") && key.startsWith("shop:") && linked!==key)) keys.push(linked);
+  for (const candidate of keys) if (Object.hasOwn(notes,candidate)) return notes[candidate];
+  // Older versions saved some notes under an implicitly matched report ID.
+  // Recover that link only from a unique, exact name *and* address, including
+  // archived reports when the current month has no detail yet.
+  const address = addressKey(pointAddress(r));
+  if (address && Object.keys(notes).some(k=>k.startsWith("shop:"))) {
+    const ids = new Set();
+    for (const detail of [s.detail,s.detailPrevious,...Object.values(s.monthArchives||{}).map(a=>a.detail)]) {
+      for (const t of [...(detail?.fit||[]),...(detail?.shops||[])]) {
+        if (t.id && routeNorm(t.name)===routeNorm(r.name) && addressKey(shopAddress(t))===address) ids.add(normalizeId(t.id));
+      }
+    }
+    if (ids.size===1) return notes["shop:"+[...ids][0]] || "";
+  }
+  return "";
 }
-function routeNote(i, v) {
-  let r = routeRows(routeDate())[i];
-  if (!r) return;
-  let k = noteKey(r);
-  if (commitState({ ...s, routeNotes: { ...s.routeNotes, [k]: v.trim() } }))
-    render();
+function writePointNote(r,value) {
+  const anchor = noteAnchor(r), existing = noteKey(r);
+  const key = existing===anchor && !Object.hasOwn(s.routeNotes||{},anchor) ? "local:"+crypto.randomUUID() : existing;
+  return commitState({...s,routeNoteIds:{...s.routeNoteIds,[anchor]:key},routeNotes:{...s.routeNotes,[key]:value.trim()}});
+}
+function routeNote(i,value) {
+  const row = routeRows(routeDate())[i];
+  if (row && writePointNote(row,value)) render();
+}
+let pendingInlineNote = null, inlineNoteTimer = null;
+function editorRow(el) {
+  const host = el.closest("[data-row],[data-client]");
+  if (!host) return null;
+  if (host.hasAttribute("data-client")) {
+    const c = s.clients[Number(host.dataset.client)];
+    return c ? {name:c.a,address:c.b} : null;
+  }
+  return routeRows(routeDate())[Number(host.dataset.row)];
+}
+function toggleInlineNote(button) {
+  const host = button.parentElement, editor = host.querySelector(".route-note-editor");
+  if (!editor.hidden && !flushInlineNote()) return;
+  editor.hidden = !editor.hidden;
+  button.setAttribute("aria-expanded",String(!editor.hidden));
+  const input = editor.querySelector("textarea"), r = editorRow(button);
+  if (r) input.value = routeGetNote(r);
+  if (!editor.hidden) input.focus();
+}
+function refreshInlineNote(el,value) {
+  const host = el.closest("[data-row],[data-client]");
+  if (!host) return;
+  const preview = host.querySelector(".route-note-text");
+  preview.hidden = !value;
+  preview.textContent = value;
+  host.querySelector(".route-note-delete").hidden = !value;
+  host.querySelector(".route-note-toggle").textContent = value ? "Изменить заметку" : "+ Заметка";
+}
+function queueInlineNote(el) {
+  const row = editorRow(el);
+  if (!row) return;
+  if (pendingInlineNote && pendingInlineNote.el!==el && !flushInlineNote()) return;
+  clearTimeout(inlineNoteTimer);
+  pendingInlineNote = {el,row,value:el.value};
+  const status = el.parentElement.querySelector(".note-save-state");
+  status.textContent = el.value.trim() ? "Сохраняется…" : routeGetNote(row) ? "Для удаления нажмите «Удалить заметку»" : "";
+  inlineNoteTimer = setTimeout(flushInlineNote,320);
+}
+function flushInlineNote() {
+  clearTimeout(inlineNoteTimer);
+  if (!pendingInlineNote) return true;
+  const {el,row,value} = pendingInlineNote;
+  const text = value.trim(), previous = routeGetNote(row), status = el.parentElement?.querySelector(".note-save-state");
+  if (text && text!==previous && !writePointNote(row,text)) {
+    if (status) status.textContent = "Изменение не сохранено";
+    return false;
+  }
+  pendingInlineNote = null;
+  if (text && status) status.textContent = "Сохранено";
+  refreshInlineNote(el,text || previous);
+  return true;
+}
+function deleteInlineNote(button) {
+  const r = editorRow(button);
+  if (!r || !confirm("Удалить постоянную заметку этой точки?")) return;
+  if (!writePointNote(r,"")) return;
+  clearTimeout(inlineNoteTimer);
+  pendingInlineNote = null;
+  const editor = button.parentElement;
+  editor.querySelector("textarea").value = "";
+  editor.querySelector(".note-save-state").textContent = "Заметка удалена";
+  refreshInlineNote(button,"");
+  if (routeFilter==="note" && !routePoint) routeRefresh();
 }
 function routeMigrateNotes() {
   if (s.routeNotesMigrated) return;
@@ -2728,46 +2447,39 @@ function monoParse(html, year) {
 }
 async function monoLoad(html) {
   try {
-    let year = prompt("Год отчёта Monolit", String(new Date().getFullYear()));
-    if (year === null) return;
-    if (!/^\d{4}$/.test(year)) throw Error("Введите год четырьмя цифрами");
-    let report = monoParse(html, year);
-    s.monolit ??= {};
-    const previousReport = s.monolit[report.date];
-    if (previousReport && contentSame(previousReport, report)) return go(2);
-    if (previousReport && !confirm("Заменить отчёт за " + report.date + "?"))
-      return;
-    let previous = s;
-    const undo=importUndoState();
-    s = {
-      lastImport:await stashImportUndo(undo),
-      ...s,
-      monolit: { ...s.monolit, [report.date]: report },
-      monoIncluded: { ...s.monoIncluded, [report.date]: false },
-      shipmentStatus: { ...s.shipmentStatus, [report.date]: "unknown" },
-    };
-    const month = report.date.slice(0, 7);
-    if (month !== s.activeMonth && s.monthArchives?.[month])
-      s = {
-        ...s,
-        monthArchives: {
-          ...s.monthArchives,
-          [month]: {
-            ...s.monthArchives[month],
-            monolit: {
-              ...s.monthArchives[month].monolit,
-              [report.date]: report,
-            },
-          },
-        },
-      };
-    if (!save()) {
-      s = previous;
-      throw Error("Отчёт не сохранён");
+    const doc=new DOMParser().parseFromString(safeReportHTML(html),'text/html');
+    const header=doc.querySelector('#Table2')?.textContent||'';
+    const found=header.match(/за\s+(\d{2})\.(\d{2})(?:\.(\d{4}))?\b/i);
+    if(!found) throw Error('Не найден день отчёта Monolit');
+    const today=new Date().toLocaleDateString('sv-SE');
+    let year=found[3];
+    if(!year) {
+      const recent=[today.slice(0,4),String(Number(today.slice(0,4))-1)].find(y=>{
+        const d=y+'-'+found[2]+'-'+found[1];
+        return validDate(d)&&d<=today&&d>=monoDay(today,-7);
+      });
+      year=recent||prompt('В отчёте '+found[1]+'.'+found[2]+' нет года. Укажите год Monolit',today.slice(0,4));
+      if(year===null) return salesImportFeedback('Импорт Monolit отменён');
     }
-    go(2);
-  } catch (e) {
-    alert(e.message);
+    const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
+    const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
+    if(previous && contentSame(previous,report)) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
+    if(previous && !confirm('Заменить отчёт Monolit за '+day+'?')) return salesImportFeedback('Замена Monolit отменена');
+    const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
+    const archive=s.monthArchives?.[month];
+    if(archive) keys.push('monthArchives');
+    const lastImport=await stashImportUndo(importUndoState(keys));
+    const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
+      monoIncluded:{...s.monoIncluded,[day]:false},shipmentStatus:{...s.shipmentStatus,[day]:'unknown'},
+      salesImportLog:appendImportLog('Monolit',day,report.rows.length)};
+    if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
+    if(!commitState(next)) throw Error('Отчёт не сохранён');
+    render();
+    return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length);
+  } catch(e) {
+    const msg='Ошибка Monolit: '+e.message;
+    if(!$('salesImportStatus')&&!$('detailstatus')&&!$('shortcutstatus')) alert(msg);
+    return salesImportFeedback(msg);
   }
 }
 
@@ -2817,7 +2529,7 @@ function kpiProjectionUI() {
       '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
       '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
       '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+forecastLit(x.need)+'</p>'+
-      (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Пессимистичный · '+forecastPct(x.low)+'<br>Реалистичный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
+      (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
       '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
       categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
   });
@@ -2879,138 +2591,13 @@ if (!s.weekRoute) {
 }
 
 function homeRoute() {
+  routePoint = null; visitConflict = null;
   delete s.routeDay;
   routeFilter = "all";
   routeQuery = "";
   save();
   go(10);
 }
-function homeActions() {
-  let day = new Date().toLocaleDateString("sv-SE"),
-    rows = routeRows(day),
-    todo = rows.filter((r) => !r.status || r.status === "Не посещено"),
-    notes = rows.filter((r) => routeGetNote(r)),
-    tasks = s.tasks.filter((t) => !t.done),
-    forecast = monoForecast(),
-    fresh = s.forecastDate === day,
-    period = day.slice(5, 7) + "." + day.slice(0, 4),
-    valid = s.detail?.period === period,
-    goals = valid
-      ? fresh && forecast.length
-        ? forecast
-        : s.kpi
-            .filter((k) => k.plan > 0)
-            .map((k) => {
-              let goal = goalFor(k.name);
-              return {
-                cat: k.name,
-                goal,
-                left: Math.max(0, (k.plan * goal) / 100 - k.fact),
-              };
-            })
-      : [],
-    missing = valid
-      ? todo
-          .map((r) => ({ r, t: routeMatch(s.detail?.shops || [], r.name) }))
-          .filter((x) => x.t?.missing?.length)
-      : [],
-    stock = s.stockReport ? stockBase() : [],
-    out = stock.filter((r) => r.qty === 0),
-    flash = stock.filter((r) => r.cat === "FLASH" && r.qty > 0);
-  return (
-    '<section class="rthero"><h3>План действий на сегодня</h3><div class="rttop"><div><strong>' +
-    todo.length +
-    " из " +
-    rows.length +
-    ' ТТ осталось</strong><br><small>Маршрут на сегодня</small></div><button onclick="homeRoute()">Маршрут</button></div><div class="task"><b>Что продать</b><p><small>' +
-    (valid
-      ? fresh && forecast.length
-        ? "Остаток до цели с учётом двухдневного прогноза"
-        : "Остаток до цели по последней детализации, без прогноза"
-      : "Загрузите детализацию текущего месяца") +
-    "</small></p>" +
-    goals
-      .filter((x) => x.left > 0)
-      .sort((a, b) => b.left - a.left)
-      .map(
-        (x) =>
-          '<div class="stocktop"><span>' +
-          esc(x.cat) +
-          " · " +
-          x.goal +
-          "%</span><strong>" +
-          fmt(x.left) +
-          " л" +
-          (/flash|beer/i.test(x.cat)
-            ? " · " +
-              (categoryUnits(x.cat, x.left, 1)?.packs ?? "—") +
-              " уп. выбранного SKU"
-            : "") +
-          "</strong></div>",
-      )
-      .join("") +
-    (goals.length && !goals.some((x) => x.left > 0)
-      ? "<small>Все выбранные цели закрыты</small>"
-      : "") +
-    '<small>Упаковки рассчитаны по выбранному SKU. Это остаток до цели, не обязательный дневной объём.</small><p><button onclick="go(2)">Прогноз продаж</button></p></div><div class="task"><b>Что сделать в точках</b>' +
-    notes
-      .map(
-        (r) =>
-          '<div class="rtmemo"><small>' +
-          esc(r.name) +
-          "</small>" +
-          esc(routeGetNote(r)) +
-          "</div>",
-      )
-      .join("") +
-    (notes.length
-      ? ""
-      : "<p><small>Нет постоянных заметок в сегодняшнем маршруте.</small></p>") +
-    missing
-      .map(
-        ({ r, t }) =>
-          '<div class="task"><b>' +
-          esc(r.name) +
-          "</b><br><small>По прошлой детализации проверить Flash: " +
-          esc(t.missing.join(", ")) +
-          "</small></div>",
-      )
-      .join("") +
-    (missing.length
-      ? ""
-      : "<p><small>Нет подтверждённых незакрытых групп Flash в оставшихся точках.</small></p>") +
-    '</div><div class="task"><b>Поручения · ' +
-    tasks.length +
-    "</b>" +
-    tasks
-      .map(
-        (t) =>
-          '<div class="task"><span>' +
-          esc(t.name) +
-          "</span><br><small>" +
-          esc(t.due || "Без срока") +
-          (t.due && t.due < day ? " · ПРОСРОЧЕНО" : "") +
-          "</small></div>",
-      )
-      .join("") +
-    '<p><button onclick="go(1)">Задачи</button></p></div><div class="task"><b>Перед заказом</b><p><small>' +
-    (s.stockReport
-      ? "По последнему складу: " + out.length + " позиций без остатка."
-      : "Загрузите свежие остатки.") +
-    "</small></p>" +
-    out
-      .slice(0, 4)
-      .map(
-        (r) =>
-          '<div><small style="color:#ff929b">' +
-          esc(r.name) +
-          " · 0 шт.</small></div>",
-      )
-      .join("") +
-    '<button onclick="go(4)">Проверить склад</button></div></section>'
-  );
-}
-
 function fitRules(type, beer) {
   const rules = [],
     add = (key, label, idx, max, items) =>
@@ -3192,154 +2779,17 @@ function skuKey(name) {
     .replace(/0[.,]4[35]/g, "0.4")
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
-function fitMissing(group, seen, known, stock) {
-  return group.items.flatMap((item) => {
-    const regional = group.key === "focusBeer" && /региональн/.test(item.label);
-    const have = regional
-        ? 0
-        : new Set(seen.filter((n) => item.re.test(n)).map(skuKey)).size,
-      need = Math.max(0, item.count - have);
-    if (!need) return [];
-    const names = known.filter(
-      (n) => item.re.test(n) && !seen.some((h) => skuKey(h) === skuKey(n)),
-    );
-    const candidates = stock
-      .filter((r) => item.re.test(r.name))
-      .sort((a, b) => b.qty - a.qty);
-    return [
-      {
-        name:
-          item.count > 1
-            ? item.label + " · не хватает " + need + " SKU"
-            : names[0] || item.label,
-        label: item.label,
-        known: names.length > 0,
-        stocks: candidates.slice(0, 5),
-        need,
-        choices:
-          item.count > 1
-            ? candidates.filter(
-                (r) =>
-                  r.qty > 0 && !seen.some((h) => skuKey(h) === skuKey(r.name)),
-              )
-            : [],
-      },
-    ];
-  });
-}
-function fitSet(i, k, v) {
-  let r = routeRows(routeDate())[i];
-  if (!r) return;
-  let t = routeMatch(s.detail?.shops || [], r.name, r.address);
-  fitSetKey(fitKey(r, t), k, v);
-}
-function fitLegacyEquipment(r) {
-  let matches = Object.entries(s.fitEquipment || {}).filter(
-    ([key]) =>
-      !key.startsWith("shop:") &&
-      routeNorm(key.split("\u001f")[0]) === routeNorm(r.name),
-  );
-  return matches.length === 1 ? matches[0][1] : {};
-}
+
+
+
 function fitKey(r, t) {
   return t?.id ? "shop:" + t.id : routeKey(r);
 }
-function fitSetKey(key, k, v) {
-  if (
-    !commitState({
-      ...s,
-      fitEquipment: {
-        ...s.fitEquipment,
-        [key]: { ...s.fitEquipment?.[key], [k]: v },
-      },
-    })
-  )
-    return;
-  render();
-  document.querySelectorAll("details[data-fit-key]").forEach((el) => {
-    if (el.dataset.fitKey === key) {
-      el.open = true;
-      if (k === "counts") {
-        const d = el.querySelector("details");
-        if (d) d.open = true;
-      }
-    }
-  });
-}
 
-function equipmentModes(eq) {
-  const non = eq.non || "",
-    beerDoors = eq.beer || "";
-  const flashHO = eq.flash || (non === "flash" ? "yes" : "");
-  const type = ["pepsi1", "pepsi2", "pepsi", "lipton"].includes(non)
-    ? "pepsi"
-    : non === "flex"
-      ? "flex"
-      : ["none", "flash"].includes(non)
-        ? flashHO === "yes"
-          ? "flash"
-          : flashHO === "none"
-            ? "none"
-            : ""
-        : "";
-  const beer = ["1d", "2d", "yes"].includes(beerDoors) ? "yes" : beerDoors;
-  return { non, beerDoors, flashHO, type, beer };
-}
-function fitEquipmentCount(key, k, v) {
-  const eq = s.fitEquipment?.[key] || {};
-  const counts = { ...(eq.counts || {}) };
-  if (v === "") delete counts[k];
-  else counts[k] = Math.max(0, Math.min(4, Math.floor(Number(v) || 0)));
-  fitSetKey(key, "counts", counts);
-}
-function fitCountsUI(key, eq) {
-  const counts = eq.counts || {};
-  return (
-    "<details><summary>Количество холодильников и состояние</summary><p><small>Не проверено — неизвестно. Нет — подтверждено отсутствие. Ремонт отдельно.</small></p>" +
-    [
-      ["beer1", "Пиво 1Д"],
-      ["beer2", "Пиво 2Д"],
-      ["pepsi1", "Pepsi 1Д"],
-      ["pepsi2", "Pepsi 2Д"],
-      ["flex", "Flex 400"],
-      ["lipton", "Lipton"],
-      ["flash", "Flash"],
-      ["repair", "В ремонте"],
-    ]
-      .map(
-        ([k, n]) =>
-          "<label>" +
-          n +
-          '</label><select onchange="fitEquipmentCount(' +
-          esc(JSON.stringify(key)) +
-          ",&quot;" +
-          k +
-          '&quot;,this.value)">' +
-          [
-            ["", "Не проверено"],
-            ["0", "Нет"],
-            ...Array.from({ length: 4 }, (_, i) => [
-              String(i + 1),
-              String(i + 1) + " шт.",
-            ]),
-          ]
-            .map(
-              ([v, l]) =>
-                '<option value="' +
-                v +
-                '" ' +
-                (String(counts[k] ?? "") === v ? "selected" : "") +
-                ">" +
-                l +
-                "</option>",
-            )
-            .join("") +
-          "</select>",
-      )
-      .join("") +
-    "<p><small>Количество — инвентаризация. Для правил FIT подтвердите типы в списках выше.</small></p></details>"
-  );
-}
+
+
+
+
 
 function fitLink(name, address, id) {
   const old = routeKey({ name, address });
@@ -3354,146 +2804,19 @@ function fitLink(name, address, id) {
   save();
   render();
 }
-function fitFacing(g, label, type, beerDoors) {
-  const l = label.toLowerCase();
-  if (g.key === "national") {
-    if (beerDoors === "none") return "OSA";
-    const n =
-      beerDoors === "1d"
-        ? [4, 2, 3, 4, 1, 2]
-        : beerDoors === "2d"
-          ? [6, 3, 4, 7, 2, 3]
-          : null;
-    if (!n) return "";
-    const i = [
-      "большая",
-      "крепкое",
-      "экспортное",
-      "классический",
-      "карлсберг",
-      "хольстен",
-    ].findIndex((x) => l.includes(x));
-    return i < 0 ? "" : n[i] + " фейс.";
-  }
-  if (g.key === "csd" || g.key === "lipton") {
-    if (type === "flash" || type === "none") return "OSA";
-    if (g.key === "lipton") return "1 фейс";
-    if (l === "pepsi 1 л") return (type === "flex" ? 4 : 6) + " фейс.";
-    if (l === "pepsi 0,5 л") return "3 фейс.";
-    return "1 фейс";
-  }
-  if (g.key === "flash") {
-    if (type === "none") return "2 SKU по OSA";
-    if (l.includes("дополнительных")) return "2 SKU × 1 фейс";
-    return l.includes("ultra") && !l.includes("0,25") ? "2 фейс." : "1 фейс";
-  }
-  return "";
-}
+
 function canonicalShelfKey(key) {
   if (String(key).startsWith("shop:")) return key;
   const [name, address = ""] = String(key).split("\u001f");
   const { t, fm } = resolveShop({ name, address });
   return fitKey({ name, address }, t || fm);
 }
-function fitPrevious(key, day, store) {
-  let best = null;
-  for (const [record, checks] of Object.entries(store || {})) {
-    let pair;
-    try {
-      pair = JSON.parse(record);
-    } catch {
-      continue;
-    }
-    if (
-      Array.isArray(pair) &&
-      canonicalShelfKey(pair[0]) === key &&
-      validDate(pair[1]) &&
-      pair[1] < day &&
-      (!best || pair[1] > best.day)
-    )
-      best = { day: pair[1], checks };
-  }
-  return best;
-}
-function fitSnapshot(key, day, store) {
-  const exact = store?.[shelfHistoryKey(key, day)];
-  if (exact !== undefined) return exact;
-  const legacy = Object.entries(store || {}).find(([record]) => {
-    try {
-      const pair = JSON.parse(record);
-      return pair[1] === day && canonicalShelfKey(pair[0]) === key;
-    } catch {
-      return false;
-    }
-  });
-  return legacy?.[1] ?? fitPrevious(key, day, store)?.checks ?? {};
-}
-function fitCheck(key, day, sku, value) {
-  if (!validDate(day) || !["yes", "no", ""].includes(value)) return;
-  s.fitChecks ??= {};
-  const k = shelfHistoryKey(key, day);
-  const next = { ...fitSnapshot(key, day, s.fitChecks) };
-  if (value === "") delete next[sku];
-  else next[sku] = value;
-  if (!commitState({ ...s, fitChecks: { ...s.fitChecks, [k]: next } })) return;
-  render();
-}
-function fitCheckButtons(key, day, sku) {
-  return (
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">' +
-    [
-      ["yes", "✓ Есть", "#166534"],
-      ["no", "✕ Нет", "#991b1b"],
-    ]
-      .map(
-        ([v, l, bg]) =>
-          '<button type="button" style="background:' +
-          bg +
-          ';color:white;min-height:44px" onclick="fitCheck(' +
-          [key, day, sku, v].map((x) => esc(JSON.stringify(x))).join(",") +
-          ')">' +
-          l +
-          "</button>",
-      )
-      .join("") +
-    "</div>"
-  );
-}
-function fitCheckedRow(key, day, x) {
-  return (
-    '<div style="display:flex;align-items:center;gap:8px;padding:8px 0"><span style="flex:1">' +
-    esc(x.name) +
-    '</span><button class="secondary" type="button" onclick="fitCheck(' +
-    [key, day, x.sku, ""].map((v) => esc(JSON.stringify(v))).join(",") +
-    ')">Отменить</button></div>'
-  );
-}
-function fitOrderList(key, day, order) {
-  const groups = {};
-  for (const row of order) (groups[row.brand] ??= []).push(row);
-  return Object.entries(groups)
-    .sort(([a], [b]) => a.localeCompare(b, "ru"))
-    .map(
-      ([brand, rows]) =>
-        '<div class="order-brand"><b>' +
-        esc(brand) +
-        "</b>" +
-        rows
-          .map(
-            (row) =>
-              '<div class="order-row"><span>' +
-              esc(compactProduct(row.name)) +
-              '</span><button type="button" aria-label="Вернуть в проверку" onclick="fitCheck(' +
-              [key, day, row.sku, ""]
-                .map((v) => esc(JSON.stringify(v)))
-                .join(",") +
-              ')">↶</button></div>',
-          )
-          .join("") +
-        "</div>",
-    )
-    .join("");
-}
+
+
+
+
+
+
 function compactProduct(name) {
   const p = productInfo(name),
     flavor =
@@ -3527,278 +2850,8 @@ function compactProduct(name) {
     " шт./уп."
   );
 }
-function fitOrderBrand(name) {
-  return (
-    [
-      /большая кружка/i,
-      /жатецкий|zatecky/i,
-      /carlsberg|карлсберг/i,
-      /holsten|хольстен/i,
-      /garage/i,
-      /somersby/i,
-      /1664|кроненбург/i,
-      /pepsi/i,
-      /7up/i,
-      /mirinda/i,
-      /lipton/i,
-      /flash/i,
-    ]
-      .map((re, i) =>
-        re.test(name)
-          ? [
-              "Большая Кружка",
-              "Жатецкий Гусь",
-              "Carlsberg",
-              "Holsten",
-              "Garage",
-              "Somersby",
-              "1664 Blanc",
-              "Pepsi",
-              "7UP",
-              "Mirinda",
-              "Lipton",
-              "Flash",
-            ][i]
-          : null,
-      )
-      .find(Boolean) || "Другие"
-  );
-}
-function fitAdvice(r, t, fm, i) {
-  if (!t && fm)
-    t =
-      (s.detail?.shops || []).find(
-        (x) => normalizeId(x.id) === normalizeId(fm.id),
-      ) || null;
-  const key = fitKey(r, t || fm),
-    eq =
-      s.fitEquipment?.[key] ||
-      s.fitEquipment?.[routeKey(r)] ||
-      fitLegacyEquipment(r),
-    { non, beerDoors, flashHO, type, beer } = equipmentModes(eq),
-    day = i === null ? new Date().toLocaleDateString("sv-SE") : routeDate(),
-    valid = s.detail?.period === day.slice(5, 7) + "." + day.slice(0, 4);
-  const select = (field, options, value) =>
-    "<label>" +
-    { non: "ХО NonAlco", beer: "Пивное ХО", flash: "Отдельное ХО Flash" }[
-      field
-    ] +
-    '</label><select onchange="fitSetKey(' +
-    esc(JSON.stringify(key)) +
-    ",&quot;" +
-    field +
-    '&quot;,this.value)">' +
-    options
-      .map(
-        ([v, text]) =>
-          '<option value="' +
-          v +
-          '" ' +
-          (v === value ? "selected" : "") +
-          ">" +
-          text +
-          "</option>",
-      )
-      .join("") +
-    "</select>";
-  const equipment =
-    '<details data-panel="equipment"><summary>Настроить оборудование</summary>' +
-    select(
-      "non",
-      [
-        ["", "Не определено"],
-        ["pepsi1", "Pepsi 1Д"],
-        ["flex", "Flex 400"],
-        ["pepsi2", "Pepsi 2Д"],
-        ["lipton", "Lipton"],
-        ["pepsi", "Pepsi / Lipton (уточнить)"],
-        ["none", "Нет Pepsi / Lipton"],
-      ],
-      non === "flash" ? "none" : non,
-    ) +
-    select(
-      "beer",
-      [
-        ["", "Не определено"],
-        ["1d", "Пиво 1Д"],
-        ["2d", "Пиво 2Д"],
-        ["yes", "Есть (уточнить двери)"],
-        ["none", "Нет"],
-      ],
-      beerDoors,
-    ) +
-    select(
-      "flash",
-      [
-        ["", "Не определено"],
-        ["yes", "Есть"],
-        ["none", "Нет"],
-      ],
-      flashHO,
-    ) +
-    fitCountsUI(key, eq) +
-    "</details>";
-  let header =
-    '<details data-fit-key="' +
-    esc(key) +
-    '" open><summary>FIT · рекомендации Urban</summary><small>Матрица: ' +
-    esc(matrixText(t, fm)) +
-    "</small>";
-  if (!t && !fm) {
-    const opts = [
-      ...new Map(
-        [...(s.detail?.shops || []), ...(s.detail?.fit || [])]
-          .filter((x) => x.id)
-          .map((x) => [normalizeId(x.id), x]),
-      ).values(),
-    ];
-    header +=
-      '<p>Точка не сопоставлена. Выберите строку отчёта:</p><select aria-label="Сопоставить точку" onchange="fitLink(' +
-      esc(JSON.stringify(r.name)) +
-      "," +
-      esc(JSON.stringify(r.address || "")) +
-      ',this.value)"><option value="">Выберите ТТ</option>' +
-      opts
-        .map(
-          (x) =>
-            '<option value="' +
-            esc(normalizeId(x.id)) +
-            '">' +
-            esc(x.name) +
-            "</option>",
-        )
-        .join("") +
-      "</select>";
-  }
-  if (!valid)
-    return (
-      header +
-      "<p>Нужна детализация за месяц выбранной даты.</p>" +
-      equipment +
-      "</details>"
-    );
-  const groups = fitRules(type, beer);
-  for (const g of groups)
-    if (g.key === "focusBeer") {
-      if (beerDoors === "1d") g.items = g.items.slice(0, 9);
-      else if (beerDoors === "2d")
-        g.items.push({
-          label: "Somersby Strawberry-Kiwi 0,43 л",
-          re: /somersby.*strawberry.*kiwi/i,
-          brand: "Somersby",
-          flavor: "strawberry kiwi",
-          volume: 0.43,
-          count: 1,
-        });
-    }
-  const model = fitModel(key, day, groups),
-    previous = fitPrevious(key, day, s.fitChecks);
-  let h =
-    '<section data-order-key="' +
-    esc(key) +
-    '"><h3>Рекомендации к заказу · ' +
-    model.order.length +
-    "</h3>" +
-    (model.order.length
-      ? fitOrderList(key, day, model.order)
-      : "<small>Отметьте отсутствующие товары в проверке.</small>") +
-    (model.blocked.length
-      ? '<details data-panel="blocked"><summary>Отсутствуют · требуют уточнения (' +
-        model.blocked.length +
-        ")</summary>" +
-        model.blocked
-          .map((x) =>
-            fitCheckedRow(key, day, { ...x, name: x.name + " · " + x.reason }),
-          )
-          .join("") +
-        "</details>"
-      : "") +
-    (model.present.length
-      ? '<details data-panel="present"><summary>Есть в точке (' +
-        model.present.length +
-        ")</summary>" +
-        model.present.map((x) => fitCheckedRow(key, day, x)).join("") +
-        "</details>"
-      : "") +
-    "</section>";
-  const diotIndex = fm?.criterionHeaders?.findIndex((x) =>
-    /DIOT/i.test(x || ""),
-  );
-  if (diotIndex >= 0)
-    h +=
-      "<section><h3>DIOT · по детализации</h3><p>" +
-      routeFitValue(fm.criteria?.[diotIndex]) +
-      "</p><small>Проверьте применимость и условия DIOT в разделе разливного пива ниже.</small></section>";
-  h +=
-    header +
-    "<p><small>URBAN · Жезказган. SKU и баллы из детализации — история, наличие проверяется во время визита.</small></p>";
-  if (previous && !s.fitChecks?.[shelfHistoryKey(key, day)])
-    h +=
-      "<p><small>Последние отметки с " +
-      esc(previous.day) +
-      " перенесены для повторной проверки.</small></p>";
-  if (!t)
-    h +=
-      "<p><small>Точка найдена в FIT, но Sheet4 не содержит для неё матрицу и историю SKU. Оборудование задаётся вручную.</small></p>";
-  for (const group of groups) {
-    const score = fm?.criteria ? fitCriterion(fm, group) : null,
-      rows = model.pending.filter((x) => x.group === group.key);
-    h +=
-      '<div class="task"><b>' +
-      esc(group.label) +
-      "</b><br><small>Вес критерия: " +
-      group.max +
-      "%" +
-      (score == null
-        ? ""
-        : " · предыдущая оценка: " + fmt(score * 100) + " п.п.") +
-      "</small>";
-    if (group.key === "focusBeer")
-      h +=
-        "<p><small>Focus: " +
-        (beerDoors === "1d"
-          ? "9 SKU · отклонение −3"
-          : beerDoors === "2d"
-            ? "11 SKU"
-            : "уточните число дверей") +
-        ". Вкусы Жезказгана подтверждены.</small></p>";
-    if (group.items.some((x) => x.count > 1))
-      h +=
-        "<p><small>Два SKU на выбор; для дополнительных вкусов Flash — два разных актуальных вкуса.</small></p>";
-    h +=
-      rows
-        .map(
-          (row) =>
-            '<div class="shelf-row" data-shelf-sku="' +
-            esc(row.sku) +
-            '"><b>' +
-            esc(row.name) +
-            "</b>" +
-            (row.unconfirmed
-              ? "<small> · обязательность объёмов пока не подтверждена</small>"
-              : "") +
-            (fitFacing(group, row.name, type, beerDoors)
-              ? "<small> · " +
-                esc(fitFacing(group, row.name, type, beerDoors)) +
-                "</small>"
-              : "") +
-            fitCheckButtons(key, day, row.sku) +
-            "</div>",
-        )
-        .join("") +
-      (rows.length
-        ? ""
-        : "<p><small>Все позиции проверены. Изменить отметки можно выше.</small></p>") +
-      "</div>";
-  }
-  if (!type || !beer)
-    h +=
-      "<p><small>Выберите типы ХО: неизвестное оборудование не считается отсутствующим.</small></p>";
-  if (beer === "yes")
-    h +=
-      "<small>Проверьте место ХО, планограмму, заполнение 80%, ценники 70% и FEFO.</small>";
-  return h + diotUI(key, day, eq) + equipment + "</details>";
-}
+
+
 
 
 async function pricePdfLines(data){
@@ -4068,7 +3121,7 @@ async function importReferenceMatrix(rows, filename) {
 let salesFitGroup="", salesFitQuery="";
 function salesFitGuideUI() {
   const groups=[...new Set([...regionalFitDirectory(),...(s.referenceMatrix?.entries||[])].map(x=>x.group))];
-  return '<section><h3>Справочник FIT</h3><label>Поиск SKU<input type="search" placeholder="Название или матрица" value="'+esc(salesFitQuery)+'" oninput="salesFitQuery=this.value;fitGuideRefresh()"></label>'+
+  return '<section><h3>Справочник FIT</h3><details><summary>Фотографии справочника</summary><input type="file" accept=".json" onchange="if(this.files[0])fitPhotosImport(this.files[0])"></details><label>Поиск SKU<input type="search" placeholder="Название или матрица" value="'+esc(salesFitQuery)+'" oninput="salesFitQuery=this.value;fitGuideRefresh()"></label>'+
     '<label>Группа<select onchange="salesFitGroup=this.value;fitGuideRefresh()"><option value="">Все группы</option>'+
     groups.map(g=>'<option value="'+esc(g)+'" '+(g===salesFitGroup?'selected':'')+'>'+esc(g)+'</option>').join('')+
     '</select></label><div id="fitGuideBody">'+fitGuideBody()+'</div></section>';
@@ -4098,26 +3151,6 @@ function priceCalcTotals(){
  const el=$("priceCalcTotal");if(el)el.innerHTML="<p>Единиц: "+units+" · Надбавка: "+fmt(priceCalcCons?units*5:0)+" ₸</p><h2>Итого: "+fmt(total)+" ₸</h2>"+(invalid?"<small>Незаполненные позиции не включены.</small>":"");
 }
 
-function promoUI() {
-  return '<section><h3>Калькулятор акций</h3><label>Цена за штуку</label><input id="prPrice" type="number" min="0" value="0" oninput="promoCalc()"><label>Оплачиваемые штуки</label><input id="prQty" type="number" min="0" value="24" oninput="promoCalc()"><label>Акция</label><select id="prRule" onchange="promoCalc()"><option value="4">4+1</option><option value="6">6+1</option><option value="0">Без акции</option></select><label>Объём единицы, л</label><input id="prLit" type="number" min="0" step=".01" value=".43" oninput="promoCalc()"><div id="prResult">Введите цену</div></section>';
-}
-function promoCalc() {
-  let q = Math.max(0, Math.floor(+$("prQty").value || 0)),
-    p = Math.max(0, +$("prPrice").value || 0),
-    r = +$("prRule").value,
-    b = r ? Math.floor(q / r) : 0,
-    l = Math.max(0, +$("prLit").value || 0);
-  $("prResult").textContent =
-    "Оплата " +
-    fmt(q * p) +
-    " ₸ · бонус " +
-    b +
-    " шт. · всего " +
-    (q + b) +
-    " шт. / " +
-    fmt((q + b) * l) +
-    " л";
-}
 async function restoreMix(file) {
   try {
     if (file.size > 100 * 1024 * 1024) throw Error("Слишком большая копия");
@@ -4148,6 +3181,7 @@ async function restoreMix(file) {
     persistedRaw = localStorage.getItem("mix-v1");
     storageProblem = "";
     activeVisit = v.activeVisit || null;
+    routePoint = null; visitConflict = null;
     const ui = v.uiState || {};
     tab =
       Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab <= 12
@@ -4157,7 +3191,7 @@ async function restoreMix(file) {
           : 0;
     viewStates = ui.views || {};
     renderedScope = null;
-    routeFilter = ui.routeFilter || "all";
+    routeFilter = Object.hasOwn(routeFilterLabels,ui.routeFilter)?ui.routeFilter:"all";
     routeQuery = ui.routeQuery || "";
     clientEditIndex =
       Number.isInteger(ui.client) && s.clients[ui.client] ? ui.client : null;
@@ -4245,6 +3279,8 @@ function validateMix(v) {
         ))
     )
       fail();
+  if (v.routeNoteIds !== undefined && (!object(v.routeNoteIds) || Object.values(v.routeNoteIds).some(x=>typeof x!=="string"))) fail();
+  if (v.showRouteTimer !== undefined && typeof v.showRouteTimer!=="boolean") fail();
   for (let key of ["routeNotes", "fitEquipment", "stockFilters", "detailPrefs"])
     if (v[key] !== undefined && !object(v[key])) fail();
   if (
@@ -4979,7 +4015,7 @@ function viewScope() {
     String(tab) +
     "|" +
     (tab === 10
-      ? routeDate() + "|" + (visitCurrent()?.key || "")
+      ? routeDate() + "|" + (routePoint?.key || "")
       : tab === 3 && clientEditIndex != null
         ? routeKey({
             name: s.clients[clientEditIndex]?.a,
@@ -5323,7 +4359,7 @@ function categoryUnits(category, litres, days) {
   const row = currentStock().find(
     (r) => stockKey(r) === s.categorySku?.[category],
   );
-  if (!row || !(row.volume > 0) || !(days > 0)) return null;
+  if (!row || !(row.volume > 0) || !(row.pack > 0) || !(days > 0)) return null;
   const units = Math.ceil(Math.max(0, litres) / days / row.volume - 1e-9);
   return {
     units,
@@ -5369,8 +4405,17 @@ function categoryUnitsUI(category, left, days) {
         fmt(x.volume) +
         " л/шт.</p>"
       : "<small>Укажите доступный SKU и рабочие дни для точного перевода литров в штуки и упаковки.</small>") +
+    (value ? '<label>Симулятор · упаковки<input type="number" min="0" step="1" data-category="'+esc(category)+'" oninput="simulatePacks(this)"></label><output></output>' : '') +
     "</details>"
   );
+}
+
+function simulatePacks(input) {
+  const category=input.dataset.category, row=currentStock().find(r=>stockKey(r)===s.categorySku?.[category]);
+  const k=s.detail?.kpi.find(k=>k.name===category), count=input.valueAsNumber;
+  const litres=row?.pack*row?.volume*count;
+  input.parentElement.nextElementSibling.textContent=Number.isInteger(count)&&count>=0&&row?.pack>0&&row?.volume>0 ?
+    fmt(litres)+' л'+(k?.plan?' · факт с условной продажей '+fmt(100*(k.fact+litres)/k.plan)+'%':'') : '';
 }
 
 function shortcutCandidate(t) {
@@ -5507,10 +4552,7 @@ function donePoint(r) {
   return ["Посещено", "Без заказа", "Закрыто"].includes(r.status);
 }
 function routeComparator(a, b) {
-  if (visitCurrent() && !visitCollapsed) return 0;
   if (!s.nearby && s.routeSort !== "name") return a.i - b.i;
-  const status = Number(donePoint(a.r)) - Number(donePoint(b.r));
-  if (status) return status;
   if (s.nearby) {
     const da = distanceTo(a.r),
       db = distanceTo(b.r);
@@ -5590,7 +4632,7 @@ function refreshRouteDistances() {
 }
 function syncRouteGeo() {
   const el = $("geoStatus");
-  if (document.hidden || tab !== 10 || !s.nearby) {
+  if (document.hidden || tab !== 10 || routePoint || !s.nearby) {
     stopRouteGeo();
     return;
   }
@@ -5683,7 +4725,9 @@ function capturePoint(i) {
 }
 function chooseRouteDay(day) {
   if (!validDate(day)) return;
-  if (visitCurrent()) return alert("Сначала завершите текущий визит");
+  if (!flushInlineNote()) return;
+  routePoint = null;
+  visitConflict = null;
   if (commitState({ ...s, routeDay: day })) render();
 }
 function finishTravel(next, now) {
@@ -5735,23 +4779,8 @@ function dayStats(day, now = Date.now()) {
   };
 }
 
-function routeEstimate(day,now=Date.now()){
- const rows=routeRows(day),remaining=rows.map((r,i)=>({r,i})).filter(x=>!donePoint(x.r)),today=new Date(now).toLocaleDateString("sv-SE");
- const duration=v=>Date.parse(v.endedAt)-Date.parse(v.startedAt);
- const valid=(s.visitHistory||[]).filter(v=>!v.voided&&duration(v)>0&&duration(v)<3600000);
- const avg=(a,f,def)=>a.length?a.reduce((sum,v)=>sum+f(v),0)/a.length:def;
- const visitAvg=avg(valid.slice(-50),duration,690000),travelAvg=avg((s.travelHistory||[]).filter(v=>v.ms>0&&v.ms<3600000).slice(-50),v=>v.ms,300000);
- const a=visitCurrent(),active=a?.day===day?a:null;
- let ms=remaining.reduce((sum,x)=>{const own=valid.filter(v=>v.key===routeKey(x.r)).slice(-10),estimate=avg(own,duration,visitAvg);return sum+Math.max(0,estimate-(active?.i===x.i?now-Date.parse(active.startedAt):0));},0);
- ms+=Math.max(0,remaining.length-(active?1:0))*travelAvg;
- if(!active&&s.travelDay===day&&s.travelStarted)ms-=Math.min(travelAvg,Math.max(0,now-s.travelStarted));
- const ranked=remaining.filter(x=>active?.i!==x.i).map(x=>{const tasks=s.tasks.filter(t=>!t.done&&t.shop===routeKey(x.r)),urgent=tasks.filter(t=>t.due&&t.due<=day).length,dist=distanceTo(x.r);return {...x,tasks:tasks.length,urgent,dist};}).sort((a,b)=>b.urgent-a.urgent||b.tasks-a.tasks||(Number.isFinite(a.dist)?a.dist:Infinity)-(Number.isFinite(b.dist)?b.dist:Infinity)||a.i-b.i);
- return {remaining:remaining.length,ms:Math.max(0,ms),finish:today===day&&!s.closedDays?.[day]&&remaining.length?now+Math.max(0,ms):null,next:ranked[0],sample:valid.length};
-}
-function routeSmartUI(day){
- const x=routeEstimate(day),n=x.next;
- return '<details><summary>Умный маршрут</summary><label><input type="checkbox" '+(s.routeSmartDisabled?'':'checked')+' onchange="if(commitState({...s,routeSmartDisabled:!this.checked}))render()"> Рекомендации</label>'+(s.routeSmartDisabled?'': '<p>Осталось: '+x.remaining+' · Оценка времени: '+Math.ceil(x.ms/60000)+' мин</p>'+(x.finish?'<p>Ориентировочное окончание: '+new Date(x.finish).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})+'</p>':'')+'<small>История: '+x.sample+' визитов. При отсутствии истории: 11,5 мин визит, 5 мин переезд. Без учёта перерывов.</small>'+(n?'<p>Следующая точка: <b>'+esc(n.r.name)+'</b> · '+(n.urgent?'Срочные задачи: '+n.urgent:n.tasks?'Задачи: '+n.tasks:Number.isFinite(n.dist)?fmt(n.dist)+' км':'Порядок маршрута')+'</p>':''))+'</details>';
-}
+
+
 function routeWeekAnalytics(day){
  const end=day,start=monoDay(day,-6),prevStart=monoDay(day,-13),prevEnd=monoDay(day,-7);
  const calc=(a,b)=>{const visits=(s.visitHistory||[]).filter(v=>v.day>=a&&v.day<=b&&!v.voided),travel=(s.travelHistory||[]).filter(v=>v.day>=a&&v.day<=b),ms=visits.reduce((sum,v)=>sum+Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt)),0);return {count:visits.length,visited:visits.filter(v=>v.status==="Посещено").length,closed:visits.filter(v=>v.status==="Закрыто").length,no:visits.filter(v=>v.status==="Без заказа").length,avg:visits.length?ms/visits.length/60000:0,travel:travel.length?travel.reduce((sum,v)=>sum+v.ms,0)/travel.length/60000:0};};
@@ -5760,29 +4789,14 @@ function routeWeekAnalytics(day){
 }
 
 function dayStatsUI(day) {
-  const x = dayStats(day),
-    mins = (v) => fmt(v / 60000) + " мин";
-  return (
-    '<details class="day-stats"><summary>Статистика дня · ' +
-    x.visits +
-    " визитов</summary><p>Средний визит: " +
-    mins(x.visitAvg) +
-    " · Средний переезд: " +
-    mins(x.travelAvg) +
-    "</p><p>Всего визитов: " +
-    mins(x.visitTotal) +
-    " · Всего переездов: " +
-    mins(x.travelTotal) +
-    "</p><p>Рабочий день: " +
-    mins(x.workTotal) +
-    "</p><p>Сверх 13 минут на визит: " +
-    mins(x.visitOver) +
-    " · Сверх 5 минут на переезд: " +
-    mins(x.travelOver) +
-    '</p></details><button onclick="closeWorkDay()">' +
-    (s.closedDays?.[day] ? "Открыть рабочий день" : "Завершить рабочий день") +
-    "</button>"
-  );
+  const x = dayStats(day), minutes = ms => fmt(ms / 60000)+" мин";
+  const log = [
+    ...(s.visitHistory || []).filter(v=>v.day===day && !v.voided).map(v=>({from:Date.parse(v.startedAt),end:Date.parse(v.endedAt),name:v.key.split("\u001f")[0]})),
+    ...(s.travelHistory || []).filter(v=>v.day===day).map(v=>({from:Number(v.startedAt),end:Number(v.endedAt),name:"Переезд"}))
+  ].filter(v=>Number.isFinite(v.from) && Number.isFinite(v.end)).sort((a,b)=>a.from-b.from);
+  const clock = t=>new Date(t).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
+  return '<section><details><summary>Статистика маршрута</summary><p>Визиты · '+x.visits+' · '+minutes(x.visitTotal)+' всего · '+(x.visits?minutes(x.visitAvg):"—")+' в среднем</p><p>Переезды · '+x.travels+' · '+minutes(x.travelTotal)+' всего · '+(x.travels?minutes(x.travelAvg):"—")+' в среднем</p><details><summary>История за день</summary>'+
+    (log.map(v=>'<p>'+esc(v.name)+' · '+clock(v.from)+'–'+clock(v.end)+' · '+minutes(v.end-v.from)+'</p>').join("") || '<p>Нет записей</p>')+'</details></details></section>';
 }
 function timerState(now = Date.now()) {
   const a = visitCurrent(),
@@ -5822,27 +4836,19 @@ function travelReminder() {
   banner.querySelector("#travelReminderTime").textContent=(visit?"В точке: ":"В пути: ")+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
 }
 function updateRouteClock() {
-  travelReminder();
   const el = $("visitClock");
-  if (!el) return;
+  if (!el || !s.showRouteTimer) return;
   const x = timerState();
-  el.textContent = x.active
-    ? (x.visit ? "В точке: " : "Переезд: ") +
-      Math.floor(x.sec / 60) +
-      ":" +
-      String(x.sec % 60).padStart(2, "0")
-    : "Таймер не запущен";
-  el.style.color = x.color;
-  updateNotices();
+  el.textContent = x.active ? Math.floor(x.sec / 60) + ":" + String(x.sec % 60).padStart(2,"0") : "";
 }
 function syncRouteClock() {
   if (routeClockInterval !== null) {
     clearInterval(routeClockInterval);
     routeClockInterval = null;
   }
-  if (!document.hidden && (tab === 10 || tab === 0)) {
+  if (!document.hidden && s.showRouteTimer && $("visitClock") && (visitCurrent() || s.travelStarted)) {
     updateRouteClock();
-    routeClockInterval = setInterval(updateRouteClock, 1000);
+    routeClockInterval = setInterval(updateRouteClock,1000);
   }
 }
 function localMonth(date = new Date()) {
@@ -6512,7 +5518,7 @@ function setShipmentStatus(day, value) {
   )
     render();
 }
-function legacyForecastUI() { return kpiProjectionUI(); }
+
 
 function saveForecast() {
   const f = forecastModel();
@@ -6959,197 +5965,9 @@ function clientQuantitiesUI(id) {
     ? blocks.join("")
     : "<p>Количественная история продаж по этой точке отсутствует. Monolit без подтверждённой связи не приписывается клиенту.</p>";
 }
-function routeInsight(day = routeDate()) {
-  const rows = routeRows(day),
-    stats = dayStats(day),
-    history = (s.visitHistory || []).filter((x) => !x.voided),
-    active = visitCurrent();
-  const visitAverage =
-    stats.visitAvg ||
-    history.reduce(
-      (a, v) =>
-        a + Math.max(0, Date.parse(v.endedAt) - Date.parse(v.startedAt)),
-      0,
-    ) / Math.max(1, history.length) ||
-    11.5 * 60000;
-  const travelAverage =
-    stats.travelAvg ||
-    (s.travelHistory || []).reduce((a, v) => a + v.ms, 0) /
-      Math.max(1, (s.travelHistory || []).length) ||
-    5 * 60000;
-  const todo = rows.map((r, i) => ({ r, i })).filter((x) => !donePoint(x.r)),
-    now = Date.now();
-  const duration = (r) => {
-    const vv = history.filter((v) => v.key === routeKey(r));
-    return vv.length
-      ? vv.reduce(
-          (a, v) => a + Date.parse(v.endedAt) - Date.parse(v.startedAt),
-          0,
-        ) / vv.length
-      : visitAverage;
-  };
-  let remaining = todo.reduce((a, { r }) => a + duration(r) + travelAverage, 0);
-  if (active?.day === day)
-    remaining = Math.max(
-      0,
-      remaining -
-        Math.min(duration(rows[active.i]), now - Date.parse(active.startedAt)) -
-        travelAverage,
-    );
-  const recommendations = todo
-    .map(({ r, i }) => {
-      const tasks = s.tasks.filter((t) => !t.done && t.shop === routeKey(r)),
-        urgent = tasks.filter(
-          (t) => t.priority === "Срочный" || (t.due && t.due <= day),
-        ).length,
-        missing = resolveShop(r).t?.missing?.length || 0,
-        distance = distanceTo(r);
-      return {
-        r,
-        i,
-        urgent,
-        missing,
-        tasks: tasks.length,
-        distance,
-        score:
-          urgent * 100 +
-          tasks.length * 10 +
-          missing * 5 -
-          (Number.isFinite(distance) ? Math.min(30, distance) : 0),
-      };
-    })
-    .sort((a, b) => b.score - a.score || a.i - b.i);
-  return {
-    remaining,
-    visitAverage,
-    travelAverage,
-    estimatedEnd: new Date(now + remaining),
-    next: recommendations[0],
-    assumed: !history.length,
-  };
-}
-function routeInsightUI() {
-  const x = routeInsight(),
-    n = x.next;
-  return (
-    "<section><details><summary>Окончание дня ≈ " +
-    x.estimatedEnd.toLocaleTimeString("ru-RU", {
-      hour: "2-digit",
-      minute: "2-digit",
-    }) +
-    "</summary><p>Средний визит " +
-    fmt(x.visitAverage / 60000) +
-    " мин (цель 10–13) · переезд " +
-    fmt(x.travelAverage / 60000) +
-    " мин" +
-    (x.assumed ? " · стартовое допущение, истории ещё нет" : "") +
-    '</p><label><input type="checkbox" ' +
-    (s.routeRecommendations !== false ? "checked" : "") +
-    ' onchange="s.routeRecommendations=this.checked;save();render()"> Показывать рекомендацию следующей точки</label>' +
-    (s.routeRecommendations !== false && n
-      ? "<p>" +
-        esc(n.r.name) +
-        ": срочных задач " +
-        n.urgent +
-        ", всего задач " +
-        n.tasks +
-        ", недостающих групп SKU " +
-        n.missing +
-        (Number.isFinite(n.distance)
-          ? ", " + fmt(n.distance) + " км по прямой"
-          : "") +
-        ". Исходный порядок сохранён.</p>"
-      : "") +
-    "</details></section>"
-  );
-}
-function clientCard(r) {
-  const key = routeKey(r),
-    { t, fm } = resolveShop(r),
-    c = s.clients.find((c) => routeKey({ name: c.a, address: c.b }) === key),
-    coords = s.pointCoords?.[key],
-    visits = (s.visitHistory || []).filter((v) => v.key === key && !v.voided),
-    profile = s.clientProfiles?.[key] || {},
-    avg = visits.length
-      ? visits.reduce(
-          (a, v) => a + Date.parse(v.endedAt) - Date.parse(v.startedAt),
-          0,
-        ) /
-        visits.length /
-        60000
-      : null;
-  const query = encodeURIComponent(r.name + " " + (r.address || "")),
-    gps = validCoords(coords) ? coords.join(",") : null;
-  return (
-    '<details class="client-card"><summary>Карточка торговой точки</summary><h3>' +
-    esc(r.name) +
-    "</h3><p>" +
-    esc(r.address || "Адрес не указан") +
-    "</p><p>KPI ID: " +
-    esc(t?.id || fm?.id || c?.kpiId || "не сопоставлен") +
-    "<br>Monolit ID: " +
-    esc(c?.monolitId || "не подтверждён") +
-    '</p><small>Идентификаторы источников не объединяются автоматически.</small><label>ID Monolit (вручную после проверки)</label><input id="cardMonoId" value="' +
-    esc(c?.monolitId || "") +
-    '"><label>ID KPI (вручную после проверки)</label><input id="cardKpiId" value="' +
-    esc(c?.kpiId || "") +
-    '"><button data-key="' +
-    esc(key) +
-    '" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button><p>GPS: ' +
-    esc(gps || "нет координат") +
-    '</p><p><a target="_blank" rel="noopener" href="https://yandex.ru/maps/?text=' +
-    query +
-    '">Яндекс Карты</a> · <a target="_blank" rel="noopener" href="https://2gis.kz/search/' +
-    query +
-    '">2ГИС</a> · <a target="_blank" rel="noopener" href="https://maps.apple.com/?' +
-    (gps ? "ll=" + gps + "&q=" + query : "q=" + query) +
-    '">Apple Maps</a></p><p>Средний визит: ' +
-    (avg === null ? "нет истории" : fmt(avg) + " мин") +
-    "</p><details><summary>История визитов · " +
-    visits.length +
-    "</summary>" +
-    visits
-      .slice()
-      .reverse()
-      .map(
-        (v) =>
-          "<p>" +
-          esc(v.day) +
-          " · " +
-          esc(v.status) +
-          " · " +
-          fmt((Date.parse(v.endedAt) - Date.parse(v.startedAt)) / 60000) +
-          ' мин <button data-id="' +
-          esc(v.id) +
-          '" onclick="editVisit(this.dataset.id)">Исправить время</button><button data-id="' +
-          esc(v.id) +
-          '" onclick="reopenVisit(this.dataset.id)">Отменить ошибочное завершение</button><button data-id="' +
-          esc(v.id) +
-          '" onclick="confirmVisitOrder(this.dataset.id)">' +
-          (v.orderConfirmed
-            ? "Заказ подтверждён"
-            : "Подтвердить результативность") +
-          "</button></p>",
-      )
-      .join("") +
-    "</details><p>Продажи по категориям и SKU: " +
-    (t?.sku?.length
-      ? "есть присутствие SKU в KPI; количественная история ниже доступна только в сравнении исходных ячеек"
-      : "нет количественной истории по этой точке") +
-    "</p>" +
-    clientQuantitiesUI(t?.id || fm?.id || c?.kpiId) +
-    visitTasks(r) +
-    '<label>Обещания клиенту</label><textarea id="cardPromise">' +
-    esc(profile.promise || "") +
-    '</textarea><button data-key="' +
-    esc(key) +
-    '" onclick="saveClientPromise(this.dataset.key)">Сохранить обещание</button><details><summary>Фотографии полок</summary><label>Добавить фото (сжатие до 1600 px)</label><input type="file" accept="image/*" multiple data-key="' +
-    esc(key) +
-    '" onchange="saveShelfPhotos(this.dataset.key,this.files)"><button data-key="' +
-    esc(key) +
-    '" onclick="showShelfPhotos(this.dataset.key)">Показать фотографии и объём</button><div id="shelfPhotos"></div><small>Хранятся локально; включаются во внешнюю JSON-копию с документами.</small></details></details>'
-  );
-}
+
+
+
 function saveClientIds(key) {
   const clients = structuredClone(s.clients),
     c = clients.find((x) => routeKey({ name: x.a, address: x.b }) === key);
@@ -7458,12 +6276,7 @@ function analyticsUI() {
           "<br>" +
           r.kpi.map((k) => esc(k.name) + " " + fmt(k.fact) + " л").join(" · ") +
           "<br>FIT Beer: " +
-          (r.fit?.length
-            ? fmt(
-                (r.fit.reduce((a, x) => a + (x.beer || 0), 0) / r.fit.length) *
-                  100,
-              ) + "%"
-            : "нет данных") +
+          (fitSummary(r,null).beer.count ? fmt(fitSummary(r,null).beer.mean)+"%" : "нет данных") +
           "</p>",
       )
       .join("") +
@@ -7849,8 +6662,7 @@ async function checkPWA(refresh = false) {
   }
 }
 async function applyPWAUpdate() {
-  if (visitCurrent() || s.travelStarted)
-    return alert("Завершите визит или рабочий день перед обновлением");
+  if (!flushInlineNote()) return;
   const reg = await navigator.serviceWorker?.getRegistration();
   if (!reg?.waiting) return;
   rememberView();
@@ -7862,99 +6674,15 @@ async function applyPWAUpdate() {
   );
   reg.waiting.postMessage({ type: "ACTIVATE" });
 }
-function homeCenter() {
-  const today = new Date().toLocaleDateString("sv-SE"),
-    r = routeRows(today),
-    done = r.filter(donePoint).length,
-    model = forecastModel();
-  return (
-    '<section id="dailyCenter"><div class="stocktop"><b>' +
-    (model.waiting
-      ? "Ожидается отчёт " + today.slice(0, 7)
-      : "KPI · " + esc(s.detail.dataAsOf || s.detail.importedAt.slice(0, 10))) +
-    '</b><button onclick="go(7)">Загрузить</button></div><small>Склад: ' +
-    esc(s.stockReport?.importedAt?.slice(0, 10) || "не загружен") +
-    "</small><p>Маршрут " +
-    done +
-    " / " +
-    r.length +
-    ' ТТ</p><small id="visitClock"></small><div id="noticeList" role="status"></div><p>Приоритет: ' +
-    model.rows
-      .filter((x) => x.left > 0)
-      .sort((a, b) => (b.perDay || 0) - (a.perDay || 0))
-      .map((x) => esc(x.cat))
-      .join(" · ") +
-    '</p><button onclick="homeRoute()">Открыть маршрут</button></section>'
-  );
-}
 function modernUI() {
   while (shelfObjectURLs.length) URL.revokeObjectURL(shelfObjectURLs.pop());
   const view = $("view");
   if (tab === 9)
     view.insertAdjacentHTML(
       "beforeend",
-      flashDistUI() + analyticsUI() + monthArchiveUI() + closeMonthUI() + dataToolsUI() + iosSettingsUI(),
+      flashDistUI() + analyticsUI(),
     );
-  if (tab === 10) {
-    view.insertAdjacentHTML("beforeend", routeInsightUI());
-    const rows = routeRows(routeDate()),
-      i =
-        reviewIndex() >= 0
-          ? reviewIndex()
-          : visitCurrent() && !visitCollapsed
-            ? activeVisit.i
-            : -1;
-    if (rows[i]) {
-      const card = view.querySelector(".rtcard");
-      if (card) card.insertAdjacentHTML("beforeend", clientCard(rows[i]));
-    }
-  }
-  if (tab === 3 && clientEditIndex !== null && s.clients[clientEditIndex]) {
-    const c = s.clients[clientEditIndex];
-    view.insertAdjacentHTML(
-      "beforeend",
-      clientCard({ name: c.a, address: c.b }),
-    );
-  }
-  if (tab === 2) {
-    const history = Array.from(
-      view.querySelectorAll('input[type="checkbox"]'),
-    ).filter((x) => x.getAttribute("onchange")?.includes("setMonoIncluded"));
-    for (const input of history) {
-      const match = input
-        .getAttribute("onchange")
-        .match(/setMonoIncluded\('([^']+)'/);
-      if (match) {
-        const day = match[1],
-          label = document.createElement("div");
-        label.innerHTML =
-          "<label>Статус ожидаемой отгрузки " +
-          day +
-          '</label><select data-day="' +
-          day +
-          '" onchange="setShipmentStatus(this.dataset.day,this.value)">' +
-          [
-            ["unknown", "Учёт неизвестен — исключить из прогноза"],
-            ["notIncluded", "Подтверждаю: ещё не учтена"],
-            ["shippedNotIncluded", "Отгружена и точно ещё не учтена"],
-            ["cancelled", "Отменена"],
-          ]
-            .map(
-              ([v, l]) =>
-                '<option value="' +
-                v +
-                '" ' +
-                (s.shipmentStatus?.[day] === v ? "selected" : "") +
-                ">" +
-                l +
-                "</option>",
-            )
-            .join("") +
-          "</select>";
-        input.closest("label")?.insertAdjacentElement("afterend", label);
-      }
-    }
-  }
+
   updateNotices();
 }
 function validateModernState(v, fail) {
@@ -8228,7 +6956,7 @@ function scheduleMonthCheck() {
     Math.max(1000, next - now + 1000),
   );
 }
-document.addEventListener("visibilitychange", () => scheduleMonthCheck());
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushInlineNote(); scheduleMonthCheck(); });
 scheduleMonthCheck();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -8241,6 +6969,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => {
+  flushInlineNote();
   stopRouteGeo();
   if (routeClockInterval !== null) {
     clearInterval(routeClockInterval);

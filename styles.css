@@ -1008,3 +1008,12 @@ button, a { touch-action: manipulation; }
 }
 #view .compact-route-row > details > summary { padding: 3px 0; min-height: 26px; line-height: 20px; }
 #view .route-open { line-height: 1.2; }
+.sales-today div,.sales-kpi footer {color:var(--muted);font-size:13px}
+.sales-today div {display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}
+.sales-today button {width:100%;margin-top:8px}
+.sales-kpis {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sales-kpi {display:grid;align-content:start;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.sales-kpi strong {font-size:clamp(25px,7vw,36px);font-variant-numeric:tabular-nums;line-height:1.25}
+.sales-kpi span {font-size:13px}
+.sales-kpi footer {margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+@media(prefers-color-scheme:light){:root{--panel:#fff;--line:#d2dce9;--muted:#526078}}

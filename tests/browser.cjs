@@ -229,6 +229,31 @@ async function main() {
             });
           }
         }
+        await check(engine+" debt statement filters individual invoices and persists selection", async()=>{
+          const x=require("xlsx"), book=x.utils.book_new();
+          const data=[
+            ["Дебиторская задолженность по накладным на 05.12.2026"],
+            ["№","Контрагент / Договор / Накладная","","Торговый агент / Дата последней оплаты"],
+            ["","","","","Задолженность всего","Плановая оплата","","Просроченный долг","Дней просрочки"],
+            [1,"Тестовая точка","","",9999],
+            [1,"Договор первый","","",9999],
+            ["","Реализация товаров и услуг 001 от 01.12.2026","","Тестов А.",null,120],
+            ["","Реализация товаров и услуг 002 от 02.12.2026","","Тестов Б.",null,900],
+            [2,"Вторая точка"],
+            ["","Реализация товаров и услуг 003 от 03.12.2026","","Тестов А.",null,null,null,40,2],
+          ];
+          x.utils.book_append_sheet(book,x.utils.aoa_to_sheet(data),"Отчёт");
+          await q.evaluate(()=>go(9));
+          await q.getByRole("button",{name:"Выписка ДЗ"}).click();
+          await q.locator('#view input[type=file]').setInputFiles({name:"test.xls",mimeType:"application/vnd.ms-excel",buffer:x.write(book,{type:"buffer",bookType:"biff8"})});
+          await q.locator("#debtAgent").selectOption({label:"Тестов А."});
+          let body=await q.locator("#view").innerText();
+          assert.match(body,/Всего 160 ₸/);assert.match(body,/Точек 2 · Накладных 2/);assert.doesNotMatch(body,/№ 002/);
+          await q.reload();await q.evaluate(()=>go(16));
+          assert.match(await q.locator("#view").innerText(),/Всего 160 ₸/);
+          await q.locator("#debtAgent").selectOption({label:"Тестов Б."});
+          assert.match(await q.locator("#view").innerText(),/Всего 900 ₸/);
+        });
         await check(engine+" illustrated FIT matrices", async () => {
           await q.evaluate(() => go(12));
           const guide = q.locator("#urbanGuideBody");

@@ -1,4 +1,4 @@
-const APP_VERSION = "0.13.3-stable";
+const APP_VERSION = "0.13.4-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -772,9 +772,27 @@ function parseDebt(rows) {
   if (!items.length) throw Error("В отчёте ДЗ нет накладных");
   return {date:String(title).match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || "",items};
 }
+async function importDebtBase64(fromClipboard) {
+  let text;
+  if (fromClipboard) {
+    try { text = await navigator.clipboard.readText(); } catch {}
+    if (!text?.trim()) {
+      $("debtManual").open = true;
+      $("debtPaste").focus();
+      return salesImportFeedback("Вставьте Base64 в поле и нажмите «Обработать».");
+    }
+  } else text = $("debtPaste").value;
+  try {
+    const {bytes, excel} = decodeShortcut(text);
+    if (!excel) throw Error("В Base64 должен быть файл Excel с выпиской ДЗ");
+    await importDocument(new File([bytes], "Выписка из буфера.xls"), true);
+  } catch (e) {
+    salesImportFeedback("Ошибка: " + e.message);
+  }
+}
 function debtUI() {
   const report=s.debtReport;
-  let html='<section><h2>Выписка ДЗ</h2><label>Загрузить отчёт по накладным<input type="file" accept=".xls,.xlsx" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"></label><p role="status" id="salesImportStatus"></p>';
+  let html='<section><h2>Выписка ДЗ</h2><button class="import-confirm" onclick="importDebtBase64(true)">Вставить ДЗ из буфера</button><details id="debtManual"><summary>Вставить Base64 вручную</summary><label>Base64 отчёта<textarea id="debtPaste" rows="2" spellcheck="false" autocapitalize="off"></textarea></label><button onclick="importDebtBase64(false)">Обработать</button></details><label>Загрузить отчёт по накладным<input type="file" accept=".xls,.xlsx" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"></label><p role="status" id="salesImportStatus"></p>';
   if (!report?.items?.length) return html+'</section>';
   const agents=[...new Set(report.items.map(row=>row.agent))].sort((a,b)=>a.localeCompare(b,"ru"));
   const selected=agents.indexOf(s.debtAgent);
@@ -802,7 +820,7 @@ function sniffTable(rows, name) {
   if (header.includes("название") && header.includes("адрес")) return importClientTable(rows);
   return null;
 }
-async function importDocument(file) {
+async function importDocument(file, debtOnly = false) {
   const bytes = new Uint8Array(await checkedBytes(file));
   const prefix = new TextDecoder().decode(bytes.slice(0, 1024));
   const name = file.name || "Отчёт";
@@ -814,7 +832,7 @@ async function importDocument(file) {
   if ((bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4) ||
       (bytes[0] === 208 && bytes[1] === 207 && bytes[2] === 17 && bytes[3] === 224)) {
     const x = await import("./vendor/xlsx.mjs"), book = x.read(bytes, {type: "array"});
-    if (["Sheet1","Sheet2","Sheet3","Sheet4","Sheet5"].every(key => book.Sheets[key])) {
+    if (!debtOnly && ["Sheet1","Sheet2","Sheet3","Sheet4","Sheet5"].every(key => book.Sheets[key])) {
       return loadDetail(file, {book,bytes});
     }
     for (const key of book.SheetNames) {
@@ -830,9 +848,11 @@ async function importDocument(file) {
         go(16);
         return salesImportFeedback("Выписка ДЗ · накладных "+report.items.length);
       }
+      if (debtOnly) continue;
       const result = sniffTable(rows,name);
       if (result !== null) return salesImportFeedback(await result);
     }
+    if (debtOnly) throw Error("В Excel не найдена выписка ДЗ по накладным");
     throw Error("Не найдены листы детализации, таблица клиентов или матрица FIT");
   }
   const text = decodeReportText(bytes);

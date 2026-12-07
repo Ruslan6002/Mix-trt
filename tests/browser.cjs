@@ -229,6 +229,24 @@ async function main() {
             });
           }
         }
+        await check(engine+" illustrated FIT matrices", async () => {
+          await q.evaluate(() => go(12));
+          const guide = q.locator("#urbanGuideBody");
+          const facing = guide.locator("strong").first();
+          assert.equal(await facing.innerText(), "4");
+          await q.getByLabel("Матрица Beer", {exact:true}).selectOption("2d");
+          assert.equal(await facing.innerText(), "6");
+          assert.ok(await guide.locator("img").count() > 0);
+          await q.getByLabel("Матрица Beer", {exact:true}).selectOption("none");
+          assert.equal(await facing.innerText(), "OSA");
+          await q.getByLabel("Раздел FIT").selectOption("non");
+          for (const matrix of ["pepsi","flex","flash","none"]) {
+            await q.getByLabel("Матрица NonAlco", {exact:true}).selectOption(matrix);
+            assert.ok(await guide.locator("details[open]").count() > 0);
+          }
+          await q.getByText("Поиск SKU и загруженные матрицы", {exact:true}).click();
+          assert.ok(await q.getByPlaceholder("Название или матрица").isVisible());
+        });
         await check(engine+" exclusive accordion remains stable after rapid taps",async()=>{
           await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll(".home-fold")];if(folds.length<2)throw Error("Need two collapsible sections");for(let i=0;i<50;i++)folds[i%folds.length].querySelector("summary").click()});
           assert.ok(await q.locator(".home-fold[open]").count()<=1);

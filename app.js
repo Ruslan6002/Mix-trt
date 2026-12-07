@@ -1,4 +1,4 @@
-const APP_VERSION = "0.13.1-stable";
+const APP_VERSION = "0.13.2-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -3119,12 +3119,45 @@ async function importReferenceMatrix(rows, filename) {
   return "Матрица FIT · "+entries.length+" строк · "+groups.size+" матриц";
 }
 let salesFitGroup="", salesFitQuery="";
+let beerMatrix="1d",fitGuideType="pepsi",fitGuideSection="beer";
+function urbanFacing(g,label,type){
+ const l=label.toLowerCase();
+  if (g.key === "csd" || g.key === "lipton") {
+    if (type === "flash" || type === "none") return "OSA";
+    if (g.key === "lipton") return "1 фейс";
+    if (l === "pepsi 1 л") return (type === "flex" ? 4 : 6) + " фейс.";
+    if (l === "pepsi 0,5 л") return "3 фейс.";
+    return "1 фейс";
+  }
+  if (g.key === "flash") {
+    if (type === "none") return "2 SKU по OSA";
+    if (l.includes("дополнительных")) return "2 SKU × 1 фейс";
+    return l.includes("ultra") && !l.includes("0,25") ? "2 фейс." : "1 фейс";
+  }
+  return "";
+}
+function urbanGuideUI(){
+ return '<section><h3>Справочник FIT · Urban</h3><small>Ноябрь 2026 · Жезказган</small><p><small>21 подтверждённое фото SKU</small></p><select aria-label="Раздел FIT" onchange="fitGuideSection=this.value;refreshUrbanGuide()"><option value="beer" '+(fitGuideSection==="beer"?"selected":"")+'>Beer</option><option value="non" '+(fitGuideSection==="non"?"selected":"")+'>NonAlco</option></select><div id="urbanGuideBody">'+urbanGuideBody()+'</div></section>';
+}
+function refreshUrbanGuide(){const el=$("urbanGuideBody");if(el)el.innerHTML=urbanGuideBody();}
+function urbanGuideBody(){
+ const group=(name,items,note="")=>'<details open style="margin:12px 0;border:1px solid #526176;border-radius:12px;padding:10px"><summary style="font-size:18px;font-weight:750;padding:6px 0">'+esc(name)+'</summary>'+items.map(([n,v])=>'<div style="display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #52617655"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+fitGuidePhoto(n)+'<b style="font-size:16px;line-height:1.3;flex:1;min-width:80px">'+esc(n)+'</b></div><div style="text-align:center;background:#233b58;color:#dbeaff;border-radius:10px;padding:8px 3px">'+( /^\d+\s+фейс/.test(v)?'<strong style="font-size:32px;line-height:1">'+esc(v.split(" ")[0])+'</strong><div style="font-size:11px">фейсингов</div>':'<strong style="font-size:18px">'+esc(v)+'</strong>')+'</div></div>').join("")+(note?'<p style="font-size:14px;line-height:1.4">'+esc(note)+'</p>':'')+'</details>';
+ if(fitGuideSection==="beer"){
+ const d=beerMatrix,none=d==="none",two=d==="2d";
+ const names=["Большая Кружка Мягкое","Жатецкий Гусь экспортное","Жатецкий Гусь крепкое","Жатецкий Гусь классический","Carlsberg банка","Holsten Light банка"],counts=two?[6,4,3,7,2,3]:[4,3,2,4,1,2];
+ const focus=["Carlsberg бутылка","Holsten Light бутылка","1664 Blanc бутылка","Garage Black Cherry бутылка","1664 Blanc банка","Holsten Premium банка","Garage Hardcore Mango банка","Жатецкий Гусь мягкое банка","Somersby Blackberry банка",...(two?["Somersby Strawberry-Kiwi банка","Holsten Premium бутылка"]:[])];
+ return '<label>Вариант матрицы Beer</label><select aria-label="Матрица Beer" onchange="beerMatrix=this.value;refreshUrbanGuide()">'+[["1d","1 дверь"],["2d","2 двери"],["none","Без ХО"]].map(([v,n])=>'<option value="'+v+'" '+(v===d?"selected":"")+'>'+n+'</option>').join("")+'</select>'+group("Национальная группа · "+(none?92:30)+"%",names.map((n,i)=>[n,none?"OSA":counts[i]+" фейс."]),"Все 6 SKU, без отклонений.")+(!none?group("Focus · 20%",focus.map(n=>[n,"SKU"]),two?"11 SKU":"9 SKU, допускается отсутствие 3. Вкусы Garage и Somersby — региональная настройка.")+group("NPD · 15%",[["Garage Raspberry Currant бутылка","SKU"],["Garage Hardcore Soju банка","SKU"]],"Оба обязательны."):"")+group("AFB · "+(none?5:11)+"%",[["Жатецкий Гусь №0 пшеничное ИЛИ светлое","1 SKU"]],"Carlsberg 0.0 не обязателен в Жезказгане.")+(!none?group("Другие критерии", [["Лидирование в дверях","3%"],["Лучшее место","3%"],["Планограмма","5%"],["Наполненность ≥80%","5%"],["Ценники ≥70%","5%"],["FEFO","3%"]]):group("FEFO",[["Чистый, неповреждённый продукт","3%"]]));
+ }
+ const t=fitGuideType;
+ return '<label>Вариант матрицы NonAlco</label><select aria-label="Матрица NonAlco" onchange="fitGuideType=this.value;refreshUrbanGuide()">'+[["pepsi","Pepsi / Lipton"],["flex","Flex 400"],["flash","Flash"],["none","Без ХО"]].map(([v,n])=>'<option value="'+v+'" '+(v===t?"selected":"")+'>'+n+'</option>').join("")+'</select>'+fitRules(t,"").map(g=>group(g.label+" · "+g.max+"%",[...g.items.filter(x=>!x.unconfirmed && !/flash.*(?:night movie|peach pineapple)/i.test(x.label)).map(x=>[x.label.replace(/0,43 \/ 0,45 л/g,"0,43 л"),urbanFacing(g,x.label,t)||"SKU"]),...(g.key==="csd"&&["pepsi","flex"].includes(t)?[["7UP 1 л","1 фейс."]]:[])])).join("");
+}
+
 function salesFitGuideUI() {
   const groups=[...new Set([...regionalFitDirectory(),...(s.referenceMatrix?.entries||[])].map(x=>x.group))];
-  return '<section><h3>Справочник FIT</h3><details><summary>Фотографии справочника</summary><input type="file" accept=".json" onchange="if(this.files[0])fitPhotosImport(this.files[0])"></details><label>Поиск SKU<input type="search" placeholder="Название или матрица" value="'+esc(salesFitQuery)+'" oninput="salesFitQuery=this.value;fitGuideRefresh()"></label>'+
+  return urbanGuideUI()+'<section><details><summary>Поиск SKU и загруженные матрицы</summary><details><summary>Фотографии справочника</summary><input type="file" accept=".json" onchange="if(this.files[0])fitPhotosImport(this.files[0])"></details><label>Поиск SKU<input type="search" placeholder="Название или матрица" value="'+esc(salesFitQuery)+'" oninput="salesFitQuery=this.value;fitGuideRefresh()"></label>'+
     '<label>Группа<select onchange="salesFitGroup=this.value;fitGuideRefresh()"><option value="">Все группы</option>'+
     groups.map(g=>'<option value="'+esc(g)+'" '+(g===salesFitGroup?'selected':'')+'>'+esc(g)+'</option>').join('')+
-    '</select></label><div id="fitGuideBody">'+fitGuideBody()+'</div></section>';
+    '</select></label><div id="fitGuideBody">'+fitGuideBody()+'</div></details></section>';
 }
 function fitGuideUI(){return salesFitGuideUI();}
 function fitGuideRefresh(){const el=$("fitGuideBody");if(el)el.innerHTML=fitGuideBody();}

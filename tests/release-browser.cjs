@@ -33,7 +33,7 @@ const server=http.createServer((req,res)=>{
         await new Promise(resolve=>setTimeout(resolve,50));
       }
     });
-    await p.reload();await p.waitForFunction(()=>APP_VERSION==="0.13.1-stable");
+    await p.reload();await p.waitForFunction(()=>APP_VERSION==="0.13.2-stable");
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
     await p.reload();await p.click('nav button[onclick="go(10)"]');

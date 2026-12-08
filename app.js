@@ -1,4 +1,4 @@
-const APP_VERSION = "0.13.4-stable";
+const APP_VERSION = "0.13.5-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -849,6 +849,8 @@ async function importDocument(file, debtOnly = false) {
         return salesImportFeedback("Выписка ДЗ · накладных "+report.items.length);
       }
       if (debtOnly) continue;
+      const priceRows = parsePriceTable(rows);
+      if (priceRows) return savePriceRows(priceRows,name);
       const result = sniffTable(rows,name);
       if (result !== null) return salesImportFeedback(await result);
     }
@@ -2495,15 +2497,15 @@ function monoParse(html, year) {
       let qty = num(q),
         money = num(sum),
         reported = num(dal) * 10,
-        v = name.match(/(?:бан|бут|pet|кег)\.?\s*(\d+(?:[.,]\d+)?)/i),
+        v = name.match(/(?:бан|бут|pet|пэт|кег[аи]?|keg)\.?\s*(\d+(?:[.,]\d+)?)/i),
         lit = v ? qty * Number(v[1].replace(",", ".")) : reported,
-        cat = /flash/i.test(name)
+        cat = /(?:^|\s)(?:тара|пустая кега|залог)(?:\s|$)/i.test(name) ? "Прочее" : /flash/i.test(name)
           ? "Flash"
           : /lipton/i.test(name)
             ? "Lipton"
-            : /pepsi|7up|mirinda|mountain dew/i.test(name)
+            : /pepsi|пепси|7\s*[- ]?(?:up|ап)|mirinda|миринда|mountain dew/i.test(name)
               ? "CSD"
-              : /пиво|карлсберг|х[оo]льстен|жатецкий|zatecky|большая кружка|дербес|кроненбург|garage|somersby/i.test(
+              : /пиво|пивной напиток|grimbergen|beerkhan|аббатское|пенная кружка|лещ светлое|гост-3473|легенда №10|алма-ата жигулевское|holsten|carlsberg|kronenbourg|карлсберг|х[оo]льстен|жатецкий|zatecky|большая кружка|дербес|кроненбург|garage|somersby/i.test(
                     name,
                   )
                 ? "BEER"
@@ -2996,9 +2998,29 @@ function parsePricePDF(lines){
  if(!rows.length)throw Error("Не найдены цены в прайсе");
  return rows;
 }
+function parsePriceTable(table) {
+  const header=(table[0] || []).map(v=>String(v).trim().toLowerCase());
+  const [name,volume,pack,price,unit,category]=["наименование","объём, л","шт. в упаковке","цена, kzt","ед.","категория"].map(k=>header.indexOf(k));
+  if ([name,volume,pack,price].includes(-1)) return null;
+  const number=v=>v==null || v==="" || v==="—" ? null : Number(String(v).replace(/\s/g,"").replace(",","."));
+  return table.slice(1).filter(r=>r.some(v=>String(v??"").trim())).map(r=>{
+    const item={name:String(r[name]||"").trim(),volume:number(r[volume]),pack:number(r[pack]),price:number(r[price]),unit:String(r[unit]||""),group:String(r[category]||""),multi:/мультипак/i.test(r[name])};
+    if (!item.name || !Number.isFinite(item.price) || item.price<0 || item.volume!==null && !(Number.isFinite(item.volume)&&item.volume>0) || item.pack!==null && !(Number.isInteger(item.pack)&&item.pack>0)) throw Error("Некорректная строка прайса Excel");
+    return item;
+  });
+}
+function listedPrices() {
+  const rows=s.priceBook?.rows || [];
+  const extra=[["Pepsi",2.5],["Mirinda",2],["7UP",2]].filter(([brand,volume])=>!rows.some(r=>productInfo(r.name).brand===brand && r.volume===volume && !r.multi && !/zero|без сахара/i.test(r.name)));
+  return [...rows,...extra.map(([name,volume])=>({name,volume,price:null,pack:null}))];
+}
 async function savePricePDF(lines,name) {
   const rows = parsePricePDF(lines);
   if (!rows) throw Error("Нужен текстовый PDF в формате Прайс-лист MIX");
+  return savePriceRows(rows,name);
+}
+async function savePriceRows(rows,name) {
+  if (!rows.length) throw Error("Пустой прайс");
   if (contentSame(s.priceBook?.rows,rows)) return salesImportFeedback("Прайс уже загружен · " + rows.length + " позиций");
   if (s.priceBook && !confirm("Заменить текущий прайс? Новых позиций: " + rows.length)) return salesImportFeedback("Замена прайса отменена");
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
@@ -3010,27 +3032,36 @@ async function savePricePDF(lines,name) {
 function priceImport(file) { return importSelected(file); }
 function priceBookUI() {
   return '<section><h3>Прайс</h3><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
-    ' · ' + (s.priceBook?.rows?.length || 0) + ' позиций</small><details><summary>Обновить прайс PDF</summary><input type="file" accept=".pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
+    ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
     '<label for="priceQuery">Поиск товара</label><input type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><label for="priceCategory">Категория</label><select id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select><div id="priceBookResults"></div></section>';
+}
+function priceSearchText(value) {
+  return value.toLowerCase().replace(/,/g,".").replace(/(\d+)\.0+(?!\d)/g,"$1")
+    .replace(/пепси/g,"pepsi").replace(/миринда/g,"mirinda").replace(/7[ -]?(?:ап|up)/g,"7up");
+}
+function priceGroup(row) {
+  if (/^пиво/i.test(row.group)) return "BEER";
+  if (/концентраты|стаканчики/i.test(row.group)) return "Прочее";
+  return productInfo(row.name).cat;
 }
 function priceBookSearch(q,limit = 30) {
   const el = $("priceBookResults");
   if (!el) return;
-  const tokens = q.trim().toLowerCase().replace(/,/g,".").split(/\s+/);
+  const tokens = priceSearchText(q.trim()).split(/\s+/);
   const category = $("priceCategory")?.value || "Все";
-  const rows = (s.priceBook?.rows || []).map((r,i) => ({r,i})).filter(({r}) => {
-    const text = (r.name + " " + (r.volume ?? "")).toLowerCase().replace(/,/g,".");
+  const rows = listedPrices().map((r,i) => ({r,i})).filter(({r}) => {
+    const text = priceSearchText(r.name + " " + (r.volume ?? "") + " л " + (r.unit || ""));
     const info = productInfo(r.name);
-    return !info.discontinued && (category === "Все" || category === info.cat) && tokens.every(token => text.includes(token));
+    return !info.discontinued && (category === "Все" || category === priceGroup(r)) && tokens.every(token => text.includes(token));
   });
   el.innerHTML = rows.slice(0,limit).map(({r,i}) => '<div class="task"><b>' + esc(r.name) + ' ' + esc(r.volume ?? "") +
-    '</b><small> · ' + fmt(r.price) + ' ₸' + (r.pack ? ' · ' + r.pack + ' шт./уп.' : '') +
+    '</b><small> · ' + (r.price==null?'Цена не указана':fmt(r.price)+' ₸') + (r.pack ? ' · ' + r.pack + ' шт./уп.' : '') +
     '</small><button onclick="priceBookAdd(' + i + ')">+ Добавить</button></div>').join("") || "<small>Нет товаров</small>";
   if (rows.length > limit) el.insertAdjacentHTML('beforeend','<button onclick="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value,' + (limit + 30) + ')">Ещё товары</button>');
 }
 function priceBookAdd(i){
- const r=s.priceBook?.rows[i];if(!r)return;
- const item={name:r.name+" "+(r.volume??"")+(r.multi?" (комплект)":""),price:String(r.price),qty:"1",pack:r.multi||!r.pack?"":String(r.pack),mode:"unit",multi:r.multi,unknownPack:!r.pack||r.multi};
+ const r=listedPrices()[i];if(!r)return;
+ const item={name:r.name+" "+(r.volume??"")+(r.multi?" (комплект)":""),price:r.price==null?"":String(r.price),qty:"1",pack:r.multi||!r.pack?"":String(r.pack),mode:"unit",multi:r.multi,unknownPack:!r.pack||r.multi};
  if(priceCalcRows.length===1&&!priceCalcRows[0].name&&!priceCalcRows[0].price)priceCalcRows[0]=item;else priceCalcRows.push(item);
  priceCalcRefresh();
 }
@@ -3692,11 +3723,11 @@ function productInfo(name) {
             ? "Garage"
             : /somersby/.test(text)
               ? "Somersby"
-              : /pepsi/.test(text)
+              : /pepsi|пепси/.test(text)
                 ? "Pepsi"
-                : /mirinda/.test(text)
+                : /mirinda|миринда/.test(text)
                   ? "Mirinda"
-                  : /7up/.test(text)
+                  : /7\s*[- ]?(?:up|ап)/.test(text)
                     ? "7UP"
                     : /жатецкий|zatecky/.test(text)
                       ? "Жатецкий Гусь"

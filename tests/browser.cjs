@@ -229,6 +229,26 @@ async function main() {
             });
           }
         }
+        await check(engine+" keg litres, Excel beer prices and new CSD sizes", async()=>{
+          const report=await q.evaluate(()=>monoParse('<table id="Table2"><tr><td>за 05.12</td></tr></table><table id="Table5"><tr id="t0"><td>1</td><td>Пивной напиток кега 30л</td><td>2</td><td></td><td>6</td><td></td><td>100</td></tr><tr id="t1"><td></td><td>2</td><td></td><td></td><td></td><td>100</td></tr></table>',2026));
+          assert.equal(report.rows[0].lit,60);assert.equal(report.rows[0].cat,"BEER");
+          const x=require("xlsx"),book=x.utils.book_new();
+          x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([
+            ["Наименование","Объём, л","Шт. в упаковке","Цена, KZT","Ед.","Категория"],
+            ["Тестовое кега",30,1,12500,"кега","Пиво"],["Pepsi",2.5,6,999,"бут.","PEPSI"]
+          ]),"Прайс");
+          await q.evaluate(()=>go(11));
+          await q.locator('#view input[type=file]').setInputFiles(process.env.MIX_PRIVATE_KEG_PRICE || {name:"price.xlsx",mimeType:"application/octet-stream",buffer:x.write(book,{type:"buffer",bookType:"xlsx"})});
+          await q.locator("#priceImportStatus").filter({hasText:"позиций"}).waitFor();
+          await q.locator("#priceCategory").selectOption("BEER");
+          await q.locator("#priceQuery").fill("кег");
+          assert.equal(await q.locator("#priceBookResults .task").count(),process.env.MIX_PRIVATE_KEG_PRICE?27:1);
+          await q.locator("#priceCategory").selectOption("CSD");
+          for (const [query,volume] of [["Pepsi",2.5],["Mirinda",2],["7UP",2]]) {
+            await q.locator("#priceQuery").fill(query+" "+volume);
+            assert.ok(await q.locator("#priceBookResults .task").count()>0);
+          }
+        });
         await check(engine+" debt statement filters individual invoices and persists selection", async()=>{
           const x=require("xlsx"), book=x.utils.book_new();
           const data=[

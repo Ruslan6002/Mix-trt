@@ -4097,9 +4097,28 @@ function matrixText(t, fm) {
       : "точка не сопоставлена")
   );
 }
+function recordDailyPlan(reason) {
+  const today=new Date().toLocaleDateString("sv-SE");
+  const projection=kpiProjection(s,today,routeRows);
+  if (!projection) return false;
+  const month=today.slice(0,7), history=s.dailyPlanHistory?.[month] || [];
+  const snapshot={day:today,cutoff:projection.asOf,targetDate:projection.endDate,algorithm:"0.14-dev-1",
+    detail:s.detail?.normalizedHash || s.detail?.name || "",rows:projection.items};
+  const previous=history.at(-1);
+  if (previous && contentSame(previous.snapshot,snapshot)) return false;
+  const entry={at:new Date().toISOString(),reason,snapshot};
+  s.dailyPlanHistory={...s.dailyPlanHistory,[month]:[...history,entry]};
+  const rows=projection.items.filter(x=>[x.monthLit,x.low,x.high].every(Number.isFinite)).map(x=>({...x,
+    likely:x.monthLit,conservative:x.low*x.plan/100,optimistic:x.high*x.plan/100}));
+  if (rows.length) s.forecastHistory=[...(s.forecastHistory||[]),{at:entry.at,month,targetDate:snapshot.targetDate,algorithm:snapshot.algorithm,reason,rows}];
+  return true;
+}
 function commitState(next) {
   const previous = s;
   s = next;
+  const inputs={detail:"Детализация",monolit:"Заявки Monolit",monolitFinal:"Статус дня",monthGoals:"Цель",shipmentStatus:"Статус отгрузки",monoIncluded:"Сверка с KPI",forecastPrefs:"Настройки задержки",weekRoute:"Расписание",workCalendar:"Календарь"};
+  const changed=Object.keys(inputs).filter(k=>previous[k]!==next[k]);
+  if (changed.length) recordDailyPlan(changed.map(k=>inputs[k]).join(", "));
   if (save()) return true;
   s = previous;
   return false;
@@ -7071,15 +7090,22 @@ function dailySalesChart(month,cat,points,p) {
     const i=points.findIndex(v=>v.day===day);
     return {day,from:i>0?points[i-1].day:null,actual:i>0?points[i].k.fact-points[i-1].k.fact:null,orders:reports[day]?salesVolume(reports[day],cat):null};
   });
-  const values=[0,p?.need,p?.rate,...data.flatMap(r=>[r.actual,r.orders])].filter(Number.isFinite);
+  const log=(s.dailyPlanHistory?.[month]||[]).map(entry=>({...entry,row:entry.snapshot.rows.find(x=>x.cat===cat)})).filter(e=>e.row);
+  const daily=new Map(log.map(e=>[e.snapshot.day,e.row.need]));
+  const values=[0,...daily.values(),p?.rate,...data.flatMap(r=>[r.actual,r.orders])].filter(Number.isFinite);
   const min=Math.min(...values),max=Math.max(min+1,...values),y=v=>125-(v-min)/(max-min)*105;
   const lastDay=new Date(+month.slice(0,4),+month.slice(5,7),0).getDate(),step=290/lastDay;
+  const planPath=[...daily].filter(([,v])=>Number.isFinite(v)).map(([day,v],index,arr)=>{
+    const x=22+(Number(day.slice(8))-1)*step;
+    const prev=index>0 && monoDay(arr[index-1][0],1)===day;
+    return (prev?'V'+y(v):'M'+x+' '+y(v))+'H'+(x+step);
+  }).join(' ');
   const bars=data.map(d=>[d.actual,d.orders].map((value,j)=>value===null?'':'<rect x="'+(22+(+d.day.slice(8)-1)*step+j*step/2)+'" y="'+Math.min(y(0),y(value))+'" width="'+(step/2-0.7)+'" height="'+Math.abs(y(0)-y(value))+'" fill="'+(j?'#578cc7':'#29886e')+'"><title>'+d.day+' · '+(j?'заявки':'изменение с '+d.from)+' '+fmt(value)+' л</title></rect>').join('')).join('');
   const line=(v,color)=>v==null?'':'<path stroke="'+color+'" stroke-dasharray="5 3" d="M20 '+y(v)+'H318"/>';
-  return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(p?.rate,'#8c6bc4')+line(p?.need,'#be8220')+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
+  return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(p?.rate,'#8c6bc4')+'<path fill="none" stroke="#be8220" d="'+planPath+'"></path>'+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
     '<small>Зелёный — прирост между снимками · синий — заявки · фиолетовый — темп факта · золотой — необходимый темп</small>'+
     (p?'<p>Средний темп '+forecastLit(p.rate)+' · необходимый '+forecastLit(p.need)+' за рабочий день.</p>':'')+
-    '<details><summary>Данные по датам</summary>'+data.map(r=>'<p>'+r.day+' · '+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>').join('')+'</details>';
+    '<details><summary>История дневного плана</summary>'+log.map(e=>'<p>'+esc(e.at)+' · '+esc(e.reason)+' · факт '+forecastLit(e.row.fact)+' · ожидается '+forecastLit(e.row.pending)+' · осталось '+e.row.days+' дн. · нужно '+forecastLit(e.row.need)+'/день</p>').join('')+'</details><details><summary>Данные по датам</summary>'+data.map(r=>'<p>'+r.day+' · '+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>').join('')+'</details>';
 }
 function showChartPoint(day,lit,plan) {
   $('chartPoint').textContent=day+' · '+forecastLit(lit)+' · '+(plan>0?forecastPct(100*lit/plan):'нет плана');
@@ -7134,5 +7160,6 @@ window.addEventListener("hashchange", () => {
 });
 rolloverMonth();
 routeMigrateNotes();
+if(recordDailyPlan("Открытие приложения")) save();
 render();
 initModern();

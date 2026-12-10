@@ -149,7 +149,7 @@ function compactHomeUI() {
     const current = fact?.plan ? 100*fact.fact/fact.plan : null;
     const older = valid && s.detailPrevious?.period===s.detail.period && s.detailPrevious.kpi?.find(k => k.name===cat);
     const delta = current!=null && older?.plan ? current-100*older.fact/older.plan : null;
-    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b></footer></article>';
+    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || s.detail.importedAt?.slice(0,10) : 'Ожидается отчёт за '+today.slice(0,7);
   return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?.importedAt?.slice(0,10)||'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button></section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
@@ -2554,12 +2554,15 @@ async function monoLoad(html) {
     const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
     if(previous && contentSame(previous,report)) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
     if(previous && !confirm('Заменить отчёт Monolit за '+day+'?')) return salesImportFeedback('Замена Monolit отменена');
-    const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
+    const changedVolume=previous && ['BEER','Flash','CSD','Lipton'].some(cat=>Math.abs(salesVolume(previous,cat)-salesVolume(report,cat))>0.001);
+    const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog','monolitVersions','monolitFinal'];
     const archive=s.monthArchives?.[month];
     if(archive) keys.push('monthArchives');
     const lastImport=await stashImportUndo(importUndoState(keys));
     const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
-      monoIncluded:{...s.monoIncluded,[day]:false},shipmentStatus:{...s.shipmentStatus,[day]:'unknown'},
+      monolitFinal:{...s.monolitFinal,[day]:false},
+      monolitVersions:{...s.monolitVersions,[day]:[...(s.monolitVersions?.[day]||[]),{at:new Date().toISOString(),total:report.total,rows:report.rows.length,review:!!changedVolume,volumes:Object.fromEntries(['BEER','Flash','CSD','Lipton'].map(cat=>[cat,salesVolume(report,cat)]))}]},
+      monoIncluded:{...s.monoIncluded,[day]:!changedVolume && !!s.monoIncluded?.[day]},shipmentStatus:{...s.shipmentStatus,[day]:changedVolume?'unknown':s.shipmentStatus?.[day]||'unknown'},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length)};
     if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
     if(!commitState(next)) throw Error('Отчёт не сохранён');
@@ -2617,7 +2620,7 @@ function kpiProjectionUI() {
       '<details><summary>Темп, заявки и сценарии</summary><p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
       '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
       '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
-      '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+forecastLit(x.need)+'</p>'+
+      '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились, цель не достигнута':forecastLit(x.need))+'</p>'+
       (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
       '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
       categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
@@ -2659,12 +2662,17 @@ function monoSummary() {
     '<p><button onclick="go(2)">Открыть прогноз</button></p></section>'
   );
 }
+function setMonolitFinal(day,final) {
+  if (validDate(day) && s.monolit?.[day] && commitState({...s,monolitFinal:{...s.monolitFinal,[day]:final}})) render();
+}
 function monoUI() {
   const reports=Object.values(s.monolit||{}).sort((a,b)=>b.date.localeCompare(a.date));
   return '<section><h3>Отчёты Monolit</h3><small>Литры с учётом Sell-in. Учёт в детализации можно уточнить для отдельного отчёта.</small>'+
     (reports.length ? reports.map(r => {
       const day=r.date,status=s.shipmentStatus?.[day]||'unknown';
       return '<details><summary>'+day+' · '+fmt(r.total)+' ₸</summary>'+
+        '<label><input type="checkbox" style="width:auto" '+(s.monolitFinal?.[day]!==false?'checked':'')+' onchange="setMonolitFinal(this.dataset.day,this.checked)" data-day="'+esc(day)+'"> Итоговый отчёт за день</label>'+
+        (s.monolitVersions?.[day]?.at(-1)?.review?'<p>Объём заявки изменился. Проверьте статус отгрузки.</p>':'')+
         ['BEER','Flash','CSD','Lipton','Прочее'].map(cat=>'<p>'+cat+' · '+forecastLit(salesVolume(r,cat))+'</p>').join('')+
         '<p>В том числе Sell-in · '+forecastLit(r.rows.reduce((n,x)=>n+(x.promo?x.lit:0),0))+'</p>'+
         '<label><input type="checkbox" style="width:auto" '+(s.monoIncluded?.[day]?'checked':'')+' onchange="setMonoIncluded(\''+day+'\',this.checked)"> Уже учтён в факте KPI</label>'+
@@ -5691,53 +5699,27 @@ function saveForecast() {
     render();
 }
 function forecastHistoryUI() {
-  return (
-    (s.forecastHistory || [])
-      .slice(-30)
-      .reverse()
-      .map((h) => {
-        const r =
-          s.activeMonth === h.month
-            ? s.detail
-            : s.monthArchives?.[h.month]?.detail;
-        const complete = r?.dataAsOf && r.dataAsOf >= h.targetDate;
-        return (
-          "<p>" +
-          esc(h.at) +
-          " → " +
-          esc(h.targetDate) +
-          "<br>" +
-          h.rows
-            .map((x) => {
-              const actual = r?.kpi.find((k) => k.name === x.cat)?.fact;
-              return (
-                esc(x.cat) +
-                ": " +
-                fmt(x.likely) +
-                " л" +
-                (complete && actual !== undefined
-                  ? " · факт " +
-                    fmt(actual) +
-                    " · ошибка " +
-                    fmt(x.likely - actual) +
-                    " л" +
-                    (actual
-                      ? " / " +
-                        fmt(
-                          (Math.abs(x.likely - actual) / Math.abs(actual)) *
-                            100,
-                        ) +
-                        "%"
-                      : "")
-                  : " · результат ещё не подтверждён")
-              );
-            })
-            .join("<br>") +
-          "</p>"
-        );
-      })
-      .join("") || "Нет сохранённых прогнозов"
-  );
+  const history=s.forecastHistory || [];
+  if (!history.length) return "Нет сохранённых прогнозов";
+  const totals=new Map(), observations=new Map();
+  const entries=history.map(h=>{
+    const lines=h.rows.map(row=>{
+      const key=h.month+"|"+row.cat;
+      if (!observations.has(key)) observations.set(key,new Map(datedKpiPoints(s,h.month,row.cat).map(p=>[p.day,p.k])));
+      const actual=observations.get(key).get(h.targetDate);
+      const label=esc(row.cat)+" · прогноз "+forecastLit(row.likely);
+      if (!actual) return label+" · результат ещё не подтверждён на эту дату";
+      const error=row.likely-actual.fact, abs=Math.abs(error);
+      const stats=totals.get(row.cat)||{count:0,abs:0,error:0};
+      stats.count++;stats.abs+=abs;stats.error+=error;totals.set(row.cat,stats);
+      const points=row.plan>0 && actual.plan>0 ? signedChange(100*(row.likely/row.plan-actual.fact/actual.plan),"п.п.") : "нет плана";
+      return label+" · факт "+forecastLit(actual.fact)+" · ошибка "+signedChange(error,"л")+" / "+points+
+        " · абсолютная "+forecastLit(abs)+(actual.fact?" ("+fmt(100*abs/Math.abs(actual.fact))+"%)":"")+
+        (actual.fact>=row.conservative && actual.fact<=row.optimistic?" · в диапазоне":" · вне диапазона");
+    });
+    return "<p>"+esc(h.at)+" → "+esc(h.targetDate)+"<br>"+lines.join("<br>")+"</p>";
+  });
+  return [...totals].map(([cat,t])=>"<p>"+esc(cat)+" · сравнений "+t.count+" · средняя абсолютная ошибка "+forecastLit(t.abs/t.count)+" · смещение "+signedChange(t.error/t.count,"л")+"</p>").join("")+entries.slice(-30).reverse().join("");
 }
 function previousMonth(month = localMonth()) {
   return monoDay(month + "-01", -1).slice(0, 7);
@@ -6932,7 +6914,7 @@ function reportDate(report){
 }
 function importUndoState(keys = ['detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport','monolitVersions','monolitFinal'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
 function kpiCategory(name) {
   const labels = {beer:"BEER", flash:"Flash", csd:"CSD", pepsi:"CSD", "csd / pepsi":"CSD", lipton:"Lipton"};
   return Object.hasOwn(labels,String(name).trim().toLowerCase()) ? labels[String(name).trim().toLowerCase()] : null;
@@ -6956,6 +6938,11 @@ function salesVolume(report,cat,promoOnly=false) {
 function monthlyOrders(state,month) {
   return {...state.monthArchives?.[month]?.monolit,...state.monolit};
 }
+function requiredDailyVolume(target,fact,pending,days) {
+  if (!Number.isFinite(target)) return null;
+  const left=Math.max(0,target-fact-pending);
+  return left===0 ? 0 : days>0 ? left/days : null;
+}
 function kpiProjection(state,today,route,horizon) {
   const month=today.slice(0,7),detail=state.detail,asOf=detail?.dataAsOf||state.forecastDate;
   if(periodMonth(detail?.period)!==month||!validDate(asOf)||asOf.slice(0,7)!==month||asOf>today) return null;
@@ -6967,7 +6954,7 @@ function kpiProjection(state,today,route,horizon) {
   for(let d=month+'-01';d<=endDate;d=monoDay(d,1)) if(route(d).length) planned.push(d);
   // A loaded order occupies that day's sales opportunity. Historical visit flags do not affect sales.
   const workDates=planned.filter(d=>d>=today&&monoDay(d,ship)<=endDate);
-  const orderDates=workDates.filter(d=>!reports[d]);
+  const orderDates=workDates.filter(d=>!reports[d] || state.monolitFinal?.[d]===false);
   const shipments=Object.values(reports).filter(r=>validDate(r.date)&&r.date<=today).map(report=>{
     const dispatch=monoDay(report.date,ship),reflected=monoDay(dispatch,lag),status=state.shipmentStatus?.[report.date]||'unknown';
     const excluded=state.monoIncluded?.[report.date]||status==='cancelled';
@@ -7001,16 +6988,17 @@ function kpiProjection(state,today,route,horizon) {
     const rates=samples.map(r=>r.delta/r.days);
     const days=orderDates.length,baseline=fact+pending;
     const estimable=(days===0 && planned.length>0)||samples.length>=2;
-    const monthLit=estimable?baseline+(rate??0)*days:null;
+    const todayCredit=orderDates.includes(today) && reports[today] ? Math.min(Math.max(0,rate??0),Math.max(0,salesVolume(reports[today],cat))) : 0;
+    const monthLit=estimable?baseline+(rate??0)*days-todayCredit:null;
     const target=plan>0?plan*goal/100:null,left=target===null?null:Math.max(0,target-baseline);
     return [{cat,goal,plan,fact,now:pct(fact),previousFact:prior?.fact??null,previousPct,
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
       pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
       next:pct(fact+sum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
-      days,rate,need:left===null?null:left===0?0:days?left/days:null,
+      days,rate,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
-      low:estimable?pct(baseline+(days?Math.min(...rates)*days:0)):null,
-      high:estimable?pct(baseline+(days?Math.max(...rates)*days:0)):null,
+      low:estimable?pct(baseline+(days?Math.min(...rates)*days-Math.min(todayCredit,Math.max(0,Math.min(...rates))):0)):null,
+      high:estimable?pct(baseline+(days?Math.max(...rates)*days-todayCredit:0)):null,
       uncertain,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
   });
   return {asOf,previousDate,today,tomorrow,endDate,workDates,days:orderDates.length,items};

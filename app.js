@@ -2519,6 +2519,8 @@ function monoParse(html, year) {
         money,
         lit,
         cat,
+        reported, volumeSource:v?"package":"dal",
+        volumeWarning:v && Math.abs(lit-reported)>5*Math.pow(10,-(dal.split(/[.,]/)[1]?.length||0))+1e-8,
         promo: /sell[\s-]*in/i.test(name),
       };
     });
@@ -2552,14 +2554,28 @@ async function monoLoad(html) {
     }
     const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
     const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
-    if(previous && contentSame(previous,report)) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
-    if(previous && !confirm('Заменить отчёт Monolit за '+day+'?')) return salesImportFeedback('Замена Monolit отменена');
+    const fingerprint=await sha256(JSON.stringify([day,report.rows,report.total]));
+    const sameRows=(a,b)=>a.length===b.length && a.every((r,i)=>['id','name','qty','money','lit','cat','promo'].every(k=>r[k]===b[i][k]));
+    if(previous && (previous.receipts?.includes(fingerprint)||sameRows(previous.rows,report.rows))) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
+    const receivedAt=new Date().toISOString();
+    if(previous && !confirm('Это накопительный отчёт за '+day+'? ОК — заменить итог дня. Отмена — уточнить отдельную партию.')) {
+      if(!confirm('Прибавить файл как отдельную партию? Отмена сохранит прежний отчёт.')) return salesImportFeedback('Импорт отменён');
+      report.rows=previous.rows.concat(report.rows);
+      report.total+=previous.total;
+    }
+    report.stage='interim';
+    report.receipts=[...(previous?.receipts||[]),fingerprint];
+    const categories=['BEER','Flash','CSD','Lipton','Прочее'];
+    const volumes=Object.fromEntries(categories.map(k=>[k,salesVolume(report,k)]));
+    const delta=Object.fromEntries(categories.map(k=>[k,volumes[k]-salesVolume(previous,k)]));
+    report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
+    report.review=!!previous && categories.some(k=>Math.abs(delta[k])>0.01);
     const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
     const archive=s.monthArchives?.[month];
     if(archive) keys.push('monthArchives');
     const lastImport=await stashImportUndo(importUndoState(keys));
     const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
-      monoIncluded:{...s.monoIncluded,[day]:false},shipmentStatus:{...s.shipmentStatus,[day]:'unknown'},
+      monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length)};
     if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
     if(!commitState(next)) throw Error('Отчёт не сохранён');
@@ -2581,10 +2597,27 @@ function fdNorm(t) {
     .replace(/[^а-яa-z0-9]+/g, " ")
     .trim();
 }
+function calendarUI() {
+  const today = new Date().toLocaleDateString('sv-SE');
+  return '<details><summary>Рабочий календарь</summary><p>Заявки: пятидневка, праздники и переносы Казахстана за 2026 год. Для других лет используется пятидневка. Отгрузка: календарная задержка с отдельными исключениями.</p>' +
+    '<label>Дата<input type="date" id="workDate" value="'+today+'"></label><label>Календарь<select id="workKind"><option value="orders">Заявки</option><option value="dispatch">Отгрузки</option></select></label>' +
+    '<label>День<select id="workType">'+['По умолчанию','Рабочий','Выходной','Праздник','Перенесённый рабочий','Внеплановый рабочий','Отпуск','Сокращённый'].map(t=>'<option>'+t+'</option>').join('')+'</select></label>' +
+    '<label>Доля сокращённого дня<input type="number" id="workPart" min="0.01" max="1" step="0.01" value="0.5"></label><button onclick="editCalendar()">Сохранить день</button>' +
+    ['orders','dispatch'].flatMap(kind=>Object.entries(s.workCalendar?.[kind]||{}).sort().map(([d,v])=>'<p>'+esc(d)+' · '+(kind==='orders'?'заявки':'отгрузки')+' · '+esc(v.type)+' · '+fmt(v.fraction)+'</p>')).join('')+'</details>';
+}
+function editCalendar() {
+  const day=$('workDate').value, kind=$('workKind').value, type=$('workType').value;
+  const fraction=type==='Сокращённый'?Number($('workPart').value):Number(!['Выходной','Праздник','Отпуск'].includes(type));
+  if (!validDate(day)||!['orders','dispatch'].includes(kind)||!Number.isFinite(fraction)||fraction<0||fraction>1||(type==='Сокращённый'&&fraction===0)) return alert('Проверьте дату и долю дня');
+  const exceptions={...s.workCalendar?.[kind]};
+  if(type==='По умолчанию') delete exceptions[day]; else exceptions[day]={type,fraction};
+  if(commitState({...s,workCalendar:{...s.workCalendar,[kind]:exceptions}})) render();
+}
+
 function forecastControls() {
   const p = s.forecastPrefs || {};
   return (
-    '<section><h3>Уточнение прогноза</h3><label>Дней от заявки до отгрузки</label><input type="number" min="0" max="7" value="' +
+    '<section><h3>Уточнение прогноза</h3>'+calendarUI()+'<label>Дней от заявки до отгрузки</label><input type="number" min="0" max="7" value="' +
     (p.ship ?? 1) +
     '" onchange="setForecastPref(\'ship\',this.value)"><label>Дней от отгрузки до детализации</label><input type="number" min="0" max="7" value="' +
     (p.lag ?? 1) +
@@ -2626,7 +2659,7 @@ function kpiProjectionUI() {
     '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
     '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
     '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>Темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются дни маршрута без отчёта Monolit, если вывоз успевает до конца месяца.</p></details>'+
+    '<p>Темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
     '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
 }
 function kpiComparisonUI(p){
@@ -2659,12 +2692,25 @@ function monoSummary() {
     '<p><button onclick="go(2)">Открыть прогноз</button></p></section>'
   );
 }
+function setMonoStage(day,final) {
+  const report=s.monolit?.[day];
+  if(!report || !validDate(day)) return;
+  const stage=final?'final':'interim';
+  const updated={...report,stage,versions:[...(report.versions||[]),{at:new Date().toISOString(),stage,rows:report.rows.length,total:report.total}]};
+  const next={...s,monolit:{...s.monolit,[day]:updated}};
+  const month=day.slice(0,7),archive=s.monthArchives?.[month];
+  if(archive?.monolit?.[day]) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:updated}}};
+  if(commitState(next))render();
+}
 function monoUI() {
   const reports=Object.values(s.monolit||{}).sort((a,b)=>b.date.localeCompare(a.date));
   return '<section><h3>Отчёты Monolit</h3><small>Литры с учётом Sell-in. Учёт в детализации можно уточнить для отдельного отчёта.</small>'+
     (reports.length ? reports.map(r => {
       const day=r.date,status=s.shipmentStatus?.[day]||'unknown';
       return '<details><summary>'+day+' · '+fmt(r.total)+' ₸</summary>'+
+        '<label><input type="checkbox" '+(r.stage==='final'?'checked':'')+' onchange="setMonoStage(\''+day+'\',this.checked)"> Итоговый отчёт дня</label>' +
+        (r.review?'<p>Объём изменился. Проверьте статус учёта отгрузки.</p>':'')+
+        (r.versions||[]).map(v=>'<small>'+esc(v.at)+' · '+(v.stage==='final'?'итоговый':'промежуточный')+' · строк '+fmt(v.rows)+' · '+fmt(v.total)+' ₸</small>').join('')+
         ['BEER','Flash','CSD','Lipton','Прочее'].map(cat=>'<p>'+cat+' · '+forecastLit(salesVolume(r,cat))+'</p>').join('')+
         '<p>В том числе Sell-in · '+forecastLit(r.rows.reduce((n,x)=>n+(x.promo?x.lit:0),0))+'</p>'+
         '<label><input type="checkbox" style="width:auto" '+(s.monoIncluded?.[day]?'checked':'')+' onchange="setMonoIncluded(\''+day+'\',this.checked)"> Уже учтён в факте KPI</label>'+
@@ -3378,6 +3424,7 @@ function validateMix(v) {
   const fail = () => {
     throw Error("Некорректная резервная копия MIX");
   };
+  if (v?.workCalendar && Object.entries(v.workCalendar).some(([kind,entries])=>!['orders','dispatch'].includes(kind)||!object(entries)||Object.entries(entries).some(([day,val])=>!validDate(day)||!object(val)||!Number.isFinite(val.fraction)||val.fraction<0||val.fraction>1))) fail();
   if (
     !object(v) ||
     !Array.isArray(v.kpi) ||
@@ -6944,12 +6991,12 @@ function kpiProjection(state,today,route,horizon) {
   const endDate=horizon && horizon<monthEnd?horizon:monthEnd;
   const reports={...monthlyOrders(state,monoDay(month+'-01',-1).slice(0,7)),...monthlyOrders(state,month)};
   const planned=[];
-  for(let d=month+'-01';d<=endDate;d=monoDay(d,1)) if(route(d).length) planned.push(d);
+  for(let d=month+'-01';d<=endDate;d=monoDay(d,1)) if(calendarFraction(state.workCalendar,d)>0) planned.push(d);
   // A loaded order occupies that day's sales opportunity. Historical visit flags do not affect sales.
-  const workDates=planned.filter(d=>d>=today&&monoDay(d,ship)<=endDate);
-  const orderDates=workDates.filter(d=>!reports[d]);
+  const workDates=planned.filter(d=>d>=today&&shipmentDay(state.workCalendar,d,ship)<=endDate);
+  const orderDates=workDates.filter(d=>reports[d]?.stage!=='final');
   const shipments=Object.values(reports).filter(r=>validDate(r.date)&&r.date<=today).map(report=>{
-    const dispatch=monoDay(report.date,ship),reflected=monoDay(dispatch,lag),status=state.shipmentStatus?.[report.date]||'unknown';
+    const dispatch=shipmentDay(state.workCalendar,report.date,ship),reflected=monoDay(dispatch,lag),status=state.shipmentStatus?.[report.date]||'unknown';
     const excluded=state.monoIncluded?.[report.date]||status==='cancelled';
     const probable=!excluded&&status==='unknown'&&reflected<=asOf;
     return {report,dispatch,probable,pending:!excluded&&!probable};
@@ -6957,6 +7004,7 @@ function kpiProjection(state,today,route,horizon) {
   const inPeriod=shipments.filter(o=>o.dispatch.startsWith(month)&&o.dispatch<=endDate);
   const previous=state.detailPrevious?.period===detail.period?state.detailPrevious:null;
   let previousDate=previous?.dataAsOf||null;
+  const available=orderDates.reduce((sum,d)=>sum+calendarFraction(state.workCalendar,d),0);
   const items=detail.kpi.flatMap(k=>{
     const cat=kpiCategory(k.name);
     if(!cat||!Number.isFinite(k.fact)||!Number.isFinite(k.plan)) return [];
@@ -6973,15 +7021,17 @@ function kpiProjection(state,today,route,horizon) {
     const samples=[];
     for(let i=1;i<points.length;i++) {
       const before=points[i-1],after=points[i];
-      const n=planned.filter(d=>d>before.day&&d<=after.day).length;
+      const n=planned.filter(d=>d>before.day&&d<=after.day).reduce((sum,d)=>sum+calendarFraction(state.workCalendar,d),0);
       if(n) samples.push({days:n,delta:after.k.fact-before.k.fact});
     }
     const pace=salesPace(samples);
     const rate=pace.rate;
 
-    const days=orderDates.length,baseline=fact+pending;
+    const days=available,baseline=fact+pending;
+    const bookedToday=orderDates.includes(today)?Math.max(0,salesVolume(reports[today],cat)):0;
+    const future=r=>days ? r*(days-(orderDates.includes(today)?calendarFraction(state.workCalendar,today):0)) + (orderDates.includes(today)?Math.max(0,r*calendarFraction(state.workCalendar,today)-bookedToday):0) : 0;
     const estimable=(days===0 && planned.length>0)||samples.length>=2;
-    const monthLit=estimable?baseline+(rate??0)*days:null;
+    const monthLit=estimable?baseline+future(rate??0):null;
     const target=plan>0?plan*goal/100:null,left=target===null?null:Math.max(0,target-baseline);
     return [{cat,goal,plan,fact,now:pct(fact),previousFact:prior?.fact??null,previousPct,
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
@@ -6989,11 +7039,11 @@ function kpiProjection(state,today,route,horizon) {
       next:pct(fact+sum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
       days,rate,pace,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
-      low:estimable?pct(baseline+(days?(rate-pace.spread)*days:0)):null,
-      high:estimable?pct(baseline+(days?(rate+pace.spread)*days:0)):null,
+      low:estimable?pct(baseline+future(rate-pace.spread)):null,
+      high:estimable?pct(baseline+future(rate+pace.spread)):null,
       uncertain,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
   });
-  return {asOf,previousDate,today,tomorrow,endDate,workDates,days:orderDates.length,items};
+  return {asOf,previousDate,today,tomorrow,endDate,workDates,days:available,items};
 }
 
 function bindHomeAccordion(){
@@ -7020,7 +7070,7 @@ function chartUI() {
   const work=[];
   for(let i=1;i<=monthEnd;i++) {
     const d=month+'-'+String(i).padStart(2,'0');
-    if(routeRows(d).length) work.push(d);
+    if(calendarFraction(s.workCalendar,d)>0) work.push(d);
   }
   const goalPath=work.map((day,i)=>'L'+x(day)+' '+y(goalLit*(i+1)/work.length)).join(' ');
   const header='<div class="stocktop"><h3>Динамика KPI</h3><select aria-label="Месяц графика" onchange="s.chartMonth=this.value;save();render()">'+months.map(m=>'<option '+(m===month?'selected':'')+'>'+m+'</option>').join('')+'</select></div><div class="stockchips">'+['BEER','Flash','CSD','Lipton'].map(c=>'<button class="'+(cat===c?'selected':'')+'" onclick="s.chartCat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>';

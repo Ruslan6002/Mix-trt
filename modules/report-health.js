@@ -27,7 +27,9 @@ function reportHealth(state,now=new Date()) {
     const status=!exists?(expected?'Ожидается обновление':'Отсутствует'):
       !validDate(date)?'Дата неизвестна':age===null?'Ошибка':
       age>max?'Устаревший':expected&&age>0?'Ожидается обновление':'Актуальный';
-    return {key,name,date:validDate(date)?date:null,max,status,age};
+    const labels={detail:'Детализация KPI',fit:'Детализация KPI',monolit:'Monolit',stock:'Склад',price:'Прайс',debt:'Выписка ДЗ'};
+    const receipt=(state.salesImportLog||[]).findLast(r=>key==='clients'?/маршрут|клиент/i.test(r.type):r.type===labels[key]);
+    return {key,name,date:validDate(date)?date:null,receivedAt:receipt?.at||null,max,status,age};
   });
 }
 function timeAnomalies(state,now) {

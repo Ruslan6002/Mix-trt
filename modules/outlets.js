@@ -41,7 +41,7 @@ function routeIdentities(state) {
     clients=clients.map(c=>{
       if(c.localId)return c;
       const alias=outletAddressKey(c.a,c.b),id=String(c.kpiId||c.id||'');
-      const match=(id&&standalone.external.get(id)) || (c.b && available.alias.get(alias)===c && standalone.alias.get(alias));
+      const match=id && standalone.external.has(id) ? (available.external.get(id)===c && standalone.external.get(id)) : (c.b && available.alias.get(alias)===c && standalone.alias.get(alias));
       if(!match||used.has(match.localId)||(match.id&&id&&match.id!==id))return c;
       used.add(match.localId);
       return {...c,localId:match.localId,storageKey:match.storageKey,addressAliases:match.addressAliases};
@@ -56,7 +56,9 @@ function routeIdentities(state) {
     if(!r?.name)return;
     const alias=outletAddressKey(r.name,r.address),id=String(r.kpiId||r.id||'');
     const key=id?'external:'+id:alias;
-    if(official.local.has(r.localId)||official.external.get(id)||official.alias.get(alias)||register[key])return;
+    if(official.local.has(r.localId)||official.external.has(id)||(!id && official.alias.has(alias))||register[key])return;
+    const same=official.alias.get(alias);
+    if(same && !(id && (same.kpiId||same.id) && String(same.kpiId||same.id)!==id))return;
     register[key]={localId:crypto.randomUUID(),storageKey:alias,a:r.name,b:r.address||'',id,addressAliases:[alias]};
     changed=true;
   }
@@ -65,5 +67,31 @@ function routeIdentities(state) {
   for(const key of [...Object.keys(state.pointCoords||{}),...Object.keys(state.clientProfiles||{}),...(state.visitHistory||[]).map(v=>v.key)]){
     if(typeof key==='string' && key.includes('\u001f')){const [name,address]=key.split('\u001f');collect({name,address});}
   }
-  return changed?{...state,clients,routeOutlets:register}:state;
+  const next=changed?{...state,clients,routeOutlets:register}:state;
+  return linkOutletRecords(next);
+}
+
+function linkOutletRecords(state) {
+  const clients=state.clients||[];
+  const unique = new Map();
+  for(const row of [...clients,...Object.values(state.routeOutlets||{})]){
+    for(const key of [row.storageKey,...row.addressAliases||[],'local:'+row.localId]){
+      if(!key)continue;
+      unique.set(key,!unique.has(key)||unique.get(key)===row.localId?row.localId:null);
+    }
+  }
+  const changes={};
+  function link(row,key) {
+    const id=unique.get(key);
+    return row && id && !row.outletId ? {...row,outletId:id} : row;
+  }
+  for(const [field,key] of [['visitHistory','key'],['tasks','shop']]){
+    const rows=state[field];
+    if(rows?.some(row=>!row.outletId && unique.get(row[key])))changes[field]=rows.map(row=>link(row,row[key]));
+  }
+  if(state.activeVisit){
+    const active=link(state.activeVisit,state.activeVisit.key);
+    if(active!==state.activeVisit)changes.activeVisit=active;
+  }
+  return Object.keys(changes).length?{...state,...changes}:state;
 }

@@ -55,3 +55,26 @@ function outletPriority(history,fit,projection) {
   const rank=Math.min(2,reasons.length);
   return {rank,label:['Низкий','Средний','Высокий'][rank],reasons:reasons.length?reasons:['По сопоставимым снимкам нет признаков роста или ухудшения FIT']};
 }
+
+function priorityForOutlet(row, fit, history) {
+  const today = new Date().toLocaleDateString('sv-SE');
+  const result = outletPriority(history, fit, currentProjection(today));
+  const key = routeKey(row);
+  const recent = history.at(-1)?.[1];
+  if (result.rank >= 0) {
+    const skus = new Set([...recent.units.keys()].map(k => skuKey(k.split('\u001f')[0])));
+    const available = effectiveStock().some(r => r.qty > 0 && skus.has(skuKey(r.name)));
+    if (available) result.reasons.push('На складе есть SKU из истории этой точки');
+    if (s.tasks.some(t => !t.done && t.shop === key)) result.reasons.push('Есть открытая задача');
+    const completed = (s.visitHistory || []).some(v => !v.voided && v.key === key && v.day === today);
+    if (completed) result.reasons.push('Сегодня уже был визит');
+    result.rank = Math.min(2, Math.max(0, result.rank + Number(available) +
+      Number(s.tasks.some(t => !t.done && t.shop === key)) - Number(completed)));
+    result.label = ['Низкий','Средний','Высокий'][result.rank];
+  }
+  const name = row.name ?? row.a;
+  const unique = s.clients.filter(c => c.a === name).length === 1;
+  result.overdue = unique ? (s.debtReport?.items || []).filter(r => r.shop === name)
+    .reduce((sum,r) => sum + (r.overdue || 0), 0) : null;
+  return result;
+}

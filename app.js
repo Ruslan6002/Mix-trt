@@ -24,13 +24,7 @@ try {
   storageProblem =
     "Не удалось прочитать сохранённые данные. Исходная запись сохранена. Восстановите корректную резервную копию в разделе Ещё.";
 }
-function readUI() {
-  try {
-    return JSON.parse(sessionStorage.getItem("mix-ui") || "{}") || {};
-  } catch {
-    return {};
-  }
-}
+
 const restoredUI = readUI();
 let tab =
   Number.isInteger(restoredUI.tab) &&
@@ -68,31 +62,7 @@ const $ = (id) => document.getElementById(id),
         })[c],
     ),
   fmt = (x) => Number(x).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
-function save() {
-  projectionCache=null;
-  if (storageProblem) {
-    alert(storageProblem);
-    return false;
-  }
-  try {
-    if (localStorage.getItem("mix-v1") !== persistedRaw) {
-      alert(
-        "Данные изменились в другой вкладке. Обновите страницу перед сохранением, чтобы не перезаписать новую версию данных.",
-      );
-      return false;
-    }
-    const raw = JSON.stringify(s);
-    localStorage.setItem("mix-v1", raw);
-    persistedRaw = raw;
-    queueCheckpoint();
-    return true;
-  } catch {
-    alert(
-      "Не удалось сохранить данные: хранилище заполнено или недоступно. Экспортируйте резервную копию.",
-    );
-    return false;
-  }
-}
+
 function go(i) {
   if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
   rememberView();
@@ -139,12 +109,7 @@ function manualKpiUI() {
     '<button onclick="updateKpi()">Сохранить</button></details>';
 }
 var projectionCache=null;
-function currentProjection(today) {
-  if(projectionCache?.state===s && projectionCache.day===today)return projectionCache.value;
-  const value=kpiProjection(s,today,routeRows);
-  projectionCache={state:s,day:today,value};
-  return value;
-}
+
 function compactHomeUI() {
   const today = new Date().toLocaleDateString('sv-SE');
   const projection = currentProjection(today);
@@ -409,216 +374,7 @@ function detailPaste(e) {
 async function detailClipboard() {
   return contextualClipboard();
 }
-async function loadDetail(file, opened) {
-  const status = $("detailstatus");
-  if (status) status.textContent = "Читаю Excel…";
-  try {
-    const x = await import("./vendor/xlsx.mjs"),
-      sourceBytes = opened?.bytes || await checkedBytes(file),
-      w = opened?.book || x.read(sourceBytes, { type: "array" });
-    const read = (name) => {
-      if (!w.Sheets[name]) throw Error("Нет листа " + name);
-      let rows = [],
-        count = 0;
-      for (const [address, cell] of Object.entries(w.Sheets[name])) {
-        if (!/^[A-Z]+\d+$/.test(address)) continue;
-        if (++count > 500000) throw Error("Слишком большой лист");
-        const pos = x.utils.decode_cell(address);
-        if (pos.r > 20000 || pos.c > 500)
-          throw Error("Неподдерживаемый размер листа");
-        (rows[pos.r] ??= [])[pos.c] = cell.v;
-      }
-      return Array.from(rows, (r) => r || []);
-    };
-    const [a, v, m, b, f] = [
-        "Sheet1",
-        "Sheet2",
-        "Sheet3",
-        "Sheet4",
-        "Sheet5",
-      ].map(read),
-      norm = (v) =>
-        String(v ?? "")
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, " "),
-      num = (v) => typeof v === "number" && Number.isFinite(v);
-    const kh = a.findIndex((r) => norm(r[2]) === "kpi"),
-      sh = b.findIndex((r) => r.some((c) => norm(c) === "shop id")),
-      fh = f.findIndex(
-        (r) =>
-          r.some((c) => /^(код точки|shop id)$/i.test(norm(c))) &&
-          r.some((c) => /торговая точка|наименование тт/i.test(norm(c))),
-      );
-    if (kh < 0 || sh < 0 || fh < 0)
-      throw Error("Не найдены заголовки KPI, Shop Id или FIT");
-    const period =
-      a
-        .slice(0, kh)
-        .flat()
-        .map((v) => String(v ?? ""))
-        .join(" ")
-        .match(/\b(0[1-9]|1[0-2])\.(20\d{2})\b/)?.[0] || null;
-    if (!period) throw Error("Не определён период KPI");
-    const factCol = a[kh].findIndex((c) => norm(c) === "факт"),
-      planCol = a[kh].findIndex((c) => norm(c) === "план");
-    const kpi = ["BEER", "Flash", "CSD", "Lipton"].map((name) => {
-      const row = a
-        .slice(kh + 1)
-        .find(
-          (r) =>
-            norm(r[2]).includes(name.toLowerCase()) &&
-            num(r[factCol]) &&
-            num(r[planCol]),
-        );
-      if (!row || row[factCol] < 0 || row[planCol] < 0)
-        throw Error("Некорректный KPI " + name);
-      return { name, fact: row[factCol] * 10, plan: row[planCol] * 10 };
-    });
-    const visits = { plan: 0, fact: 0 };
-    for (const row of v)
-      if (row[4] && row[5] && num(row[7]) && num(row[8])) {
-        visits.plan += row[7];
-        visits.fact += row[8];
-      }
-    const summary = a.find((r) =>
-      /кол-во выполненных визитов/i.test(String(r[2])),
-    );
-    if (summary && num(summary[factCol]) && num(summary[planCol])) {
-      visits.monthPlan = visits.plan;
-      visits.fact = summary[factCol];
-      visits.plan = summary[planCol];
-    }
-    const km = m
-        .filter((r) => num(r[4]) && r[2])
-        .reduce((sum, r) => sum + r[4], 0),
-      headers = b[sh];
-    const idCol = headers.findIndex((c) => norm(c) === "shop id"),
-      nameCol = headers.findIndex((c) => /наименование тт/i.test(norm(c))),
-      matrixCol = headers.findIndex((c) => /код матрицы/i.test(norm(c))),
-      dateCol = headers.findIndex((c) => /дата визита/i.test(norm(c)));
-    if ([idCol, nameCol, matrixCol, dateCol].some((c) => c < 0))
-      throw Error("Неполные заголовки ассортимента");
-    const catalog = [
-        ...new Set(
-          headers
-            .slice(dateCol + 1, 135)
-            .map((c) => String(c || "").trim())
-            .filter(Boolean),
-        ),
-      ],
-      shops = new Map();
-    let current = null;
-    for (const row of b.slice(sh + 1)) {
-      if (row[idCol] && row[nameCol]) {
-        current = normalizeId(row[idCol]);
-        const existing = shops.get(current);
-        if (!existing)
-          shops.set(current, {
-            id: current,
-            name: String(row[nameCol]).trim(),
-            matrix: String(row[matrixCol] || "").trim(),
-            sku: [],
-            historical: true,
-          });
-        else if (!existing.matrix && row[matrixCol])
-          existing.matrix = String(row[matrixCol]).trim();
-      }
-      if (!current || !num(row[dateCol])) continue;
-      const t = shops.get(current);
-      for (let col = dateCol + 1; col < 135; col++) {
-        const name = String(headers[col] || "").trim();
-        if (name && num(row[col]) && row[col] > 0 && !t.sku.includes(name))
-          t.sku.push(name);
-      }
-    }
-    const flashGroups = [
-      ["Ultra", /flash.*ultra.*0[.,]4[35]/i],
-      [
-        "Classic",
-        /flash.*energy(?!.*(?:ultra|bubble|exotic|mojito|pomegranate|morning|night|peach)).*0[.,]4[35]/i,
-      ],
-      ["0,25", /flash.*0[.,]25/i],
-    ];
-    const fitHeaders = f[fh],
-      fitId = fitHeaders.findIndex((c) =>
-        /^(код точки|shop id)$/i.test(norm(c)),
-      ),
-      fitName = fitHeaders.findIndex((c) =>
-        /торговая точка|наименование тт/i.test(norm(c)),
-      ),
-      beerCol = fitHeaders.findIndex((c) => norm(c) === "total beer"),
-      nonCol = fitHeaders.findIndex((c) => norm(c) === "total nonalco");
 
-    const report = {
-      name: file.name,
-      period,
-      kpi,
-      visits,
-      km,
-      importedAt: new Date().toISOString(),
-      schemaVersion: 2,
-      skuCatalog: catalog,
-      shops: [...shops.values()].map((t) => ({
-        ...t,
-        missing: flashGroups
-          .filter(([, re]) => !t.sku.some((n) => re.test(n)))
-          .map(([name]) => name),
-      })),
-      fit: f
-        .slice(fh + 1)
-        .filter(
-          (r) => r[fitId] != null && String(r[fitId]).trim() && r[fitName],
-        )
-        .map((r) => ({
-          id: normalizeId(r[fitId]),
-          name: String(r[fitName]).trim(),
-          criterionHeaders: Array.from({ length: 21 }, (_, i) =>
-            String(fitHeaders[i + 7] || ""),
-          ),
-          criteria: Array.from({ length: 21 }, (_, i) =>
-            num(r[i + 7]) ? r[i + 7] : null,
-          ),
-          beer: num(r[beerCol]) ? r[beerCol] : null,
-          non: num(r[nonCol]) ? r[nonCol] : null,
-        })),
-    };
-    report.fitPending=!report.fit.length; report.assortmentPending=!report.shops.length;
-    let salesId = null;
-    report.shopSales = [];
-    for (const row of b.slice(sh + 1)) {
-      if (row[idCol] && row[nameCol]) salesId = normalizeId(row[idCol]);
-      if (!salesId || !num(row[dateCol])) continue;
-      const parsed = x.SSF.parse_date_code(row[dateCol]),
-        date = parsed
-          ? String(parsed.y).padStart(4, "0") +
-            "-" +
-            String(parsed.m).padStart(2, "0") +
-            "-" +
-            String(parsed.d).padStart(2, "0")
-          : null;
-      for (let col = dateCol + 1; col < 135; col++)
-        if (headers[col] && num(row[col]) && row[col] !== 0)
-          report.shopSales.push({
-            id: salesId,
-            date,
-            sku: String(headers[col]),
-            value: row[col],
-            unit: String(headers[col]).match(/(?:\(|\[|,\s*)(дал|л|шт\.?)(?:\)|\]|\s*$)/i)?.[1] || "ед. исходного отчёта (Sheet4)",
-          });
-    }
-    report.dataAsOf=workbookAsOf(w,x,period);
-    if(report.dataAsOf && !report.dataAsOf.startsWith(periodMonth(period)+"-")) report.dataAsOf=null;
-    report.sourceHash = await sha256(sourceBytes);
-    report.sheetData = normalizedWorkbook(w, x);
-    report.dataHash = await sha256(JSON.stringify(report.sheetData));
-
-    await acceptDetail(report);
-  } catch (e) {
-    salesImportFeedback("Ошибка: " + e.message);
-    if (!$(status?.id) && !$("salesImportStatus")) alert("Ошибка: " + e.message);
-  }
-}
 function chatUI() {
   return (
     "<section><h3>Передача в ChatGPT</h3><small>Выберите данные. Они не отправляются автоматически.</small>" +
@@ -695,62 +451,6 @@ async function shareChat() {
   }
 }
 
-async function importShortcut(manual = false, supplied) {
-  try {
-    const text =
-      supplied ??
-      (manual
-        ? $("shortcutpaste")?.value
-        : await navigator.clipboard.readText());
-    if (/<(?:html|table)\b/i.test(text || "")) return monoLoad(text);
-    const { bytes } = decodeShortcut(text);
-    await importDocument(
-      new File([bytes], "Вставленный отчёт", {
-        type: "application/octet-stream",
-      }),
-    );
-  } catch (e) {
-    const el = $("shortcutstatus") || $("stockstatus") || $("detailstatus");
-    if (el) el.textContent = "Ошибка: " + e.message;
-    else alert("Ошибка: " + e.message);
-  }
-}
-function decodeReportText(bytes) {
-  const prefix = new TextDecoder().decode(bytes.slice(0, 2048));
-  if (/charset\s*=\s*["']?windows-1251/i.test(prefix))
-    return new TextDecoder("windows-1251").decode(bytes);
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder("windows-1251").decode(bytes);
-  }
-}
-function salesImportFeedback(message) {
-  for (const id of ["salesImportStatus", "shortcutstatus", "detailstatus", "stockstatus", "shortcutAutoStatus", "priceImportStatus"]) {
-    const element = $(id);
-    if (element) element.textContent = message;
-  }
-  return message;
-}
-function appendImportLog(type,date,count,source='',changes=null,warnings=0) {
-  const history=s.salesImportLog||[],at=new Date().toISOString();
-  const iso=(date||'').replace(/^(\d\d)\.(\d\d)\.(\d{4})$/,'$3-$2-$1');
-  const period=validDate(iso)?iso.slice(0,7):null;
-  return [...history,{type,date:date||'',count,at,period,source,updatedAt:at,
-    revision:1+history.filter(x=>x.type===type && (x.period??null)===period).length,changes,warnings,errors:0}];
-
-}
-function salesImportLogUI() {
-  const entries = [...(s.salesImportLog || [])].reverse();
-  return entries.length ? '<details><summary>История загрузок · ' + entries.length + '</summary>' +
-    entries.map(row => '<p><b>' + esc(row.type) + '</b> · ' + esc(row.date || 'дата отчёта не указана') +
-      '<br><small>' + esc(new Date(row.at).toLocaleString("ru-RU")) + ' · строк ' + fmt(row.count) + (row.revision?' · версия '+row.revision+' · сохранён · ошибок 0 · предупреждений '+row.warnings:'')+'</small></p>').join('') + '</details>' : '';
-}
-function salesImportUI() {
-  return '<section><h2>Импорт</h2><label for="salesFile">Выбрать отчёт</label><input id="salesFile" type="file" accept=".xlsx,.xls,.html,.htm,.pdf,.csv,.txt,.json" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"><small>KPI, Monolit, остатки, прайс, ДЗ, матрицы и маршруты</small><p id="salesImportStatus" role="status"></p>' +
-    (s.lastImport ? '<button onclick="undoImport()">Отменить последний импорт</button>' : '') + salesImportLogUI() +
-    '<details><summary>Форматы таблиц</summary><p>Клиенты: Название;Адрес;ИП. Можно добавить столбец KPI ID и столбец День для недельного маршрута (Пн–Вс). Матрица: Матрица;Группа;SKU;Условие. Таблицы принимаются в CSV и Excel.</p></details></section>' + shortcutPanel();
-}
 function parseDebt(rows) {
   const title = rows.slice(0,10).flat().find(v=>/дебиторская задолженность по накладным/i.test(v));
   const head = rows.findIndex(row=>row.some(v=>/торговый агент/i.test(v)));
@@ -825,325 +525,18 @@ function selectDebtAgent(value) {
   const agents=[...new Set(s.debtReport.items.map(row=>row.agent))].sort((a,b)=>a.localeCompare(b,"ru"));
   if (commitState({...s,debtAgent:value===""?null:agents[Number(value)]})) render();
 }
-function tableCandidates(rows,name) {
-  const header=rows[0]?.map(v=>String(v??'').toLowerCase().trim())||[], candidates=[];
-  if(header.includes('sku')&&(header.includes('матрица')||header.includes('matrix')))
-    candidates.push({type:'Матрица FIT',load:()=>importReferenceMatrix(rows,name)});
-  if(header.includes('название')&&header.includes('адрес'))
-    candidates.push({type:'Клиенты',load:()=>importClientTable(rows)});
-  return candidates;
-}
-async function importCandidate(candidates) {
-  let index=0;
-  if(candidates.length>1){
-    const answer=prompt('Найдено несколько таблиц. Укажите номер для импорта:\n'+candidates.map((c,i)=>(i+1)+'. '+c.type+(c.sheet?' · '+c.sheet:'')).join('\n'),'');
-    if(answer===null)return salesImportFeedback('Импорт отменён');
-    index=Number(answer)-1;
-    if(!Number.isInteger(index)||!candidates[index])throw Error('Тип документа не выбран');
-  }
-  const result=await candidates[index].load();
-  return typeof result==='string'?salesImportFeedback(result):result;
-}
-function sniffTable(rows,name) {
-  const candidates=tableCandidates(rows,name);
-  return candidates.length?importCandidate(candidates):null;
-}
-async function importDocument(file, debtOnly = false) {
-  if(file.size>25*1024*1024 && file.size<=100*1024*1024 && file.slice && /^\s*\{/.test(await file.slice(0,512).text()))return restoreMix(file);
-  const bytes = new Uint8Array(await checkedBytes(file));
-  const prefix = new TextDecoder().decode(bytes.slice(0, 1024));
-  const name = file.name || "Отчёт";
-  if (/^\s*%PDF-/.test(prefix.replace(/^﻿/, ""))) {
-    const lines = await pricePdfLines(bytes);
-    if (parsePricePDF(lines)) return savePricePDF(lines,name);
-    return loadStock(file, lines);
-  }
-  if ((bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4) ||
-      (bytes[0] === 208 && bytes[1] === 207 && bytes[2] === 17 && bytes[3] === 224)) {
-    const x = await import("./vendor/xlsx.mjs"), book = x.read(bytes, {type: "array"});
-    const candidates=[];
-    if (!debtOnly && ["Sheet1","Sheet2","Sheet3","Sheet4","Sheet5"].every(key => book.Sheets[key])) {
-      const kpiHeader=Object.entries(book.Sheets.Sheet1).some(([addr,cell])=>/^C\d+$/.test(addr)&&String(cell.v).trim().toLowerCase()==='kpi');
-      if(kpiHeader)candidates.push({type:'Детализация KPI',load:()=>loadDetail(file,{book,bytes})});
-    }
-    for (const key of book.SheetNames) {
-      const sheet = book.Sheets[key], range = sheet["!ref"] && x.utils.decode_range(sheet["!ref"]);
-      if (!range || range.e.r > 10000 || range.e.c > 40) continue;
-      const rows = x.utils.sheet_to_json(sheet,{header:1,defval:"",blankrows:false,raw:false});
-      if (rows.slice(0,10).some(row => /дебиторская задолженность по накладным/i.test(row.join(" ")))) {
-        candidates.push({type:"Выписка ДЗ",sheet:key,load:async()=>{
-        const report = parseDebt(x.utils.sheet_to_json(sheet,{header:1,defval:"",blankrows:false}));
-        if (!contentSame(s.debtReport || null,report)) {
-          const lastImport = await stashImportUndo(importUndoState(["debtReport","salesImportLog"]));
-          if (!commitState({...s, debtReport:report, lastImport, salesImportLog:appendImportLog("Выписка ДЗ",report.date,report.items.length,name)})) throw Error("Выписка не сохранена");
-        }
-        go(16);
-        return salesImportFeedback("Выписка ДЗ · накладных "+report.items.length);
-        }});
-      }
-      if (debtOnly) continue;
-      const priceRows = parsePriceTable(rows);
-      if (priceRows)candidates.push({type:"Прайс",sheet:key,load:()=>savePriceRows(priceRows,name)});
-      candidates.push(...tableCandidates(rows,name).map(c=>({...c,sheet:key})));
-    }
-    if(candidates.length)return importCandidate(candidates);
-    if (debtOnly) throw Error("В Excel не найдена выписка ДЗ по накладным");
-    throw Error("Не найдены листы детализации, таблица клиентов или матрица FIT");
-  }
-  const text = decodeReportText(bytes);
-  if (/^\s*\{/.test(text)) {
-    const json=JSON.parse(text);
-    if(Array.isArray(json.kpi)&&Array.isArray(json.clients)&&Array.isArray(json.tasks))return restoreMix(file);
-    if(json.type==='mix-fit-photos-v1')return fitPhotosImport(file);
-    throw Error('Неподдерживаемый документ JSON');
-  }
-  if (/<(?:html|table)\b/i.test(text)) return monoLoad(text);
-  if (shortcutCandidate(text)) return importShortcut(true, text);
-  if (text.includes(";") || /\.csv$/i.test(name)) {
-    const table = readDelimited(text), result = sniffTable(table,name);
-    if (result !== null) return salesImportFeedback(await result);
-    if (table.every(row=>row.length>=2 && row.length<=3 && row[0])) {
-      if(confirm('Таблица без заголовков. Импортировать как клиентскую базу (название, адрес, ИП)?'))return salesImportFeedback(await importClientTable(table,true));
-      return salesImportFeedback('Импорт таблицы отменён');
-    }
-  }
-  const lines = text.split(/\r?\n/);
-  if (parseStock(lines).length) return loadStock(file,lines);
-  throw Error("Не удалось определить тип файла");
-}
+
 let pendingFileImport = Promise.resolve();
-function importSelected(file) {
-  const execute = async () => {
-    try {
-      salesImportFeedback("Читаю отчёт…");
-      return await importDocument(file);
-    } catch (e) {
-      const message = "Ошибка: " + e.message;
-      if (!$("salesImportStatus") && !$("stockstatus") && !$("detailstatus") && !$("shortcutAutoStatus")) alert(message);
-      salesImportFeedback(message);
-    }
-  };
-  pendingFileImport = pendingFileImport.then(execute,execute);
-  return pendingFileImport;
-}
-function contextualPaste(e) {
-  const file = Array.from(e.clipboardData.files || [])[0];
-  const text = e.clipboardData.getData("text/plain");
-  if (!file && !text) return;
-  e.preventDefault();
-  return file ? importSelected(file) : importText(text);
-}
-function importText(text) {
-  if (/<(?:html|table)\b/i.test(text)) return monoLoad(text);
-  return importSelected(
-    new File([text], "Вставленный текст.txt", { type: "text/plain" }),
-  );
-}
-async function contextualClipboard() {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (text.trim()) return importText(text);
-  } catch {}
-  try {
-    for (const item of await navigator.clipboard.read()) {
-      for (const type of item.types) {
-        if (!/pdf|sheet|excel|text\//.test(type)) continue;
-        const blob = await item.getType(type);
-        return importSelected(new File([blob], "Буфер", { type }));
-      }
-    }
-    throw Error();
-  } catch {
-    alert(
-      "Вставьте содержимое в поле или выберите файл: Safari ограничивает доступ к буферу.",
-    );
-  }
-}
-function stockAlert() {
-  if (!s.stockReport)
-    return '<section><h3>Склад</h3><button onclick="go(4)">Загрузить остатки</button></section>';
-  let f = stockPrefs(),
-    rows = stockBase()
-      .filter((r) => stockLevel(r) !== "sufficient")
-      .sort((a, b) => a.qty / a.pack - b.qty / b.pack);
-  return (
-    '<section class="stockalert"><h3>Дефицит на складе</h3><small>' +
-    esc(s.stockReport.name) +
-    "</small>" +
-    [
-      ["FLASH", "Flash"],
-      ["CSD", "Pepsi / 7UP / Mirinda"],
-      ["LIPTON", "Lipton"],
-      ["BEER", "Пиво"],
-    ]
-      .map(([k, n]) => {
-        let rr = rows.filter((r) => r.cat === k);
-        return (
-          '<div class="stockgroup"><div class="stocktop"><b>' +
-          n +
-          "</b><small>" +
-          rr.length +
-          " поз.</small></div>" +
-          (rr.length
-            ? rr
-                .slice(0, 3)
-                .map(
-                  (r) =>
-                    '<div class="alertrow"><span style="color:' +
-                    (stockLevel(r) === "low" ? "#f4c36b" : "#ff929b") +
-                    '">●</span><span>' +
-                    esc(r.name) +
-                    "</span><strong>" +
-                    (r.qty === 0
-                      ? "Нет"
-                      : Math.floor(r.qty / r.pack) +
-                        " уп. · " +
-                        fmt(r.qty) +
-                        " шт.") +
-                    "</strong></div>",
-                )
-                .join("") +
-              "<button onclick=\"openShortage('" +
-              k +
-              "')\">Все позиции · " +
-              rr.length +
-              "</button>"
-            : '<small style="color:#66d5ac">Дефицита нет</small>') +
-          "</div>"
-        );
-      })
-      .join("") +
-    "</section>"
-  );
-}
+
 function openShortage(cat = "Все") {
   stockQuery = "";
   s.stockFilters = { ...stockPrefs(), cat: cat, mode: "shortage", sort: "asc" };
   save();
   go(4);
 }
-function stockPrefs() {
-  return {
-    limit: 30,
-    cat: "Все",
-    keg: false,
-    bib: false,
-    dup: false,
-    dis: true,
-    mode: "all",
-    sort: "brand",
-    ...s.stockFilters,
-    ...(s.stockFilters?.revision === 3
-      ? {}
-      : { limit: 30, mode: "all", sort: "brand", keg: true, bib: true }),
-    revision: 3,
-  };
-}
-let stockQuery = "";
-function stockUI() {
-  let f = stockPrefs(),
-    report = s.stockReport;
-  return (
-    '<div class="pagehead">Склад</div><section><small>Последний отчёт</small><h3>' +
-    esc(report?.name || "Нет отчёта") +
-    "</h3>" +
-    (report
-      ? "<small>Загружено: " +
-        esc(new Date(report.date).toLocaleString("ru-RU")) +
-        " · " +
-        report.rows.length +
-        " позиций</small>"
-      : "") +
-    "<details " +
-    (report ? "" : "open") +
-    '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
-    stockExclusionEditor() +
-    excludedStockUI() +
-    stockChanges() +
-    '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
-    esc(stockQuery) +
-    '" oninput="stockQuery=this.value;refreshStock()"><div class="stockchips">' +
-    ["Все", "FLASH", "CSD", "BEER", "LIPTON", "KEG", "BIB"]
-      .map(
-        (x) =>
-          '<button data-cat="' +
-          x +
-          '" class="' +
-          (x === f.cat ? "selected" : "") +
-          "\" onclick=\"stockSet('cat','" +
-          x +
-          "')\">" +
-          x +
-          "</button>",
-      )
-      .join("") +
-    '</div><div class="stockchips">' +
-    [
-      ["shortage", "Дефицит"],
-      ["all", "Все товары"],
-      ["available", "В наличии"],
-      ["critical", "Критично"],
-      ["low", "Мало"],
-      ["sufficient", "Достаточно"],
-      ["zero", "Нет"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<button data-mode="' +
-          k +
-          '" class="' +
-          (k === f.mode ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\">" +
-          n +
-          "</button>",
-      )
-      .join("") +
-    '</div><label>Сортировка</label><select id="stocksort" onchange="stockSet(\'sort\',this.value)">' +
-    [
-      ["brand", "По категориям и брендам"],
-      ["name", "По названию"],
-      ["asc", "Сначала мало"],
-      ["desc", "Сначала много"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<option value="' +
-          k +
-          '" ' +
-          (f.sort === k ? "selected" : "") +
-          ">" +
-          n +
-          "</option>",
-      )
-      .join("") +
-    '</select><details><summary>Дополнительные фильтры</summary><label>Малый остаток — менее упаковок</label><input type="number" min="1" value="' +
-    f.limit +
-    '" onchange="stockSet(\'limit\',Math.max(1,+this.value))">' +
-    [
-      ["keg", "Показывать кеги"],
-      ["bib", "Показывать БИБ"],
 
-      ["dis", "Скрывать снятые Flash"],
-    ]
-      .map(
-        ([k, t]) =>
-          '<label style="display:block"><input style="width:auto" type="checkbox" ' +
-          (f[k] ? "checked" : "") +
-          " onchange=\"stockSet('" +
-          k +
-          "',this.checked)\"> " +
-          t +
-          "</label>",
-      )
-      .join("") +
-    '</details><button onclick="copyStock()">Копировать выбранный список</button></section><div id="stockresults">' +
-    stockResults() +
-    "</div>"
-  );
-}
+let stockQuery = "";
+
 function stockSet(k, v) {
   s.stockFilters = { ...stockPrefs(), [k]: v };
   save();
@@ -1187,262 +580,10 @@ function stockAliases(rows) {
     );
   });
 }
-function stockBase() {
-  let f = stockPrefs();
-  return effectiveStock()
-    .filter(
-      (r) =>
-        (f.keg || !r.keg) &&
-        (f.bib || !r.bib) &&
-        (!f.dis || !productInfo(r.name).discontinued),
-    )
-    .map((r) => ({ ...r, cat: r.bib ? "BIB" : r.keg ? "KEG" : r.cat }));
-}
-function stockChanges() {
-  const history = s.stockHistory || [],
-    current = s.stockReport;
-  if (!current) return "";
-  const reports = history.length
-    ? history
-    : s.stockPrevious
-      ? [s.stockPrevious]
-      : [];
-  if (!reports.length) return "";
-  const idx = Math.min(
-      stockCompareIndex ?? reports.length - 1,
-      reports.length - 1,
-    ),
-    old = reports[idx];
-  const key = (r) =>
-    r.name.toLowerCase().replace(/,/g, ".").replace(/\s+/g, " ").trim();
-  const a = new Map(old.rows.map((r) => [key(r), r])),
-    b = new Map(current.rows.map((r) => [key(r), r]));
-  const changes = [];
-  for (const [k, r] of b) {
-    const p = a.get(k);
-    if (!p) changes.push([r, "Новая строка · " + fmt(r.qty) + " шт."]);
-    else if (r.qty !== p.qty) {
-      const d = r.qty - p.qty;
-      changes.push([
-        r,
-        (d > 0 ? "+" : "") +
-          fmt(d) +
-          " шт. · " +
-          (d > 0 ? "+" : "−") +
-          Math.floor(Math.abs(d) / r.pack) +
-          " уп. + " +
-          fmt(Math.abs(d) % r.pack) +
-          " шт.",
-      ]);
-    }
-  }
-  for (const [k, r] of a)
-    if (!b.has(k))
-      changes.push([r, "Нет строки в новом отчёте · остаток неизвестен"]);
-  return (
-    '<section><h3>История остатков</h3><label>Сравнить с отчётом</label><select onchange="stockCompareIndex=+this.value;refreshStock()">' +
-    reports
-      .map(
-        (r, i) =>
-          '<option value="' +
-          i +
-          '" ' +
-          (i === idx ? "selected" : "") +
-          ">" +
-          esc(r.name) +
-          " · " +
-          esc(new Date(r.date).toLocaleString("ru-RU")) +
-          "</option>",
-      )
-      .join("") +
-    "</select><details><summary>Изменения: " +
-    changes.length +
-    "</summary>" +
-    changes
-      .map(
-        ([r, t]) =>
-          '<div class="task">' +
-          esc(r.name) +
-          "<br><small>" +
-          esc(t) +
-          "</small></div>",
-      )
-      .join("") +
-    "</details><small>Рост остатка не доказывает поступление, снижение не доказывает продажу.</small></section>"
-  );
-}
+
+
 let stockCompareIndex = null;
-function stockSummary() {
-  let f = stockPrefs(),
-    rows = stockBase().filter((r) => f.cat === "Все" || r.cat === f.cat);
-  return (
-    '<div class="grid stockstats">' +
-    [
-      ["all", "Позиций", rows.length],
-      ["available", "В наличии", rows.filter((r) => r.qty > 0).length],
-      ["low", "Мало", rows.filter((r) => stockLevel(r) === "low").length],
-      [
-        "critical",
-        "Критично",
-        rows.filter((r) => stockLevel(r) === "critical").length,
-      ],
-      ["zero", "Нет", rows.filter((r) => r.qty === 0).length],
-    ]
-      .map(
-        ([k, n, v]) =>
-          '<button class="stat ' +
-          (f.mode === k ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\"><small>" +
-          n +
-          "</small><strong>" +
-          v +
-          "</strong></button>",
-      )
-      .join("") +
-    "</div>"
-  );
-}
-function filteredStock() {
-  let f = stockPrefs(),
-    q = stockQuery.toLowerCase().replace(/,/g, ".").trim(),
-    rows = stockBase().filter(
-      (r) =>
-        (f.cat === "Все" || r.cat === f.cat) &&
-        q.split(/\s+/).every(token => r.name.toLowerCase().replace(/,/g, ".").includes(token)) &&
-        (f.mode === "all" ||
-          (f.mode === "shortage" && stockLevel(r) !== "sufficient") ||
-          (f.mode === "available" && r.qty > 0) ||
-          (["critical", "low", "sufficient"].includes(f.mode) &&
-            stockLevel(r) === f.mode) ||
-          (f.mode === "zero" && r.qty === 0)),
-    );
-  return rows.sort((a, b) =>
-    f.sort === "asc"
-      ? a.qty / a.pack - b.qty / b.pack
-      : f.sort === "desc"
-        ? b.qty / b.pack - a.qty / a.pack
-        : a.name.localeCompare(b.name, "ru"),
-  );
-}
-function stockResults() {
-  if (!s.stockReport) return "<section>Загрузите отчёт</section>";
-  let f = stockPrefs(),
-    rows = filteredStock(),
-    prev = new Map((s.stockPrevious?.rows || []).map((r) => [r.name, r.qty]));
-  let last = "";
-  if (f.sort === "brand") rows.sort(
-    (a, b) =>
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(a.cat) -
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(b.cat),
-  );
-  return (
-    "<p><small>Найдено: " +
-    rows.length +
-    "</small></p>" +
-    rows
-      .map((r) => {
-        let low = stockLevel(r) !== "sufficient",
-          tone = ["zero", "critical"].includes(stockLevel(r))
-            ? "#ff929b"
-            : low
-              ? "#f4c36b"
-              : "#66d5ac",
-          delta = prev.has(r.name) ? r.qty - prev.get(r.name) : null;
-        let heading =
-          f.sort === "brand" && last !== r.cat
-            ? '<h3 class="stockheading">' +
-              ({
-                FLASH: "Flash",
-                CSD: "Pepsi / 7UP / Mirinda",
-                LIPTON: "Lipton",
-                BEER: "Пиво",
-                KEG: "Кеги",
-                BIB: "Сиропы BIB",
-              }[r.cat] || r.cat) +
-              "</h3>"
-            : "";
-        last = r.cat;
-        return (
-          heading +
-          '<section class="stockitem"><div class="stocktop"><small>' +
-          esc(r.cat) +
-          '</small><small style="color:' +
-          tone +
-          '">' +
-          (r.qty === 0
-            ? "Нет в наличии"
-            : low
-              ? Math.floor(r.qty / r.pack) === 0
-                ? "Критический остаток"
-                : "Малый остаток"
-              : "В наличии") +
-          "</small></div><b>" +
-          esc(r.name) +
-          '</b><button onclick="excludeStock(' +
-          s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
-          ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
-          fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
-          "</strong><small> " +
-          (r.keg ? "кег" : r.cat === "BIB" ? "BIB" : "уп.") +
-          "</small></div>" +
-          (r.keg || r.cat === "BIB"
-            ? ""
-            : "<div><strong>" +
-              fmt(r.qty % r.pack) +
-              "</strong><small> шт. россыпью</small></div>") +
-          "</div><small>" +
-          (r.keg || r.cat === "BIB" ? "" : r.pack + " шт. в упаковке") +
-          (delta === null
-            ? ""
-            : " · Δ " +
-              (delta > 0 ? "+" : "") +
-              fmt(delta) +
-              (r.keg ? " кег" : r.cat === "BIB" ? " BIB" : " шт.")) +
-          "</small></section>"
-        );
-      })
-      .join("") +
-    (rows.length
-      ? ""
-      : "<section>Нет товаров по выбранным фильтрам</section>") +
-    "<small>Пустое количество в строке товара считается нулём. Отсутствующие строки не считаются нулевыми.</small>"
-  );
-}
-function parseStock(lines) {
-  const rows = [],
-    seen = new Set();
-  for (const line of lines) {
-    const m = line
-      .trim()
-      .match(
-        /^(.*?),\s*(бан|бут\.?|кега|кег|шт\.?|can|bottle)(?:\s+(-?[\d \u00a0\u202f]+)(?:[,.](\d{1,3}))?)?\s*$/i,
-      );
-    if (!m) continue;
-    const name = m[1].trim(),
-      info = productInfo(name),
-      qty = m[3]
-        ? Number(m[3].replace(/\s/g, "")) + (m[4] ? Number("0." + m[4]) : 0)
-        : 0;
-    if (!Number.isFinite(qty) || qty < 0 || info.pack < 1)
-      throw Error("Некорректное количество товара");
-    const row = {
-      name,
-      qty,
-      pack: info.pack,
-      cat: info.cat,
-      keg: /кег|keg/i.test(m[2]) || info.keg,
-      bib: info.bib,
-      volume: info.volume,
-    };
-    row.id = stockKey(row);
-    if (seen.has(row.id)) throw Error("Повторяющаяся строка товара в отчёте");
-    seen.add(row.id);
-    rows.push(row);
-  }
-  return rows;
-}
+
 function stockSignature(rows) {
   return JSON.stringify(
     rows
@@ -1450,41 +591,7 @@ function stockSignature(rows) {
       .sort((a, b) => a[0].localeCompare(b[0])),
   );
 }
-async function loadStock(file, providedLines) {
-  try {
-    let lines = providedLines;
-    if (!lines) {
-      const bytes = await checkedBytes(file);
-      lines = /\.pdf$/i.test(file.name) || file.type === "application/pdf"
-        ? await pricePdfLines(bytes)
-        : decodeReportText(new Uint8Array(bytes)).split(/\r?\n/);
-    }
-    const rows = parseStock(lines);
-    if (!rows.length) throw Error("Не найдены строки складских остатков");
-    const contentDate=lines.slice(0,30).join(' ').match(/(?:остатки на|по состоянию на|дата отч[её]та)\s*:?\s*(\d{2})\.(\d{2})\.(20\d{2})/i);
-    const dm = contentDate || file.name.match(/(\d{2})\.(\d{2})\.(20\d{2})/);
-    const date = dm && [dm[3],dm[2],dm[1]].join("-");
-    const sourceDate = date && validDate(date) ? date : null;
-    const same = s.stockReport && stockSignature(s.stockReport.rows) === stockSignature(rows);
-    if (same && (!sourceDate || sourceDate === s.stockReport.sourceDate))
-      return salesImportFeedback("Этот складской отчёт уже загружен · " + rows.length + " позиций");
-    if (sourceDate && s.stockReport?.sourceDate && sourceDate < s.stockReport.sourceDate &&
-        !confirm("Дата склада раньше текущего отчёта. Заменить остатки?"))
-      return salesImportFeedback("Загрузка отменена. Текущие остатки сохранены.");
-    const report = { name:file.name, rows, date:new Date().toISOString(), sourceDate };
-    const lastImport = await stashImportUndo(importUndoState(["stockReport","stockHistory","stockPrevious","salesImportLog"]));
-    if (!commitState({...s, lastImport, stockReport:report,
-        stockPrevious:s.stockReport || s.stockPrevious,
-        stockHistory:s.stockReport ? [...(s.stockHistory || []),s.stockReport] : (s.stockHistory || []),
-        salesImportLog:appendImportLog("Склад",sourceDate,rows.length,file.name)})) throw Error("Импорт не сохранён");
-    render();
-    return salesImportFeedback("Склад · " + (sourceDate || "дата отчёта не указана") + " · Распознано позиций: " + rows.length);
-  } catch (e) {
-    const message = "Ошибка: " + e.message;
-    if (!$("stockstatus") && !$("salesImportStatus")) alert(message);
-    return salesImportFeedback(message);
-  }
-}
+
 function stockPaste(e) {
   return contextualPaste(e);
 }
@@ -1583,18 +690,7 @@ async function readClipboard() {
     );
   }
 }
-function docDB() {
-  return new Promise((ok, no) => {
-    let r = indexedDB.open("mix-documents", 1);
-    r.onupgradeneeded = () =>
-      r.result.createObjectStore("files", {
-        keyPath: "id",
-        autoIncrement: true,
-      });
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
-  });
-}
+
 async function uploadDocs(incoming) {
   let files = incoming || Array.from($("docfile").files),
     type = $("doctype").value;
@@ -1694,46 +790,15 @@ let clientEditIndex =
   s.clients[restoredUI.client]?.a === restoredUI.clientName
     ? restoredUI.client
     : null;
-function clientOpen(i) {
-  clientEditIndex = i;
-  render();
-  window.scrollTo(0, 0);
-}
-function clientSettings() {
-  const c = s.clients[clientEditIndex];
-  return pointCardUI({name:c.a,address:c.b,localId:c.localId,id:c.kpiId || c.id},null);
-}
-function clientRows(q) {
-  return (
-    s.clients
-      .map((r, i) => ({ r, i }))
-      .filter(({ r }) =>
-        (r.a + " " + r.b).toLowerCase().includes(q.toLowerCase()),
-      )
-      .map(
-        ({ r, i }) =>
-          '<div class="task"><b>' +
-          esc(r.a) +
-          "</b><br>" +
-          esc(r.b) +
-          '<br><button onclick="clientOpen(' +
-          i +
-          ")\">Настройки точки</button> <button onclick=\"del('clients'," +
-          i +
-          ')">Удалить</button></div>',
-      )
-      .join("") || "Нет записей"
-  );
-}
-function filterClients(q) {
-  $("clientlist").innerHTML = clientRows(q);
-}
+
 function readDelimited(text) {
   const rows = [];
   let row = [],
     cell = "",
     quoted = false;
   text = text.replace(/^\uFEFF/, "");
+  const header=text.split(/\r?\n/,1)[0];
+  const delimiter=header.includes(";")?";":header.includes("\t")?"\t":",";
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === '"') {
@@ -1741,10 +806,10 @@ function readDelimited(text) {
         cell += '"';
         i++;
       } else quoted = !quoted;
-    } else if (!quoted && (c === ";" || c === "\n" || c === "\r")) {
+    } else if (!quoted && (c === delimiter || c === "\n" || c === "\r")) {
       row.push(cell.trim());
       cell = "";
-      if (c !== ";") {
+      if (c !== delimiter) {
         if (row.some(Boolean)) rows.push(row);
         row = [];
         if (c === "\r" && text[i + 1] === "\n") i++;
@@ -1780,10 +845,12 @@ async function importClientTable(table, headerless = false) {
     throw Error("Проверьте таблицу клиентов: Название;Адрес;ИП");
   const clients = s.clients.map(c => ({...c})), days = {};
   const key = row => row.a.trim().toLowerCase() + "\u001f" + row.b.trim().toLowerCase();
-  const byKey = new Map(clients.map(c => [key(c),c]));
+  const byKey = new Map();
+  for(const c of clients)byKey.set(key(c),byKey.has(key(c))?null:c);
   for (const row of data) {
     const a = row[nameCol].trim(), b = (row[addressCol] || "").trim() + (row[ipCol]?.trim() ? " · " + row[ipCol].trim() : ""),
       id = String(row[idCol] || "").trim(), candidate = {a,b};
+    if(byKey.has(key(candidate)) && !byKey.get(key(candidate)))throw Error("Неоднозначная точка в базе: "+a+" · "+b);
     let client = byKey.get(key(candidate));
     if (client?.id && id && String(client.id) !== id) throw Error("Для одной точки указаны разные KPI ID");
     if (id && clients.some(c => String(c.id) === id && key(c) !== key(candidate))) throw Error("KPI ID относится к разным точкам");
@@ -1831,6 +898,7 @@ function addTask() {
   if (!$("task").value.trim()) return;
   s.tasks.push({
     name: $("task").value,
+    outletId:$("taskShop")?.value ? s.clients[+$("taskShop").value]?.localId : undefined,
     shop:
       $("taskShop")?.value !== "" && s.clients[+$("taskShop")?.value]
         ? routeKey({
@@ -1875,32 +943,6 @@ function addRow(k) {
   save();
   render();
 }
-async function backupFile(compact=false) {
-  rememberView(); persistUI();
-  const state={...s};
-  if(compact) delete state.fitGuidePhotos;
-  const documents=await exportDocuments(compact);
-  const payload={...state,backupVersion:3,appVersion:APP_VERSION,uiState:readUI(),documents,
-    backupMode:compact?'compact':'full'};
-  const raw=JSON.stringify(payload);
-  if(new Blob([raw]).size+128>100*1024*1024) throw Error('Копия превышает 100 МБ. Попробуйте компактную копию.');
-  payload.integrity=await sha256(raw);
-  return new File([JSON.stringify(payload)],'MIX-'+(compact?'compact':'full')+'-'+new Date().toLocaleDateString('sv-SE')+'-v'+APP_VERSION+'.json',{type:'application/json'});
-}
-async function backup(compact=false,share=false) {
-  try {
-    const file=await backupFile(compact);
-    if(share && navigator.canShare?.({files:[file]})) {
-      await navigator.share({files:[file],title:'Резервная копия MIX'});
-      commitState({...s,lastBackupShared:new Date().toISOString()});
-    } else {
-      const link=document.createElement('a');
-      link.href=URL.createObjectURL(file);link.download=file.name;link.click();
-      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-      commitState({...s,lastBackupDownload:new Date().toISOString()});
-    }
-  } catch(e) {if(e.name!=='AbortError') alert('Не удалось экспортировать копию: '+e.message);}
-}
 
 function closeMonthUI() {
   return '<section><details><summary>Закрытие месяца</summary><p>Сохранить текущие показатели за '+esc(s.activeMonth)+' в архив. Исправленные отчёты можно загрузить позже.</p><button onclick="archiveCurrentMonth()">Сохранить итог месяца</button></details></section>';
@@ -1930,60 +972,11 @@ function routeDate() {
   return s.routeDay || new Date().toLocaleDateString("sv-SE");
 }
 var indexedClients, indexedRoutes, currentOutletIndex;
-function linkedOutlet(r) {
-  if(indexedClients!==s.clients || indexedRoutes!==s.routeOutlets || !currentOutletIndex) {
-    const standalone=Object.values(s.routeOutlets||{});
-    currentOutletIndex=outletIndex(s.clients);
-    const routes=outletIndex(standalone);
-    for(const field of ["local","external","alias"]) for(const [key,value] of routes[field]) if(!currentOutletIndex[field].has(key))currentOutletIndex[field].set(key,value);
-    indexedRoutes=s.routeOutlets;
-    indexedClients=s.clients;
-  }
-  const idx=currentOutletIndex, id=String(r.kpiId||r.id||'');
-  return idx.local.get(r.localId) || (id && idx.external.has(id)?idx.external.get(id):
-    idx.alias.get(outletAddressKey(r.name??r.a,r.address??r.b)));
-}
-function routeKey(r) {
-  return linkedOutlet(r)?.storageKey || outletAddressKey(r.name,r.address);
-}
-function routeRows(day) {
-  if (s.routes?.[day]) return s.routes[day];
-  return (s.weekRoute?.[new Date(day + "T12:00:00").getDay()] || []).map((x) =>
-    typeof x === "string" ? { name: x } : { ...x },
-  );
-}
+
 function routeScope() {
   return $("routeScope")?.value === "week";
 }
-function routeSearch(q) {
-  const rows = routeRows(routeDate()),
-    v = q.toLowerCase().trim();
-  return (
-    s.clients
-      .map((r, i) => ({ r, i }))
-      .filter(
-        ({ r }) =>
-          !rows.some(
-            (x) =>
-              routeKey(x) === routeKey({ name: r.a, address: r.b }) ||
-              (!x.address &&
-                x.name === r.a &&
-                s.clients.filter((y) => y.a === r.a).length === 1),
-          ) && (r.a + " " + r.b).toLowerCase().includes(v),
-      )
-      .map(
-        ({ r, i }) =>
-          '<div class="task"><b>' +
-          esc(r.a) +
-          "</b><br><small>" +
-          esc(r.b) +
-          '</small><br><button onclick="routeAdd(' +
-          i +
-          ')">Добавить</button></div>',
-      )
-      .join("") || "<small>Нет доступных точек.</small>"
-  );
-}
+
 function routePicker() {
   return (
     '<details id="routeEditor"><summary>Добавить или удалить ТТ</summary><label>Область изменения</label><select id="routeScope"><option value="day">Только выбранная дата</option><option value="week">Каждую неделю в этот день</option></select><h3>Уже в маршруте</h3>' +
@@ -2004,48 +997,7 @@ function routePicker() {
     "</div></details>"
   );
 }
-function routeChange(row, remove, weekly) {
-  if (remove && visitCurrent()?.key === routeKey(row))
-    return alert("Завершите визит перед удалением точки из маршрута");
-  let day = routeDate(),
-    dow = new Date(day + "T12:00:00").getDay(),
-    key = routeKey(row),
-    change = (arr) => {
-      let a = arr.map((x) => (typeof x === "string" ? { name: x } : x));
-      let match = (x) => routeKey(x) === key;
-      return remove
-        ? a.filter((x) => !match(x))
-        : a.some(match)
-          ? a
-          : [...a, { name: row.name, address: row.address || "",localId:row.localId }];
-    };
-  s.routes ??= {};
-  if (weekly) {
-    s.weekRoute ??= {};
-    s.weekRoute[dow] = change(s.weekRoute[dow] || []);
-    if (
-      s.routes[day] &&
-      day >= new Date().toLocaleDateString("sv-SE") &&
-      !s.closedDays?.[day] &&
-      !s.routes[day].some(donePoint)
-    )
-      s.routes[day] = change(s.routes[day]);
-    for (const date of Object.keys(s.routes)) {
-      if (
-        date > day &&
-        date >= new Date().toLocaleDateString("sv-SE") &&
-        new Date(date + "T12:00:00").getDay() === dow &&
-        !s.closedDays?.[date] &&
-        !s.routes[date].some((r) => r.status && r.status !== "Не посещено")
-      )
-        s.routes[date] = change(s.routes[date]);
-    }
-  } else {
-    s.routes[day] = change(routeRows(day));
-  }
-  save();
-  render();
-}
+
 function routeAdd(i) {
   let r = s.clients[i];
   if (r) routeChange({ name: r.a, address: r.b, localId:r.localId }, false, routeScope());
@@ -2178,25 +1130,7 @@ function addActiveVisit(next, day, i, row, now) {
     id: crypto.randomUUID(), day, i, outletId:ident?.localId, key: routeKey(row), startedAt: new Date(now).toISOString()
   };
 }
-function startPointVisit(i) {
-  const day = routeDate(), rows = routeRows(day), row = rows[i], active = visitCurrent();
-  if (!row) return;
-  const key = routeKey(row);
-  if (day !== new Date().toLocaleDateString("sv-SE") || pointFinished(row,day) ||
-      (active?.day === day && active.key === key)) return showRoutePoint(day,key);
-  if (active) {
-    visitConflict = {day,key,activeId:active.id};
-    routePoint = null;
-    render();
-    document.getElementById("visitConflict")?.scrollIntoView?.({block:"nearest"});
-    return;
-  }
-  const next = {...s, travelHistory:[...(s.travelHistory || [])]};
-  addActiveVisit(next,day,i,row,Date.now());
-  if (!commitState(next)) return;
-  activeVisit = s.activeVisit;
-  showRoutePoint(day,key);
-}
+
 // Kept as a callable entry point for older sessions/bookmarks.
 function visitStart(i) { startPointVisit(i); }
 
@@ -2220,15 +1154,7 @@ function recordVisit(next, active, end, startTravel) {
     delete next.travelDay;
   }
 }
-function finishPointVisit(startTravel = true) {
-  const active = visitCurrent();
-  if (!active) return;
-  const next = {...s};
-  recordVisit(next,active,Math.max(Date.now(),Date.parse(active.startedAt)),startTravel);
-  if (!commitState(next)) return;
-  activeVisit = null;
-  closeRoutePoint();
-}
+
 function visitEnd(value) {
   if (!value) return closeRoutePoint();
   finishPointVisit();
@@ -2324,24 +1250,7 @@ function noteEditorUI(r,i,note) {
 function pointFitUI(fit) {
   return (fit.comparable===false?'<small>Матрица FIT изменилась</small>':'')+'<div class="route-fit-pair">'+reportFitMetricUI("FIT Beer",fit.beer)+reportFitMetricUI("FIT NonAlco",fit.non)+'</div>';
 }
-function routeCards() {
-  const day = routeDate(), query = routeQuery.trim().toLocaleLowerCase("ru");
-  return routeRows(day).map((r,i)=>({r,i,priority:s.routeSort==="potential"?outletPriority(datedOutletSales(s,reportFitId(r)),getReportFit(r),currentProjection(new Date().toLocaleDateString("sv-SE"))):null})).sort(routeComparator).map(({r,i})=>{
-    const address = pointAddress(r), fit = getReportFit(r,day.slice(0,7)), note = routeGetNote(r);
-    const id = fit.id || r.id || pointClient(r)?.id || "";
-    if (!pointMatchesFilter(fit,note) || ![r.name,address,id].join(" ").toLocaleLowerCase("ru").includes(query)) return "";
-    const gps = s.pointCoords?.[routeKey(r)];
-    return '<article class="sales-route-row compact-route-row" data-route-index="'+i+'" data-row="'+i+'"><div class="sales-route-head"><button class="route-open-point route-open" onclick="startPointVisit('+i+')"><strong>'+esc(r.name)+'</strong><small>'+esc(address || "Адрес не указан")+'</small></button>'+
-      (id?'<small class="route-id">ID '+esc(id)+'</small>':'')+'</div>'+pointFitUI(fit)+noteEditorUI(r,i,note)+
-      (s.nearby?'<small data-distance="'+i+'">'+esc(distanceLabel(distanceTo(r),validCoords(gps)))+'</small>':'')+'</article>';
-  }).join("") || '<p class="route-empty">Нет точек по выбранным условиям.</p>';
-}
 
-function routeRefresh() {
-  if (!flushInlineNote()) return;
-  const el = $("routeCards");
-  if (el) el.innerHTML = routeCards();
-}
 function routeDateLabel(d) {
   return esc(new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"long",weekday:"long"}));
 }
@@ -2376,27 +1285,14 @@ function pointCardUI(r,i) {
     (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
     pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
     (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
-    (fit.id?outletSummaryUI(fit.id,fit)+clientQuantitiesUI(fit.id):'<small>Потенциал · недостаточно данных</small>')+
+    (fit.id?outletSummaryUI(fit.id,fit,r)+clientQuantitiesUI(fit.id):'<small>Потенциал · недостаточно данных</small>')+
     (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
     (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
     '<details><summary>Обещания и фотографии</summary><label>Обещание клиенту<textarea id="cardPromise">'+esc(profile.promise || "")+'</textarea></label>'+
     '<button data-key="'+esc(key)+'" onclick="saveClientPromise(this.dataset.key)">Сохранить обещание</button><label>Фото полок<input type="file" accept="image/*" multiple data-key="'+esc(key)+'" onchange="saveShelfPhotos(this.dataset.key,this.files)"></label>'+
     '<button data-key="'+esc(key)+'" onclick="showShelfPhotos(this.dataset.key)">Показать фото</button><div id="shelfPhotos"></div></details>'+pointHistoryUI(r)+'</section>';
 }
-function routeUI() {
-  const day = routeDate(), rows = routeRows(day);
-  if (routePoint?.day === day) {
-    const i = rows.findIndex(r=>routeKey(r)===routePoint.key);
-    if (i >= 0) return pointCardUI(rows[i],i);
-  }
-  return '<section class="sales-route-controls"><div class="rttop"><h2>Маршрут</h2><small>'+rows.length+' ТТ</small></div><div class="rttop"><small>'+routeDateLabel(day)+'</small><button onclick="chooseRouteDay(new Date().toLocaleDateString(\'sv-SE\'))">Сегодня</button></div>'+
-    '<div id="routeDays">'+routeDateOptions(day)+'</div><div class="route-search"><input id="routeQuery" type="search" aria-label="Поиск по маршруту" placeholder="Название, адрес или ID" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()">'+
-    '<select id="routeFilter" aria-label="Фильтр точек" onchange="routeFilter=this.value;routeRefresh()">'+Object.entries(routeFilterLabels).map(([val,label])=>'<option value="'+val+'"'+(routeFilter===val?' selected':'')+'>'+label+'</option>').join("")+'</select></div>'+
-    '<details><summary>Настройки маршрута</summary><label>Дата<input type="date" value="'+day+'" onchange="chooseRouteDay(this.value)"></label>'+
-    '<label>Порядок точек<select onchange="setRouteSort(this.value)">'+[["default","Как в маршруте"],["name","По названию"],["distance","По расстоянию"],["potential","По потенциалу"]].map(([val,label])=>'<option value="'+val+'"'+((s.nearby?"distance":s.routeSort || "default")===val?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
-    '<label>Порог ухудшения FIT, п.п.<input type="number" min="0.1" max="100" step="0.1" value="'+(s.fitThreshold||5)+'" onchange="if(+this.value>0 && +this.value<=100 && commitState({...s,fitThreshold:+this.value}))render()"></label><small id="geoStatus"></small><label><input id="routeShowTimer" type="checkbox" onchange="if(commitState({...s,showRouteTimer:this.checked}))render()"'+(s.showRouteTimer?' checked':'')+'> Показывать таймер</label>'+
-    routePicker()+'</details></section>'+visitConflictUI()+currentRouteActivity()+'<div id="routeCards">'+routeCards()+'</div>'+dayStatsUI(day);
-}
+
 function routeSave() {
   if (visitCurrent()) return alert("Завершите визит перед заменой маршрута");
   let day = s.routeDay || new Date().toLocaleDateString("sv-SE");
@@ -2435,32 +1331,8 @@ function noteKey(r) {
   const anchor = noteAnchor(r), id = reportFitId(r);
   return id ? "shop:"+id : s.routeNoteIds?.[anchor] || anchor;
 }
-function routeGetNote(r) {
-  const key = noteKey(r), anchor = noteAnchor(r), notes = s.routeNotes || {};
-  const keys = [key,anchor,routeKey(r),routeNoteKey(r)];
-  const linked = s.routeNoteIds?.[anchor];
-  if (linked && !(linked.startsWith("shop:") && key.startsWith("shop:") && linked!==key)) keys.push(linked);
-  for (const candidate of keys) if (Object.hasOwn(notes,candidate)) return notes[candidate];
-  // Older versions saved some notes under an implicitly matched report ID.
-  // Recover that link only from a unique, exact name *and* address, including
-  // archived reports when the current month has no detail yet.
-  const address = addressKey(pointAddress(r));
-  if (address && Object.keys(notes).some(k=>k.startsWith("shop:"))) {
-    const ids = new Set();
-    for (const detail of [s.detail,s.detailPrevious,...Object.values(s.monthArchives||{}).map(a=>a.detail)]) {
-      for (const t of [...(detail?.fit||[]),...(detail?.shops||[])]) {
-        if (t.id && routeNorm(t.name)===routeNorm(r.name) && addressKey(shopAddress(t))===address) ids.add(normalizeId(t.id));
-      }
-    }
-    if (ids.size===1) return notes["shop:"+[...ids][0]] || "";
-  }
-  return "";
-}
-function writePointNote(r,value) {
-  const anchor = noteAnchor(r), existing = noteKey(r);
-  const key = existing===anchor && !Object.hasOwn(s.routeNotes||{},anchor) ? "local:"+(linkedOutlet(r)?.localId||crypto.randomUUID()) : existing;
-  return commitState({...s,routeNoteIds:{...s.routeNoteIds,[anchor]:key},routeNotes:{...s.routeNotes,[key]:value.trim()}});
-}
+
+
 function routeNote(i,value) {
   const row = routeRows(routeDate())[i];
   if (row && writePointNote(row,value)) render();
@@ -2539,122 +1411,6 @@ function routeMigrateNotes() {
   save();
 }
 
-function monoDay(d, n = 0) {
-  let t = new Date(d + "T12:00:00Z");
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
-}
-function monoParse(html, year) {
-  let doc = new DOMParser().parseFromString(safeReportHTML(html), "text/html"),
-    m = doc
-      .querySelector("#Table2")
-      ?.textContent.match(/за\s+(\d{2})\.(\d{2})/);
-  if (!m) throw Error("Не найден день отчёта Monolit");
-  if (!/^(?:19|20|21)\d{2}$/.test(String(year)))
-    throw Error("Некорректный год отчёта");
-  let date = year + "-" + m[2] + "-" + m[1];
-  if (monoDay(date) !== date) throw Error("Некорректная дата");
-  let num = (t) => Number(t.trim().replace(/\s/g, "").replace(",", ".")),
-    rows = [...doc.querySelectorAll('#Table5 tr[id="t0"]')].map((tr) => {
-      let [id, name, q, , dal, , sum] = [...tr.cells].map((t) =>
-        t.textContent.trim(),
-      );
-      let qty = num(q),
-        money = num(sum),
-        reported = num(dal) * 10,
-        v = name.match(/(?:бан|бут|pet|пэт|кег[аи]?|keg)\.?\s*(\d+(?:[.,]\d+)?)/i),
-        lit = v ? qty * Number(v[1].replace(",", ".")) : reported,
-        cat = /(?:^|\s)(?:тара|пустая кега|залог)(?:\s|$)/i.test(name) ? "Прочее" : /flash/i.test(name)
-          ? "Flash"
-          : /lipton/i.test(name)
-            ? "Lipton"
-            : /pepsi|пепси|7\s*[- ]?(?:up|ап)|mirinda|миринда|mountain dew/i.test(name)
-              ? "CSD"
-              : /пиво|пивной напиток|grimbergen|beerkhan|аббатское|пенная кружка|лещ светлое|гост-3473|легенда №10|алма-ата жигулевское|holsten|carlsberg|kronenbourg|карлсберг|х[оo]льстен|жатецкий|zatecky|большая кружка|дербес|кроненбург|garage|somersby/i.test(
-                    name,
-                  )
-                ? "BEER"
-                : "Прочее";
-      if (/(?:^|\s)(?:тара|пустая кега|залог)(?:\s|$)/i.test(name))lit=0;
-      if (![qty, money, lit, reported].every(Number.isFinite))
-        throw Error("Ошибка строки " + id);
-      return {
-        id,
-        name,
-        qty,
-        money,
-        lit,
-        cat,
-        reported, volumeSource:v?"package":"dal",
-        volumeWarning:!!v && cat!=="Прочее" && Math.abs(lit-reported)>5*Math.pow(10,-(dal.split(/[.,]/)[1]?.length||0))+1e-8,
-        promo: /sell[\s-]*in/i.test(name),
-      };
-    });
-  if (!rows.length) throw Error("Нет товарных строк");
-  let footer = doc.querySelector('#Table5 tr[id="t1"]');
-  if (!footer) throw Error("Нет итоговой строки");
-  let f = [...footer.cells].map((t) => t.textContent),
-    total = rows.reduce((a, r) => a + r.money, 0);
-  if (
-    !Number.isFinite(num(f[5])) || Math.abs(total - num(f[5])) > 0.05 ||
-    rows.reduce((a, r) => a + r.qty, 0) !== num(f[1])
-  )
-    throw Error("Итоги не совпадают");
-  return { date, rows, total };
-}
-async function monoLoad(html) {
-  try {
-    const doc=new DOMParser().parseFromString(safeReportHTML(html),'text/html');
-    const header=doc.querySelector('#Table2')?.textContent||'';
-    const found=header.match(/за\s+(\d{2})\.(\d{2})(?:\.(\d{4}))?\b/i);
-    if(!found) throw Error('Не найден день отчёта Monolit');
-    const today=new Date().toLocaleDateString('sv-SE');
-    let year=found[3];
-    if(!year) {
-      const recent=[today.slice(0,4),String(Number(today.slice(0,4))-1)].find(y=>{
-        const d=y+'-'+found[2]+'-'+found[1];
-        return validDate(d)&&d<=today&&d>=monoDay(today,-7);
-      });
-      year=recent||prompt('В отчёте '+found[1]+'.'+found[2]+' нет года. Укажите год Monolit',today.slice(0,4));
-      if(year===null) return salesImportFeedback('Импорт Monolit отменён');
-    }
-    const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
-    const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
-    const fingerprint=await sha256(JSON.stringify([day,report.rows,report.total]));
-    const sameRows=(a,b)=>a.length===b.length && a.every((r,i)=>['id','name','qty','money','lit','cat','promo'].every(k=>r[k]===b[i][k]));
-    if(previous && (previous.receipts?.includes(fingerprint)||sameRows(previous.rows,report.rows))) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
-    const receivedAt=new Date().toISOString();
-    if(previous && !confirm('Это накопительный отчёт за '+day+'? ОК — заменить итог дня. Отмена — уточнить отдельную партию.')) {
-      if(!confirm('Прибавить файл как отдельную партию? Отмена сохранит прежний отчёт.')) return salesImportFeedback('Импорт отменён');
-      report.rows=previous.rows.concat(report.rows);
-      report.total+=previous.total;
-    }
-    report.stage='interim';
-    if(previous?.accounted)report.accounted={...previous.accounted};
-    report.receipts=[...(previous?.receipts||[]),fingerprint];
-    const categories=['BEER','Flash','CSD','Lipton','Прочее'];
-    const volumes=Object.fromEntries(categories.map(k=>[k,salesVolume(report,k)]));
-    const delta=Object.fromEntries(categories.map(k=>[k,volumes[k]-salesVolume(previous,k)]));
-    report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
-    report.review=!!previous && (previous.review || previous.accounted || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
-    const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
-    const archive=s.monthArchives?.[month];
-    if(archive) keys.push('monthArchives');
-    const lastImport=await stashImportUndo(importUndoState(keys));
-    const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
-      monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
-      salesImportLog:appendImportLog('Monolit',day,report.rows.length,'Monolit HTML',delta,report.rows.filter(r=>r.volumeWarning).length)};
-    if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
-    if(!commitState(next)) throw Error('Отчёт не сохранён');
-    render();
-    return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length+' · сохранён · ошибок 0 · расхождений объёма '+report.rows.filter(r=>r.volumeWarning).length);
-  } catch(e) {
-    const msg='Ошибка Monolit: '+e.message;
-    if(!$('salesImportStatus')&&!$('detailstatus')&&!$('shortcutstatus')) alert(msg);
-    return salesImportFeedback(msg);
-  }
-}
-
 let fdWorkerPromise,
   fdCandidates = [];
 function fdNorm(t) {
@@ -2664,12 +1420,7 @@ function fdNorm(t) {
     .replace(/[^а-яa-z0-9]+/g, " ")
     .trim();
 }
-function reconciliationUI(r) {
-  if(!r)return '<p>Нет сопоставимой пары снимков и ожидаемых заявок для сверки.</p>';
-  return '<p>Сверка '+esc(r.from)+' → '+esc(r.to)+' · ожидалось '+forecastLit(r.expected)+
-    ' · прирост KPI '+forecastLit(r.actual)+' · разница '+signedChange(r.difference,'л')+'<br>'+
-    (r.within?'В пределах допуска. Совпадение агрегатов не подтверждает отдельную отгрузку.':'Проверьте сроки вывоза, возвраты и статус учёта.')+'</p>';
-}
+
 function calendarUI() {
   const today = new Date().toLocaleDateString('sv-SE');
   return '<details><summary>Рабочий календарь</summary><p>Заявки: пятидневка, праздники и переносы Казахстана за 2026 год. Для других лет используется пятидневка. Отгрузка: календарная задержка с отдельными исключениями.</p>' +
@@ -2703,115 +1454,17 @@ function setForecastPref(key, value) {
   if (commitState({ ...s, forecastPrefs: { ...s.forecastPrefs, [key]: n } }))
     render();
 }
-function kpiGoalSelect(cat,value) {
-  const n=Number(value);
-  if(!kpiCategory(cat)||!Number.isFinite(n)||n<0||n>300) return;
-  if(commitState({...s,monthGoals:{...s.monthGoals,[cat]:n}})) render();
-}
+
 function forecastPct(v) {return v==null?'—':fmt(v)+'%';}
 function forecastLit(v) {return v==null?'—':fmt(v)+' л';}
 function signedChange(v,unit) {return v==null?'Нет истории':(v>0?'+':'')+fmt(v)+' '+unit;}
-function kpiProjectionUI() {
-  const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
-  if(!p) return '<section><h3>Прогноз KPI</h3><p>Ожидается датированная детализация текущего месяца.</p><button onclick="go(6)">Загрузить отчёт</button></section>';
-  const cards=p.items.map(x=>{
-    const goals=[90,100,120].map(v=>'<button aria-pressed="'+(v===x.goal)+'" class="'+(v===x.goal?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join('');
-    return '<article class="task forecast-card"><div class="stocktop"><h3>'+(x.cat==='CSD'?'CSD / Pepsi':x.cat)+'</h3><b>'+forecastPct(x.now)+'</b></div>'+
-      '<small>Цель '+forecastPct(x.goal)+'</small><div class="stockchips">'+goals+'</div>'+
-      '<div class="grid"><div><small>После вывоза</small><h3>'+forecastPct(x.next)+'</h3></div><div><small>Конец месяца</small><h3>'+forecastPct(x.end)+'</h3></div></div>'+
-      '<p>'+forecastLit(x.fact)+' из '+forecastLit(x.plan)+' · '+signedChange(x.deltaLit,'л')+'</p>'+
-      '<details><summary>Темп, заявки и сценарии</summary>'+reconciliationUI(x.reconciliation)+'<p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
-      '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
-      '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
-      '<br>Достоверность · '+esc(x.confidence)+'<br>Изменение темпа (3 против 10 рабочих дней) · '+signedChange(x.trend,'л/день')+'<br>Темп итоговых заявок · '+forecastLit(x.orderRate)+'<br>Актуальный темп · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее по интервалам · '+forecastLit(x.pace.mean)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
-      (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
-      '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
-      categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
-  });
-  return '<section><h3>Прогноз KPI</h3><small>Факт на '+p.asOf+' · рабочих дней для новых заявок '+p.days+'</small>'+cards.join('')+
-    '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
-    '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
-    '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>При наличии трёх проверочных интервалов выбирается наименьшая суммарная абсолютная ошибка последовательных прогнозов между общим средним, пятидневным средним и медианой окон. При короткой истории темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. При трёх итоговых Monolit за последние 14 дней темп усредняется с медианой до пяти последних итоговых заявок. Равные веса — рабочее допущение. Заявки за сегодня вычитаются из оставшейся возможности сегодняшнего дня. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
-    '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
-}
-function kpiComparisonUI(p){
-  if(!p?.previousDate) return '<p>Нет предыдущей датированной детализации за этот месяц.</p>';
-  return '<p>'+esc(p.previousDate)+' → '+esc(p.asOf)+'</p>'+p.items.map(x=>'<p><b>'+x.cat+'</b> · '+forecastLit(x.previousFact)+' → '+forecastLit(x.fact)+' ('+signedChange(x.deltaLit,'л')+')<br>'+forecastPct(x.previousPct)+' → '+forecastPct(x.now)+' ('+signedChange(x.deltaPP,'п.п.')+')</p>').join('');
-}
-function monoForecast(){
-  const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
-  return (p?.items||[]).map(x=>({cat:x.cat,goal:x.goal,a:x.now,b:x.next,c:x.next,left:x.left,plan:x.plan,uncertain:x.uncertain}));
-}
 
-function monoSummary() {
-  let f = monoForecast();
-  return (
-    "<section><h3>Прогноз KPI</h3>" +
-    (f.length
-      ? f
-          .map(
-            (x) =>
-              "<div>" +
-              esc(x.cat) +
-              " · <b>" +
-              fmt(x.c) +
-              "%</b> · " +
-              fmt(x.c - x.a) +
-              " п.п.</div>",
-          )
-          .join("")
-      : "<small>Загрузите детализацию и подтвердите её дату.</small>") +
-    '<p><button onclick="go(2)">Открыть прогноз</button></p></section>'
-  );
-}
 function partialShipmentUI(report) {
   return '<details><summary>Подтверждённая часть в KPI</summary><small>Введите учтённые литры только при наличии документа с привязкой к заявке.</small>' +
     ['BEER','Flash','CSD','Lipton'].filter(c=>salesVolume(report,c)>0).map(c=>{
       const partial=report.accounted?.[c];
       return '<label>'+c+' · из '+forecastLit(salesVolume(report,c))+'<input type="number" min="0" step="0.01" data-lit value="'+(partial?.lit??'')+'"></label><label>Документ<input data-evidence value="'+esc(partial?.evidence||'')+'"></label><button data-day="'+report.date+'" data-cat="'+c+'" onclick="savePartialShipment(this)">Сохранить '+c+'</button>';
     }).join('')+'</details>';
-}
-function savePartialShipment(button) {
-  const day=button.dataset.day,cat=kpiCategory(button.dataset.cat),report=s.monolit?.[day];
-  if(!report||!cat)return;
-  const evidence=button.previousElementSibling.querySelector('input').value.trim();
-  const value=button.previousElementSibling.previousElementSibling.querySelector('input').value;
-  const lit=Number(value),accounted={...report.accounted};
-  if(!value) delete accounted[cat];
-  else if(!evidence || !Number.isFinite(lit)||lit<0||lit>salesVolume(report,cat))return alert('Проверьте литры и укажите подтверждающий документ');
-  else accounted[cat]={lit,evidence,at:new Date().toISOString()};
-  const updated={...report,accounted},month=day.slice(0,7),archive=s.monthArchives?.[month];
-  const next={...s,monolit:{...s.monolit,[day]:updated}};
-  if(archive?.monolit?.[day])next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:updated}}};
-  if(commitState(next))render();
-}
-function setMonoStage(day,final) {
-  const report=s.monolit?.[day];
-  if(!report || !validDate(day)) return;
-  const stage=final?'final':'interim';
-  const updated={...report,stage,versions:[...(report.versions||[]),{at:new Date().toISOString(),stage,rows:report.rows.length,total:report.total}]};
-  const next={...s,monolit:{...s.monolit,[day]:updated}};
-  const month=day.slice(0,7),archive=s.monthArchives?.[month];
-  if(archive?.monolit?.[day]) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:updated}}};
-  if(commitState(next))render();
-}
-function monoUI() {
-  const reports=Object.values(s.monolit||{}).sort((a,b)=>b.date.localeCompare(a.date));
-  return '<section><h3>Отчёты Monolit</h3><small>Литры с учётом Sell-in. Учёт в детализации можно уточнить для отдельного отчёта.</small>'+
-    (reports.length ? reports.map(r => {
-      const day=r.date,status=s.shipmentStatus?.[day]||'unknown';
-      return '<details><summary>'+day+' · '+fmt(r.total)+' ₸</summary>'+
-        '<label><input type="checkbox" '+(r.stage==='final'?'checked':'')+' onchange="setMonoStage(\''+day+'\',this.checked)"> Итоговый отчёт дня</label>' +
-        partialShipmentUI(r)+(r.review?'<p>Объём изменился. Проверьте статус учёта отгрузки.</p>':'')+
-        (r.versions||[]).map(v=>'<small>'+esc(v.at)+' · '+(v.stage==='final'?'итоговый':'промежуточный')+' · строк '+fmt(v.rows)+' · '+fmt(v.total)+' ₸</small>').join('')+
-        ['BEER','Flash','CSD','Lipton','Прочее'].map(cat=>'<p>'+cat+' · '+forecastLit(salesVolume(r,cat))+'</p>').join('')+
-        '<p>В том числе Sell-in · '+forecastLit(r.rows.reduce((n,x)=>n+(x.promo?x.lit:0),0))+'</p>'+
-        '<label><input type="checkbox" style="width:auto" '+(s.monoIncluded?.[day]?'checked':'')+' onchange="setMonoIncluded(\''+day+'\',this.checked)"> Уже учтён в факте KPI</label>'+
-        '<label>Учёт заявки<select onchange="setShipmentStatus(\''+day+'\',this.value)">'+
-        [['unknown','По датам отчётов'],['notIncluded','Точно ещё не учтена'],['shippedNotIncluded','Отгружена и ещё не учтена'],['cancelled','Заявка отменена']].map(([v,label])=>'<option value="'+v+'" '+(status===v?'selected':'')+'>'+label+'</option>').join('')+
-        '</select></label></details>';
-    }).join('') : '<p>Пока нет загруженных отчётов.</p>')+'</section>';
 }
 
 if (!s.weekRoute) {
@@ -3009,16 +1662,9 @@ function skuKey(name) {
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-
-
 function fitKey(r, t) {
   return t?.id ? "shop:" + t.id : routeKey(r);
 }
-
-
-
-
-
 
 function fitLink(name, address, id) {
   const old = routeKey({ name, address });
@@ -3040,11 +1686,6 @@ function canonicalShelfKey(key) {
   const { t, fm } = resolveShop({ name, address });
   return fitKey({ name, address }, t || fm);
 }
-
-
-
-
-
 
 function compactProduct(name) {
   const p = productInfo(name),
@@ -3079,9 +1720,6 @@ function compactProduct(name) {
     " шт./уп."
   );
 }
-
-
-
 
 async function pricePdfLines(data){
       let lines=[];
@@ -3243,113 +1881,14 @@ function fitGuidePhoto(n){
  return keys.map(k=>/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s.fitGuidePhotos?.[k])?s.fitGuidePhotos[k]:FIT_BUILTIN_PHOTOS[k]).filter(Boolean).map(v=>'<img loading="lazy" alt="" src="'+v+'" style="width:48px;height:92px;object-fit:contain;background:white;border-radius:6px">').join("");
 }
 
-function reportFitDay(report) {
-  const month=periodMonth(report?.period);
-  return month && validDate(report?.dataAsOf) && report.dataAsOf.startsWith(month+"-") ? report.dataAsOf : null;
-}
-function fitReportPair(month = s.activeMonth) {
-  const current = month===s.activeMonth ? s.detail : s.monthArchives?.[month]?.detail;
-  if (!current || periodMonth(current.period)!==month) return {current:null,previous:null};
-  const candidate = month===s.activeMonth ? s.detailPrevious : null;
-  const previous = candidate && periodMonth(candidate.period)===month ? candidate :
-    (s.detailHistory||[]).findLast(r=>periodMonth(r.period)===month && (!r.dataHash || r.dataHash!==current.dataHash));
-  return {current,previous:previous||null};
-}
-function reportFitId(row) {
-  const name=row.name??row.a??"", address=row.address??row.b??"";
-  const explicit=s.fitLinks?.[routeNorm(name,true)+"|"+routeNorm(address,true)] || row.kpiId || row.shopId || row.id;
-  if(explicit) return normalizeId(explicit);
-  const linked=linkedOutlet(row); if(linked?.kpiId || linked?.id)return normalizeId(linked.kpiId||linked.id);
-  const clients=(s.clients||[]).filter(c=>c.a===name && c.b===address);
-  return clients.length===1 ? normalizeId(clients[0].kpiId) : "";
-}
 const reportFitIndexes = new WeakMap();
-function reportFitIndex(report) {
-  if(!Array.isArray(report?.fit)) return new Map();
-  if(reportFitIndexes.has(report.fit))return reportFitIndexes.get(report.fit);
-  const index=new Map();
-  for(const row of report.fit) {
-    const id=normalizeId(row.id);
-    if(id)index.set(id,index.has(id) ? null : row);
-  }
-  reportFitIndexes.set(report.fit,index);
-  return index;
-}
-function fitMetric(previous,current,field) {
-  const percent=value=>Number.isFinite(value) ? Math.round(value*1000000)/10000 : null;
-  const before=percent(previous?.[field]), after=percent(current?.[field]);
-  const delta=before!==null && after!==null ? Math.round((after-before)*10000)/10000 : null;
-  const status=after===null?"missing":before===null?"new":delta>0?"up":delta<0?"down":"same";
-  return {current:after,previous:before,delta,status};
-}
-function getReportFit(row, month=s.activeMonth) {
-  const {current,previous}=fitReportPair(month), id=reportFitId(row);
-  const before=reportFitIndex(previous).get(id), after=reportFitIndex(current).get(id);
-  const comparable=!before?.criterionHeaders || !after?.criterionHeaders || contentSame(before.criterionHeaders,after.criterionHeaders);
-  return {id,comparable,currentDate:reportFitDay(current),previousDate:reportFitDay(previous),beer:fitMetric(comparable?before:null,after,"beer"),non:fitMetric(comparable?before:null,after,"non")};
-}
-function fitLinkControlUI(row,index) {
-  if(!s.detail?.fit?.length)return "";
-  const id=reportFitId(row), valid=[...reportFitIndex(s.detail)].filter(([_,r])=>r);
-  if(!valid.length)return "";
-  const name=routeNorm(row.name), address=addressKey(row.address);
-  const candidates=valid.filter(([_,r])=>routeNorm(r.name.split("(")[0])===name && address && address===addressKey(shopAddress(r)));
-  const options=[...candidates,...valid.filter(x=>!candidates.includes(x))];
-  return '<details class="fit-link"><summary>'+(id?'Сопоставление с KPI':'Сопоставить с детализацией')+'</summary><label>Точка в отчёте<select><option value="">Выберите точку</option>'+
-    options.map(([k,r])=>'<option value="'+esc(k)+'" '+(id===k?'selected':'')+'>'+esc(r.name)+' · '+esc(k)+'</option>').join('')+
-    '</select></label><button onclick="confirmReportFitLink('+Number(index)+',this.previousElementSibling.querySelector(\'select\').value)">Подтвердить</button></details>';
-}
-function confirmReportFitLink(index,id) {
-  const row=routeRows(routeDate())[index];
-  if(!row || !reportFitIndex(s.detail).get(id))return;
-  const key=routeNorm(row.name,true)+"|"+routeNorm(row.address,true);
-  if(commitState({...s,fitLinks:{...s.fitLinks,[key]:id}}))render();
-}
+
 function reportFitMetricUI(label,metric) {
   const value=v=>v===null?"Нет данных":fmt(v)+"%";
   const difference=metric.current===null?"Нет данных":metric.previous===null?"Нет истории":
     metric.delta===0?"Без изменений":(metric.delta>0?"↑ +":"↓ −")+fmt(Math.abs(metric.delta))+" п.п.";
   return '<div class="rtfit"><small>'+esc(label)+'</small><strong>'+value(metric.current)+'</strong><small class="fit-'+metric.status+'">'+difference+'</small>'+
     (metric.previous!==null?'<small>Было '+value(metric.previous)+'</small>':'')+'</div>';
-}
-function fitSummary(current,previous) {
-  const now=reportFitIndex(current), before=reportFitIndex(previous), result={};
-  for(const field of ["beer","non"]) {
-    let total=0,count=0;
-    const counts={up:0,down:0,same:0,new:0,missing:0};
-    for(const id of new Set([...now.keys(),...before.keys()])) {
-      const m=fitMetric(before.get(id),now.get(id),field);
-      counts[m.status]++;
-      if(m.current!==null){total+=m.current;count++;}
-    }
-    result[field]={...counts,count,mean:count?total/count:null};
-  }
-  return result;
-}
-function fitChangeSummaryUI(month=s.activeMonth) {
-  const {current,previous}=fitReportPair(month);
-  if(!current)return "<p>Нет данных FIT за месяц.</p>";
-  const result=fitSummary(current,previous);
-  return '<p><small>'+(previous?esc(reportFitDay(previous)||"Дата неизвестна")+" → ":"")+esc(reportFitDay(current)||"Дата неизвестна")+'</small></p>'+
-    ["beer","non"].map(k=>{const d=result[k];return '<p><b>FIT '+(k==="beer"?"Beer":"NonAlco")+'</b><br>'+
-      (previous?'<span class="fit-up">↑ '+d.up+'</span> · <span class="fit-down">↓ '+d.down+'</span> · без изменений '+d.same+' · новые '+d.new:'Нет истории · со значением '+d.count)+' · нет данных '+d.missing+'</p>';}).join("");
-}
-function fitHistoryUI(month=s.chartMonth||s.activeMonth) {
-  const daily=new Map(), pair=fitReportPair(month);
-  for(const r of [...(s.detailHistory||[]),pair.previous,pair.current]) {
-    if(periodMonth(r?.period)===month && reportFitDay(r))daily.set(reportFitDay(r),r);
-  }
-  const samples=[...daily].sort(([a],[b])=>a.localeCompare(b)).map(([day,r],i,all)=>({day,...fitSummary(r,i?all[i-1][1]:null)}));
-  if(!samples.some(p=>p.beer.count||p.non.count))return '<section><h3>Динамика FIT</h3><p>Нет данных FIT за выбранный месяц.</p></section>';
-  const x=d=>22+(Number(d.slice(-2))-1)*294/(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()-1);
-  const y=v=>134-v*1.08,colors={beer:"#248d74",non:"#587fd6"};
-  return '<section><h3>Динамика FIT</h3><small>Среднее по точкам с указанным значением. Состав точек может меняться.</small><svg viewBox="0 0 340 160" role="group" aria-label="Среднее FIT по дням" style="width:100%"><path d="M20 24V134H320 M20 80H320" fill="none" stroke="currentColor" opacity=".18"/>'+
-    ["beer","non"].map(k=>{let last=null;return samples.map(p=>{const m=p[k];if(!m.count){last=null;return "";}
-      const cx=x(p.day),cy=y(m.mean),line=last?'<path d="M'+last[0]+' '+last[1]+' L'+cx+' '+cy+'" stroke="'+colors[k]+'" fill="none" stroke-width="2"/>':"";
-      last=[cx,cy];const label=p.day+' · FIT '+(k==="beer"?"Beer":"NonAlco")+' '+fmt(m.mean)+'% · '+m.count+' ТТ';
-      return line+'<g role="button" tabindex="0" aria-label="'+label+'" onclick="this.ownerSVGElement.nextElementSibling.textContent=this.getAttribute(\'aria-label\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.ownerSVGElement.nextElementSibling.textContent=this.getAttribute(\'aria-label\')}"><title>'+label+'</title><circle cx="'+cx+'" cy="'+cy+'" r="8" fill="transparent"/><circle cx="'+cx+'" cy="'+cy+'" r="3.5" fill="'+colors[k]+'"/></g>';
-    }).join("");}).join("")+'</svg><output aria-live="polite">Beer — зелёный · NonAlco — синий</output><details><summary>Значения по датам</summary>'+
-    samples.map(p=>'<p>'+esc(p.day)+' · '+["beer","non"].map(k=>(k==="beer"?"Beer ":"NonAlco ")+(p[k].count?fmt(p[k].mean)+'% ('+p[k].count+' ТТ)':'Нет данных')).join(' · ')+'</p>').join("")+'</details></section>';
 }
 
 function regionalFitDirectory() {
@@ -3466,70 +2005,7 @@ function priceCalcTotals(){
  const el=$("priceCalcTotal");if(el)el.innerHTML="<p>Единиц: "+units+" · Надбавка: "+fmt(priceCalcCons?units*5:0)+" ₸</p><h2>Итого: "+fmt(total)+" ₸</h2>"+(invalid?"<small>Незаполненные позиции не включены.</small>":"");
 }
 
-async function restoreMix(file) {
-  try {
-    if (file.size > 100 * 1024 * 1024) throw Error("Слишком большая копия");
-    const parsed = JSON.parse(await file.text());
-    if(parsed.integrity!==undefined || parsed.backupMode!==undefined) {
-      const checksum=parsed.integrity;
-      delete parsed.integrity;
-      if(typeof checksum!=='string'||await sha256(JSON.stringify(parsed))!==checksum) throw Error('Контрольная сумма копии не совпадает');
-      if(!['compact','full'].includes(parsed.backupMode)) throw Error('Неизвестный режим копии');
-      delete parsed.backupMode;
-    }
-    const docs = decodeDocuments(parsed.documents);
-    delete parsed.documents;
-    const v = validateMix(parsed);
-    Object.assign(v,routeIdentities(v));
-    await ensureReportPayloads(v, docs);
-    if (
-      !confirm(
-        "Восстановить данные и документы из копии? Текущее состояние будет сохранено перед восстановлением. Существующие документы останутся на устройстве.",
-      )
-    )
-      return;
-    const current = localStorage.getItem("mix-v1");
-    if (current !== null && current !== persistedRaw && !storageProblem)
-      throw Error("Данные изменились в другой вкладке. Обновите страницу.");
-    if (current !== null) localStorage.setItem("mix-before-restore", current);
-    localStorage.setItem("mix-v1", JSON.stringify(v));
-    try {
-      await restoreDocuments(docs);
-    } catch (e) {
-      if (current === null) localStorage.removeItem("mix-v1");
-      else localStorage.setItem("mix-v1", current);
-      throw e;
-    }
-    s = v;
-    persistedRaw = localStorage.getItem("mix-v1");
-    storageProblem = "";
-    activeVisit = v.activeVisit || null;
-    routePoint = null; visitConflict = null;
-    const ui = v.uiState || {};
-    tab =
-      Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab <= 12
-        ? ui.tab
-        : activeVisit
-          ? 10
-          : 0;
-    viewStates = ui.views || {};
-    renderedScope = null;
-    routeFilter = Object.hasOwn(routeFilterLabels,ui.routeFilter)?ui.routeFilter:"all";
-    routeQuery = ui.routeQuery || "";
-    clientEditIndex =
-      Number.isInteger(ui.client) && s.clients[ui.client] ? ui.client : null;
-    try {
-      sessionStorage.removeItem("mix-ui");
-      sessionStorage.removeItem("mix-scroll");
-    } catch {}
-    rolloverMonth();
-    routeMigrateNotes();
-    render();
-    alert("Резервная копия восстановлена.");
-  } catch (e) {
-    alert("Копия не восстановлена: " + e.message);
-  }
-}
+
 function restorePrevious() {
   let raw = localStorage.getItem("mix-before-restore");
   if (!raw) return alert("Нет предыдущего состояния");
@@ -3544,301 +2020,8 @@ function validDate(value) {
     return false;
   }
 }
-function validateMix(v) {
-  const object = (x) =>
-    x !== null && typeof x === "object" && !Array.isArray(x);
-  const fail = () => {
-    throw Error("Некорректная резервная копия MIX");
-  };
-  if (v?.workCalendar && Object.entries(v.workCalendar).some(([kind,entries])=>!['orders','dispatch'].includes(kind)||!object(entries)||Object.entries(entries).some(([day,val])=>!validDate(day)||!object(val)||!Number.isFinite(val.fraction)||val.fraction<0||val.fraction>1))) fail();
-  if (
-    !object(v) ||
-    !Array.isArray(v.kpi) ||
-    !Array.isArray(v.clients) ||
-    !Array.isArray(v.tasks)
-  )
-    fail();
-  if (
-    v.kpi.length !== 4 ||
-    !v.kpi.every(
-      (k) =>
-        object(k) &&
-        typeof k.name === "string" &&
-        Number.isFinite(k.fact) &&
-        k.fact >= 0 &&
-        Number.isFinite(k.plan) &&
-        k.plan >= 0,
-    )
-  )
-    fail();
-  for (let key of ["clients", "stock", "sales"])
-    if (
-      v[key] !== undefined &&
-      (!Array.isArray(v[key]) ||
-        !v[key].every(
-          (r) =>
-            object(r) && typeof r.a === "string" && typeof r.b === "string",
-        ))
-    )
-      fail();
-  for(const [k,max] of Object.entries({visitLimit:240,fitThreshold:100,receiptHour:23,reconciliationTolerance:Number.MAX_SAFE_INTEGER})) if(v[k]!==undefined && (!Number.isFinite(v[k])||v[k]<0||v[k]>max)) fail();
-  if(v.reportAgeLimits && (!object(v.reportAgeLimits)||Object.values(v.reportAgeLimits).some(n=>!Number.isInteger(n)||n<0||n>365)))fail();
-  if(v.warningLog && (!object(v.warningLog)||Object.values(v.warningLog).some(w=>!object(w)||typeof w.open!=="boolean")))fail();
-  for(const r of Object.values(v.monolit||{})){if(r?.accounted && (!object(r.accounted)||Object.entries(r.accounted).some(([k,a])=>!kpiCategory(k)||!object(a)||!Number.isFinite(a.lit)||a.lit<0||typeof a.evidence!=="string")))fail();if(r?.versions && (!Array.isArray(r.versions)||r.versions.some(x=>!object(x)||!Number.isFinite(x.total))))fail();}
-  if(v.routeOutlets && (!object(v.routeOutlets)||Object.values(v.routeOutlets).some(c=>!object(c)||typeof c.localId!=="string"||typeof c.storageKey!=="string"||!Array.isArray(c.addressAliases)))) fail();
-  if(v.clients.some(c=>(c.localId!==undefined&&typeof c.localId!=="string")||(c.storageKey!==undefined&&typeof c.storageKey!=="string")||(c.addressAliases!==undefined&&(!Array.isArray(c.addressAliases)||!c.addressAliases.every(a=>typeof a==="string")))))fail();
-  if(v.priceBook!==undefined&&(!object(v.priceBook)||!Array.isArray(v.priceBook.rows)||!v.priceBook.rows.every(r=>object(r)&&typeof r.name==="string"&&Number.isFinite(r.price)&&r.price>=0&&(r.pack===null||Number.isInteger(r.pack)&&r.pack>0))))fail();
-  if (!v.tasks.every((t) => object(t) && typeof t.name === "string")) fail();
-  if (
-    v.pay !== undefined &&
-    (!object(v.pay) ||
-      Object.values(v.pay).some((n) => !Number.isFinite(Number(n))))
-  )
-    fail();
-  const route = (r) => object(r) && typeof r.name === "string";
-  for (let key of ["routes", "weekRoute"])
-    if (
-      v[key] !== undefined &&
-      (!object(v[key]) ||
-        !Object.values(v[key]).every(
-          (a) =>
-            Array.isArray(a) &&
-            a.every(
-              (r) => (key === "weekRoute" && typeof r === "string") || route(r),
-            ),
-        ))
-    )
-      fail();
-  if (v.routeNoteIds !== undefined && (!object(v.routeNoteIds) || Object.values(v.routeNoteIds).some(x=>typeof x!=="string"))) fail();
-  if (v.showRouteTimer !== undefined && typeof v.showRouteTimer!=="boolean") fail();
-  for (let key of ["routeNotes", "fitEquipment", "stockFilters", "detailPrefs"])
-    if (v[key] !== undefined && !object(v[key])) fail();
-  if (
-    v.routeNotes &&
-    Object.values(v.routeNotes).some((x) => typeof x !== "string")
-  )
-    fail();
-  if (v.fitEquipment && Object.values(v.fitEquipment).some((x) => !object(x)))
-    fail();
-  for (let key of ["detail", "detailPrevious"])
-    if (v[key] != null) {
-      let d = v[key];
-      if (
-        !object(d) ||
-        !Array.isArray(d.kpi) ||
-        !Array.isArray(d.shops) ||
-        !Array.isArray(d.fit) ||
-        !object(d.visits)
-      )
-        fail();
-      if (
-        !d.kpi.every(
-          (k) =>
-            object(k) &&
-            typeof k.name === "string" &&
-            Number.isFinite(k.fact) &&
-            Number.isFinite(k.plan),
-        )
-      )
-        fail();
-      if (
-        !d.shops.every(
-          (t) =>
-            object(t) && typeof t.name === "string" && Array.isArray(t.missing),
-        )
-      )
-        fail();
-      if (!d.fit.every((t) => object(t) && typeof t.name === "string")) fail();
-    }
-  for (let key of ["stockReport", "stockPrevious"])
-    if (
-      v[key] != null &&
-      (!object(v[key]) ||
-        !Array.isArray(v[key].rows) ||
-        !v[key].rows.every(
-          (r) =>
-            object(r) &&
-            typeof r.name === "string" &&
-            Number.isFinite(r.qty) &&
-            Number.isFinite(r.pack) &&
-            r.pack > 0,
-        ))
-    )
-      fail();
-  if (v.forecastDate && !validDate(v.forecastDate)) fail();
-  if (v.routeDay !== undefined && !validDate(v.routeDay)) fail();
-  if (v.routes && Object.keys(v.routes).some((d) => !validDate(d))) fail();
-  if (
-    v.weekRoute &&
-    Object.keys(v.weekRoute).some((d) => !/[0-6]/.test(d) || d.length !== 1)
-  )
-    fail();
-  for (let key of ["detail", "detailPrevious"])
-    if (v[key]) {
-      let d = v[key];
-      if (d.period != null && !/^(0[1-9]|1[0-2])\.\d{4}$/.test(d.period))
-        fail();
-      for (let t of d.shops)
-        for (let field of ["sku", "known"])
-          if (
-            t[field] !== undefined &&
-            (!Array.isArray(t[field]) ||
-              !t[field].every((n) => typeof n === "string"))
-          )
-            fail();
-      for (let t of d.fit) {
-        if (
-          t.criteria !== undefined &&
-          (!Array.isArray(t.criteria) ||
-            !t.criteria.every((n) => n === null || Number.isFinite(n)))
-        )
-          fail();
-        if (
-          t.criterionHeaders !== undefined &&
-          (!Array.isArray(t.criterionHeaders) ||
-            !t.criterionHeaders.every(
-              (n) => n == null || typeof n === "string",
-            ))
-        )
-          fail();
-      }
-    }
-  if (
-    v.monolit !== undefined &&
-    (!object(v.monolit) ||
-      !Object.values(v.monolit).every(
-        (r) =>
-          object(r) &&
-          validDate(r.date) &&
-          Number.isFinite(r.total) &&
-          Array.isArray(r.rows) &&
-          r.rows.every(
-            (x) =>
-              object(x) && typeof x.cat === "string" && Number.isFinite(x.lit),
-          ),
-      ))
-  )
-    fail();
-  validatePilotState(v, fail);
-  validateAuditState(v, fail);
-  validateModernState(v, fail);
-  return {
-    ...structuredClone(initial),
-    ...v,
-    pay: { ...initial.pay, ...v.pay },
-  };
-}
-function validatePilotState(v, fail) {
-  const obj = (x) => x && typeof x === "object" && !Array.isArray(x),
-    strings = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
-  const report = (r) => {
-    if (
-      !obj(r) ||
-      !Array.isArray(r.kpi) ||
-      !Array.isArray(r.shops) ||
-      !Array.isArray(r.fit) ||
-      !obj(r.visits)
-    )
-      fail();
-    if (
-      !r.kpi.every(
-        (k) =>
-          obj(k) &&
-          typeof k.name === "string" &&
-          Number.isFinite(k.fact) &&
-          Number.isFinite(k.plan),
-      )
-    )
-      fail();
-    if (r.skuCatalog && !strings(r.skuCatalog)) fail();
-  };
-  if (v.detailHistory !== undefined) {
-    if (!Array.isArray(v.detailHistory)) fail();
-    v.detailHistory.forEach(report);
-  }
-  if (
-    v.stockHistory !== undefined &&
-    (!Array.isArray(v.stockHistory) ||
-      !v.stockHistory.every(
-        (r) =>
-          obj(r) &&
-          Array.isArray(r.rows) &&
-          r.rows.every(
-            (x) =>
-              obj(x) &&
-              typeof x.name === "string" &&
-              Number.isFinite(x.qty) &&
-              Number.isFinite(x.pack) &&
-              x.pack > 0,
-          ),
-      ))
-  )
-    fail();
-  if (
-    v.fitLinks !== undefined &&
-    (!obj(v.fitLinks) ||
-      Object.values(v.fitLinks).some(
-        (id) => typeof id !== "string" && typeof id !== "number",
-      ))
-  )
-    fail();
-  if (v.fitChecks !== undefined) {
-    if (!obj(v.fitChecks)) fail();
-    for (const [key, checks] of Object.entries(v.fitChecks)) {
-      let pair;
-      try {
-        pair = JSON.parse(key);
-      } catch {
-        fail();
-      }
-      if (
-        !Array.isArray(pair) ||
-        pair.length !== 2 ||
-        typeof pair[0] !== "string" ||
-        !validDate(pair[1]) ||
-        !obj(checks) ||
-        Object.values(checks).some((x) => x !== "yes" && x !== "no")
-      )
-        fail();
-    }
-  }
-  const visit = (a) => {
-    if (
-      !obj(a) ||
-      !validDate(a.day) ||
-      typeof a.key !== "string" ||
-      !Number.isInteger(a.i) ||
-      a.i < 0
-    )
-      fail();
-  };
-  if (v.activeVisit != null) visit(v.activeVisit);
-  if (v.visitHistory !== undefined) {
-    if (!Array.isArray(v.visitHistory)) fail();
-    v.visitHistory.forEach(visit);
-  }
-  if (v.uiState !== undefined && !obj(v.uiState)) fail();
-  for (const key of ["stockFilters", "detailPrefs"])
-    if (v[key]) {
-      for (const [field, value] of Object.entries(v[key])) {
-        if (
-          ["limit", "goal", "days"].includes(field) &&
-          (!Number.isFinite(value) || value <= 0)
-        )
-          fail();
-      }
-    }
-  for (const r of Object.values(v.monolit || {}))
-    if (
-      !r.rows.every(
-        (x) =>
-          typeof x.name === "string" &&
-          Number.isFinite(x.qty) &&
-          Number.isFinite(x.money),
-      )
-    )
-      fail();
-}
+
+
 function bindLabels() {
   let index = 0;
   document.querySelectorAll("#view label").forEach((label) => {
@@ -3999,22 +2182,8 @@ function productMatch(item, name) {
   if (item.container && p.container !== item.container) return false;
   return item.re.test(String(name));
 }
-function stockKey(row) {
-  return (
-    row.id ||
-    String(row.name)
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[,.](?=\d)/g, ".")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
-}
-function currentStock() {
-  return effectiveStock().filter(
-    (r) => !productInfo(r.name).discontinued && !r.keg && !r.bib,
-  );
-}
+
+
 function pickStock(item) {
   return (
     currentStock()
@@ -4246,16 +2415,7 @@ function matrixText(t, fm) {
       : "точка не сопоставлена")
   );
 }
-function commitState(next) {
-  const previous = s;
 
-  if(next.clients!==previous.clients || next.routes!==previous.routes || next.weekRoute!==previous.weekRoute)next=routeIdentities(next);
-  const reason=forecastChangeReason(previous,next);
-  s = reason ? appendForecastSnapshot(next,reason) : next;
-  if (save()) return true;
-  s = previous;
-  return false;
-}
 function contentSame(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -4444,45 +2604,8 @@ function documentFile(row) {
     });
   throw Error("Повреждён оригинал документа: " + row.name);
 }
-async function storedDocuments() {
-  if (typeof indexedDB === "undefined") return [];
-  const db = await docDB();
-  try {
-    return await new Promise((ok, no) => {
-      const r = db.transaction("files").objectStore("files").getAll();
-      r.onsuccess = () => {
-        try {
-          ok(r.result.map((row) => ({ ...row, file: documentFile(row) })));
-        } catch (e) {
-          no(e);
-        }
-      };
-      r.onerror = () => no(r.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-async function exportDocuments(compact=false) {
-  const rows = await storedDocuments(),
-    out = [];
-  for (const row of rows) {
-    if(compact && !/^(?:kpi-normalized:|import-undo:)/.test(row.type)) continue;
-    if(row.file.size>52.5*1024*1024) throw Error("Документ превышает предел восстановления");
-    const bytes = new Uint8Array(await row.file.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 32768)
-      binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    out.push({
-      name: row.name,
-      type: row.type,
-      date: row.date,
-      mime: row.file.type || "application/octet-stream",
-      base64: btoa(binary),
-    });
-  }
-  return out;
-}
+
+
 function decodeDocuments(docs) {
   if (docs === undefined) return [];
   if (!Array.isArray(docs)) throw Error("Некорректные документы в копии");
@@ -4510,46 +2633,7 @@ function decodeDocuments(docs) {
     };
   });
 }
-async function restoreDocuments(rows) {
-  if (!rows.length) return;
-  const current = await storedDocuments(),
-    add = [];
-  for (const row of rows) {
-    let same = false;
-    for (const old of [...current, ...add]) {
-      if (old.name !== row.name || old.file.size !== row.file.size) continue;
-      const a = new Uint8Array(await old.file.arrayBuffer()),
-        b = new Uint8Array(await row.file.arrayBuffer());
-      if (a.every((v, i) => v === b[i])) {
-        same = true;
-        break;
-      }
-    }
-    if (!same) add.push(row);
-  }
-  if (!add.length) return;
-  const records = await Promise.all(
-    add.map(async (row) => ({
-      name: row.name,
-      type: row.type,
-      date: row.date,
-      bytes: await row.file.arrayBuffer(),
-      mime: row.file.type || "application/octet-stream",
-    })),
-  );
-  const db = await docDB();
-  try {
-    await new Promise((ok, no) => {
-      const tx = db.transaction("files", "readwrite");
-      for (const row of records) tx.objectStore("files").add(row);
-      tx.oncomplete = ok;
-      tx.onerror = () => no(tx.error);
-      tx.onabort = () => no(tx.error || Error("Не восстановлены документы"));
-    });
-  } finally {
-    db.close();
-  }
-}
+
 
 // FIT DIOT: November 2026 cascade, pages 3 and 8, Zhezkazgan.
 // Applicability and sale must be confirmed by the user, never inferred from a name.
@@ -4765,25 +2849,8 @@ function shortcutCandidate(t) {
     return false;
   }
 }
-function stockLevel(r) {
-  const packs = Math.floor(r.qty / r.pack);
-  return r.qty === 0
-    ? "zero"
-    : packs === 0
-      ? "critical"
-      : packs <= 30
-        ? "low"
-        : "sufficient";
-}
-function effectiveStock() {
-  return stockAliases(
-    (s.stockReport?.rows || []).filter(
-      (r) =>
-        !Object.hasOwn(s.stockExcluded || {}, stockKey(r)) &&
-        !productInfo(r.name).discontinued,
-    ),
-  );
-}
+
+
 const exclusionReasons = [
   "Не производится",
   "Дубликат",
@@ -4886,21 +2953,7 @@ function setRouteSort(mode) {
 function donePoint(r) {
   return ["Посещено", "Без заказа", "Закрыто"].includes(r.status);
 }
-function routeComparator(a, b) {
-  if(s.routeSort==="potential" && !s.nearby)return (b.priority?.rank??-1)-(a.priority?.rank??-1)||a.i-b.i;
-  if (!s.nearby && s.routeSort !== "name") return a.i - b.i;
-  if (s.nearby) {
-    const da = distanceTo(a.r),
-      db = distanceTo(b.r);
-    return da === db ? a.i - b.i : da < db ? -1 : 1;
-  }
-  return (
-    a.r.name.localeCompare(b.r.name, "ru", {
-      numeric: true,
-      sensitivity: "base",
-    }) || a.i - b.i
-  );
-}
+
 function distanceTo(r) {
   const p = s.pointCoords?.[routeKey(r)];
   if (!validCoords(p) || !routeLocation) return Infinity;
@@ -5083,41 +3136,6 @@ function finishTravel(next, now, destination=null) {
   delete next.travelFrom;
   delete next.travelDay;
 }
-function dayStats(day, now = Date.now()) {
-  const visits = (s.visitHistory || []).filter(
-      (x) => x.day === day && !x.voided,
-    ),
-    travel = (s.travelHistory || []).filter((x) => x.day === day);
-  const ms = (x) =>
-    Math.max(
-      0,
-      (Date.parse(x.endedAt) || now) - (Date.parse(x.startedAt) || now),
-    );
-  const visitTotal = visits.reduce((a, x) => a + ms(x), 0),
-    travelTotal = travel.reduce((a, x) => a + x.ms, 0);
-  const work = s.workDays?.[day];
-  return {
-    visits: visits.length,
-    travels: travel.length,
-    visitTotal,
-    travelTotal,
-    visitAvg: visits.length ? visitTotal / visits.length : 0,
-    travelAvg: travel.length ? travelTotal / travel.length : 0,
-    workTotal: work
-      ? Math.max(
-          0,
-          Math.min(
-            work.endedAt || now,
-            new Date(monoDay(day, 1) + "T00:00:00").getTime(),
-          ) - work.startedAt,
-        )
-      : 0,
-    visitOver: visits.reduce((a, x) => a + Math.max(0, ms(x) - 13 * 60000), 0),
-    travelOver: travel.reduce((a, x) => a + Math.max(0, x.ms - 5 * 60000), 0),
-  };
-}
-
-
 
 function routeWeekAnalytics(day){
  const end=day,start=monoDay(day,-6),prevStart=monoDay(day,-13),prevEnd=monoDay(day,-7);
@@ -5136,22 +3154,7 @@ function dayStatsUI(day) {
   return '<section><details><summary>Статистика маршрута</summary><p>Визиты · '+x.visits+' · '+minutes(x.visitTotal)+' всего · '+(x.visits?minutes(x.visitAvg):"—")+' в среднем</p><p>Переезды · '+x.travels+' · '+minutes(x.travelTotal)+' всего · '+(x.travels?minutes(x.travelAvg):"—")+' в среднем</p><details><summary>История за день</summary>'+
     (log.map(v=>'<p>'+esc(v.name)+' · '+clock(v.from)+'–'+clock(v.end)+' · '+minutes(v.end-v.from)+'</p>').join("") || '<p>Нет записей</p>')+'</details></details></section>';
 }
-function timerState(now = Date.now()) {
-  const a = visitCurrent(),
-    start = a ? Date.parse(a.startedAt) : s.travelStarted;
-  const sec = start ? Math.max(0, Math.floor((now - start) / 1000)) : 0;
-  return {
-    active: !!start,
-    sec,
-    visit: !!a,
-    color:
-      sec > (a ? 780 : 300)
-        ? "#ff929b"
-        : a && sec >= 600
-          ? "#f4c36b"
-          : "#66d5ac",
-  };
-}
+
 let dismissedTravelReminder = null, dismissedVisitReminder = null;
 function travelReminder() {
   const visit=visitCurrent(), start=visit?Date.parse(visit.startedAt):s.travelStarted;
@@ -5189,14 +3192,8 @@ function syncRouteClock() {
     routeClockInterval = setInterval(updateRouteClock,1000);
   }
 }
-function localMonth(date = new Date()) {
-  return date.toLocaleDateString("sv-SE").slice(0, 7);
-}
-function periodMonth(period) {
-  return /^(0[1-9]|1[0-2])\.\d{4}$/.test(period || "")
-    ? period.slice(3) + "-" + period.slice(0, 2)
-    : null;
-}
+
+
 function setMonoIncluded(day, value) {
   if (
     validDate(day) &&
@@ -5204,60 +3201,7 @@ function setMonoIncluded(day, value) {
   )
     render();
 }
-function goalFor(name) {
-  return s.monthGoals?.[name] ?? (/flash/i.test(name) ? 100 : 120);
-}
-function monthSnapshot(month, state = s) {
-  return {
-    month,
-    archivedAt: new Date().toISOString(),
-    kpi: structuredClone(state.kpi),
-    detail: structuredClone(state.detail || null),
-    pay: structuredClone(state.pay),
-    finance: structuredClone(state.finance?.[month] || null),
-    sales: structuredClone(state.sales || []),
-    forecastDate: state.forecastDate || "",
-    monolit: Object.fromEntries(
-      Object.entries(state.monolit || {}).filter(([day]) =>
-        day.startsWith(month),
-      ),
-    ),
-    visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
-    travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
-  };
-}
-function rolloverMonth(now = new Date()) {
-  if (storageProblem) return false;
-  const current = localMonth(now),
-    previous = s.activeMonth || periodMonth(s.detail?.period) || current;
-  if (previous >= current) {
-    if (!s.activeMonth) return commitState({ ...s, activeMonth: previous });
-    return false;
-  }
-  const next = {
-    ...s,
-    activeMonth: current,
-    monthArchives: { ...s.monthArchives, [previous]: monthSnapshot(previous) },
-    kpi: structuredClone(initial.kpi),
-    detail: null,
-    detailPrevious: null,
-    sales: [],
-    forecastDate: "",
-  };
-  // Date-keyed visits, FIT checks, reports and routes are historical records, not counters.
-  // Keep them; new dates start empty. An unfinished visit is preserved until explicitly ended.
-  if (!next.activeVisit && next.travelStarted) {
-    const td =
-      next.travelDay ||
-      new Date(next.travelStarted).toLocaleDateString("sv-SE");
-    const midnight = new Date(monoDay(td, 1) + "T00:00:00").getTime();
-    next.travelHistory = [...(next.travelHistory || [])];
-    finishTravel(next, Math.min(now.getTime(), midnight));
-  }
-  if (!next.activeVisit && next.routeDay?.slice(0, 7) < current)
-    delete next.routeDay;
-  return commitState(next);
-}
+
 function monthArchiveUI() {
   const months = Object.keys(s.monthArchives || {})
     .sort()
@@ -5315,129 +3259,7 @@ function monthArchiveUI() {
     "</details></section>"
   );
 }
-function validateAuditState(v, fail) {
-  const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x),
-    month = (x) => /^\d{4}-(0[1-9]|1[0-2])$/.test(x);
-  if (v.activeMonth !== undefined && !month(v.activeMonth)) fail();
-  if (
-    v.pointCoords !== undefined &&
-    (!obj(v.pointCoords) ||
-      Object.values(v.pointCoords).some((x) => !validCoords(x)))
-  )
-    fail();
-  if (
-    v.stockExcluded !== undefined &&
-    (!obj(v.stockExcluded) ||
-      Object.values(v.stockExcluded).some(
-        (x) =>
-          !obj(x) || typeof x.name !== "string" || typeof x.reason !== "string",
-      ))
-  )
-    fail();
-  if (
-    v.travelStarted !== undefined &&
-    (!Number.isFinite(v.travelStarted) || v.travelStarted <= 0)
-  )
-    fail();
-  if (v.travelDay !== undefined && !validDate(v.travelDay)) fail();
-  if (
-    v.travelHistory !== undefined &&
-    (!Array.isArray(v.travelHistory) ||
-      v.travelHistory.some(
-        (x) =>
-          !obj(x) || !validDate(x.day) || !Number.isFinite(x.ms) || x.ms < 0,
-      ))
-  )
-    fail();
-  if (
-    v.workDays !== undefined &&
-    (!obj(v.workDays) ||
-      Object.entries(v.workDays).some(
-        ([d, x]) =>
-          !validDate(d) ||
-          !obj(x) ||
-          !Number.isFinite(x.startedAt) ||
-          (x.endedAt !== undefined &&
-            (!Number.isFinite(x.endedAt) || x.endedAt < x.startedAt)),
-      ))
-  )
-    fail();
-  for (const x of [v.activeVisit, ...(v.visitHistory || [])])
-    if (x?.startedAt !== undefined && !Number.isFinite(Date.parse(x.startedAt)))
-      fail();
-  if (v.monthArchives !== undefined) {
-    if (!obj(v.monthArchives)) fail();
-    for (const [m, a] of Object.entries(v.monthArchives)) {
-      if (
-        !month(m) ||
-        !obj(a) ||
-        !Array.isArray(a.kpi) ||
-        a.kpi.some(
-          (k) =>
-            !obj(k) ||
-            typeof k.name !== "string" ||
-            !Number.isFinite(k.fact) ||
-            !Number.isFinite(k.plan),
-        )
-      )
-        fail();
-      if (a.detail) validateMix({ ...initial, detail: a.detail });
-      if (a.visits !== undefined && !Array.isArray(a.visits)) fail();
-      if (a.travels !== undefined && !Array.isArray(a.travels)) fail();
-    }
-  }
-  if (v.diotChecks !== undefined) {
-    if (!obj(v.diotChecks)) fail();
-    for (const [id, x] of Object.entries(v.diotChecks)) {
-      let pair;
-      try {
-        pair = JSON.parse(id);
-      } catch {
-        fail();
-      }
-      if (
-        !Array.isArray(pair) ||
-        pair.length !== 2 ||
-        typeof pair[0] !== "string" ||
-        !validDate(pair[1]) ||
-        !obj(x)
-      )
-        fail();
-      for (const field of ["posm", "taps", "labels"])
-        if (x[field] !== undefined && !["yes", "no"].includes(x[field])) fail();
-      if (
-        x.sold !== undefined &&
-        (!obj(x.sold) ||
-          typeof x.sold.sku !== "string" ||
-          typeof x.sold.name !== "string" ||
-          !Number.isFinite(Date.parse(x.sold.at)))
-      )
-        fail();
-    }
-  }
-  if (
-    v.categorySku !== undefined &&
-    (!obj(v.categorySku) ||
-      Object.values(v.categorySku).some((x) => typeof x !== "string"))
-  )
-    fail();
-  if (
-    v.monoIncluded !== undefined &&
-    (!obj(v.monoIncluded) ||
-      Object.entries(v.monoIncluded).some(
-        ([day, x]) => !validDate(day) || typeof x !== "boolean",
-      ))
-  )
-    fail();
-  if (
-    v.monthGoals !== undefined &&
-    (!obj(v.monthGoals) ||
-      Object.values(v.monthGoals).some(
-        (x) => !Number.isFinite(x) || x < 0 || x > 300,
-      ))
-  )
-    fail();
-}
+
 
 // v0.13: all report identity is derived from workbook cells, never attachment names.
 async function sha256(value) {
@@ -5616,155 +3438,7 @@ async function storeDetailPayload(report) {
     db.close();
   }
 }
-async function acceptDetail(report) {
-  const undo=importUndoState();
-  const month = periodMonth(report.period),
-    now = report.importedAt;
-  const previous =
-    month === s.activeMonth ? s.detail : s.monthArchives?.[month]?.detail;
-  const ledger = structuredClone(s.reportMonths || {}),
-    entry = ledger[month] || { versions: [], receipts: [] };
-  const same = entry.versions.find((v) => v.dataHash === report.dataHash);
-  const legacySame =
-    previous &&
-    !previous.dataHash &&
-    contentSame(
-      {
-        kpi: previous.kpi,
-        shops: previous.shops,
-        fit: previous.fit,
-        visits: previous.visits,
-        km: previous.km,
-      },
-      {
-        kpi: report.kpi,
-        shops: report.shops,
-        fit: report.fit,
-        visits: report.visits,
-        km: report.km,
-      },
-    );
-  const duplicate = !!same || previous?.dataHash === report.dataHash;
-  if (!duplicate && !report.dataAsOf) report.dataAsOf=reportDate(report);
-  const kind = duplicate
-    ? "Повторный отчёт"
-    : !previous
-      ? "Новый месяц"
-      : report.dataAsOf &&
-          previous.dataAsOf &&
-          report.dataAsOf < previous.dataAsOf
-        ? "Потенциально устаревший"
-        : "Обновлённый отчёт";
-  const receipt = {
-    at: now,
-    name: report.name,
-    sourceHash: report.sourceHash,
-    dataHash: report.dataHash,
-    kind,
-    accepted: duplicate,
-  };
-  entry.receipts.push(receipt);
-  if (!duplicate && kind === "Потенциально устаревший") {
-    receipt.accepted=false;
-    ledger[month]=entry;
-    if(!commitState({...s,reportMonths:ledger})) throw Error("История не сохранена");
-    detailMessage("Более ранняя дата отчёта. Получение записано, актуальная детализация сохранена.");
-    return;
-  }
-  if (!duplicate && previous) {
-    const chronology = report.dataAsOf && previous.dataAsOf;
-    if (
-      (!chronology || report.dataAsOf <= previous.dataAsOf) &&
-      !confirm(
-        kind +
-          " за " +
-          report.period +
-          ". " +
-          (!chronology
-            ? "Хронология по содержимому неоднозначна."
-            : "Дата данных не новее сохранённой.") +
-          " Снижение может быть возвратом или корректировкой. Применить этот отчёт?",
-      )
-    ) {
-      receipt.accepted = false;
-      ledger[month] = entry;
-      if (!commitState({ ...s, reportMonths: ledger }))
-        throw Error("История не сохранена");
-      detailMessage(
-        "Отчёт сохранён в журнале получения; актуальные данные не заменены.",
-      );
-      return;
-    }
-  }
-  if (duplicate) {
-    ledger[month] = entry;
-    if (!commitState({ ...s, reportMonths: ledger }))
-      throw Error("История не сохранена");
-    detailMessage(
-      "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
-    );
-    return;
-  }
-  report.changedAt = now;
-  report.changes = reportDiff(await detailPayload(previous), report);
-  report.changeCount = report.changes.length;
-  await storeDetailPayload(report);
-  if (typeof indexedDB !== "undefined") {
-    delete report.sheetData;
-    report.sheetRef = report.dataHash;
-    report.changes = report.changes.slice(0, 300);
-  }
-  entry.versions.push({
-    dataHash: report.dataHash,
-    sourceHash: report.sourceHash,
-    at: now,
-  });
-  entry.changedAt = now;
-  receipt.accepted = true;
-  ledger[month] = entry;
-  const next = {
-    ...s,
-    reportMonths: ledger,
-    salesImportLog:appendImportLog("Детализация KPI",report.dataAsOf,report.shops.length,report.name,report.changeCount),
-    lastImport:await stashImportUndo(undo),
-    kpiSnapshots:{...s.kpiSnapshots,[month]:{...s.kpiSnapshots?.[month],[report.dataAsOf]:structuredClone(report.kpi)}},
-    detailHistory: [
-      ...(s.detailHistory || []),
-      ...(previous ? [previous] : []),
-    ],
-  };
-  if (month !== s.activeMonth) {
-    next.monthArchives = {
-      ...s.monthArchives,
-      [month]: {
-        ...(s.monthArchives?.[month] || {
-          month,
-          pay: structuredClone(initial.pay),
-          sales: [],
-          visits: [],
-          travels: [],
-          monolit: {},
-        }),
-        kpi: report.kpi,
-        detail: report,
-      },
-    };
-  } else {
-    next.detailPrevious = previous || null;
-    next.detail = report;
-    next.kpi = report.kpi;
-    next.forecastDate = report.dataAsOf;
-  }
-  if (!commitState(next))
-    throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
-  detailMessage(
-    month === s.activeMonth
-      ? "Обработано: все листы · " + kind + " · период " + report.period
-      : "Отчёт за " +
-          report.period +
-          " сохранён в архив. Текущие KPI не изменены.",
-  );
-}
+
 function detailMessage(text) {
   render();
   return salesImportFeedback(text);
@@ -6146,6 +3820,7 @@ function flashCreateTasks() {
     tasks.push({
       id: "dist-" + Date.now().toString(36) + "-" + i,
       kind: "distribution",
+      outletId:c.localId,
       sku,
       shop,
       name,
@@ -6272,110 +3947,7 @@ async function prepareImage(file, max = 1600, rotation = 0) {
     URL.revokeObjectURL(url);
   }
 }
-function outletSummaryUI(id,fit) {
-  const history=datedOutletSales(s,id),priority=outletPriority(history,fit,currentProjection(new Date().toLocaleDateString('sv-SE')));
-  const details=history.map(([day,row],i)=>{
-    const prev=i && history[i-1][0].slice(0,7)===day.slice(0,7)?history[i-1]:null;
-    const cats=Object.entries(row.totals);
-    return '<p>'+day+' · '+(cats.length?cats.map(([k,v])=>esc(k)+' '+forecastLit(v)+
-      (prev && Number.isFinite(prev[1].totals[k])?' ('+signedChange(v-prev[1].totals[k],'л')+' с '+esc(prev[0])+')':'')).join(' · '):'Нет подтверждённой единицы объёма')+
-      (cats.length && !row.unknown?' · всего '+forecastLit(cats.reduce((n,[,v])=>n+v,0)):'')+
-      (row.unknown?' · строк без пересчёта в литры '+row.unknown:'')+'</p>';
-  });
-  return '<details><summary>Потенциал · '+esc(priority.label)+'</summary>'+esc(priority.reasons.join(' · '))+'</details>'+
-    '<details><summary>История продаж по категориям</summary>'+details.reverse().join('')+'</details>';
-}
-function clientQuantitiesUI(id) {
-  const reports = [
-      s.detail,
-      ...(s.detailHistory || []).slice().reverse(),
-      ...Object.values(s.monthArchives || {}).map((a) => a.detail),
-    ].filter(Boolean),
-    seen = new Set(),
-    blocks = [];
-  for (const r of reports) {
-    const identity = r.dataHash || r.importedAt;
-    if (identity && seen.has(identity)) continue;
-    seen.add(identity);
-    const values = indexedShopSales(r).get(normalizeId(id))||[];
-    if (values.length)
-      blocks.push(
-        "<details><summary>Продажи SKU · " +
-          esc(r.period) +
-          " · снимок " +
-          esc(r.dataAsOf || r.importedAt?.slice(0, 10)) +
-          "</summary>" +
-          values
-            .slice(-100)
-            .map(
-              (x) =>
-                "<p>" +
-                esc(x.date) +
-                " · " +
-                esc(x.sku) +
-                " · " +
-                fmt(x.value) +
-                " " +
-                esc(x.unit) +
-                "</p>",
-            )
-            .join("") +
-          "</details>",
-      );
-  }
-  return blocks.length
-    ? blocks.join("")
-    : "<p>Количественная история продаж по этой точке отсутствует. Monolit без подтверждённой связи не приписывается клиенту.</p>";
-}
 
-
-
-function renameOutlet(id) {
-  const c=s.clients.find(x=>x.localId===id),a=$('outletName').value.trim(),b=$('outletAddress').value.trim();
-  if(!c||!a)return;
-  const aliases=currentOutletIndex?.alias;
-  const key=outletAddressKey(a,b);
-  if(aliases?.has(key)&&aliases.get(key)!==c)return alert('Название и адрес уже связаны с другой точкой');
-  const update=r=>{
-    const row=typeof r==='string'?{name:r}:r;
-    return linkedOutlet(row)===c?{...row,name:a,address:b,localId:id}:r;
-  };
-  const weekRoute=Object.fromEntries(Object.entries(s.weekRoute||{}).map(([day,rows])=>[day,rows.map(update)]));
-  const today=new Date().toLocaleDateString('sv-SE');
-  const routes=Object.fromEntries(Object.entries(s.routes||{}).map(([day,rows])=>[day,day<today?rows:rows.map(update)]));
-  if(commitState({...s,clients:s.clients.map(x=>x===c?{...c,a,b}:x),weekRoute,routes}))render();
-}
-function saveClientIds(key) {
-  const clients = structuredClone(s.clients),
-    c = clients.find((x) => routeKey({ name: x.a, address: x.b }) === key);
-  if (!c) return alert("Добавьте точку в клиентскую базу");
-  c.monolitId = $("cardMonoId").value.trim();
-  c.kpiId = $("cardKpiId").value.trim();
-  c.idsConfirmedAt = new Date().toISOString();
-  if (
-    commitState({
-      ...s,
-      clients,
-      fitLinks: {
-        ...s.fitLinks,
-        [routeNorm(c.a, true) + "|" + routeNorm(c.b, true)]: c.kpiId,
-      },
-    })
-  )
-    render();
-}
-function saveClientPromise(key) {
-  if (
-    commitState({
-      ...s,
-      clientProfiles: {
-        ...s.clientProfiles,
-        [key]: { ...s.clientProfiles?.[key], promise: $("cardPromise").value },
-      },
-    })
-  )
-    render();
-}
 function editVisit(id) {
   const v = s.visitHistory?.find((v) => v.id === id);
   if (!v) return;
@@ -6697,225 +4269,7 @@ function exportAnalytics() {
 var checkpointQueued = false,
   lastCheckpoint = 0,
   checkpointIssue = "";
-function checkpointDB() {
-  return new Promise((ok, no) => {
-    const r = indexedDB.open("mix-checkpoints", 1);
-    r.onupgradeneeded = () =>
-      r.result.createObjectStore("snapshots", { keyPath: "at" });
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
-  });
-}
-function queueCheckpoint() {
-  if (
-    typeof indexedDB === "undefined" ||
-    checkpointQueued ||
-    Date.now() - lastCheckpoint < 3600000
-  )
-    return;
-  checkpointQueued = true;
-  setTimeout(
-    () =>
-      createCheckpoint()
-        .catch((e) => {
-          checkpointIssue = e.message;
-        })
-        .finally(() => {
-          checkpointQueued = false;
-        }),
-    1000,
-  );
-}
-async function createCheckpoint(force = false) {
-  if (!force && Date.now() - lastCheckpoint < 3600000) return;
-  const captured = persistedRaw;
-  if (!captured || storageProblem) return;
-  const state = validateMix(JSON.parse(captured)),
-    documents = await exportDocuments(),
-    at = Date.now();
-  if (persistedRaw !== captured)
-    throw Error("Состояние изменилось; снимок отложен");
-  const snapshot = {
-    at,
-    state,
-    documents,
-    hash: await sha256(JSON.stringify({ state, documents })),
-  };
-  const db = await checkpointDB();
-  try {
-    await new Promise((ok, no) => {
-      const tx = db.transaction("snapshots", "readwrite"),
-        st = tx.objectStore("snapshots"),
-        r = st.getAll();
-      r.onsuccess = () => {
-        const old = r.result.sort((a, b) => b.at - a.at);
-        for (const x of old)
-          if (x.at < at - 7 * 86400000 || old.indexOf(x) >= 6) st.delete(x.at);
-        st.put(snapshot);
-      };
-      tx.oncomplete = ok;
-      tx.onerror = () => no(tx.error);
-      tx.onabort = () => no(tx.error);
-    });
-    lastCheckpoint = at;
-    checkpointIssue = "";
-    return snapshot;
-  } finally {
-    db.close();
-  }
-}
-async function checkpoints() {
-  const db = await checkpointDB();
-  try {
-    return await new Promise((ok, no) => {
-      const r = db.transaction("snapshots").objectStore("snapshots").getAll();
-      r.onsuccess = () => ok(r.result.sort((a, b) => b.at - a.at));
-      r.onerror = () => no(r.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-async function showCheckpoints() {
-  const el = $("checkpointList");
-  try {
-    el.textContent = "Читаю снимки…";
-    const list = await checkpoints();
-    el.innerHTML =
-      list
-        .map(
-          (x) =>
-            "<p>" +
-            new Date(x.at).toLocaleString("ru-RU") +
-            ' <button onclick="restoreCheckpoint(' +
-            x.at +
-            ')">Восстановить</button></p>',
-        )
-        .join("") || "Снимков пока нет";
-  } catch (e) {
-    el.textContent = e.message;
-  }
-}
-async function restoreCheckpoint(at) {
-  try {
-    const x = (await checkpoints()).find((x) => x.at === at);
-    if (
-      !x ||
-      (await sha256(
-        JSON.stringify({ state: x.state, documents: x.documents }),
-      )) !== x.hash
-    )
-      throw Error("Снимок повреждён");
-    await restoreMix(
-      new File(
-        [JSON.stringify({ ...x.state, documents: x.documents })],
-        "checkpoint.json",
-        { type: "application/json" },
-      ),
-    );
-  } catch (e) {
-    alert("Не удалось восстановить: " + e.message);
-  }
-}
-function shareBackup() { return backup(false,true); }
-async function requestPersistentStorage() {
-  const el=$('storageUsage');
-  try {el.textContent=await navigator.storage?.persist?.()?'Устойчивое хранение разрешено браузером':'Браузер не предоставил устойчивое хранение';}
-  catch {el.textContent='Запрос недоступен';}
-}
-async function storageUsage() {
-  const el=$('storageUsage');
-  if(!el)return;
-  try {
-    const estimate=await navigator.storage?.estimate?.();
-    const rows=await storedDocuments(),stateBytes=new Blob([JSON.stringify(s)]).size;
-    const photos=rows.filter(r=>r.type.startsWith('shelf:')).reduce((a,r)=>a+r.file.size,0);
-    const bytes=rows.reduce((a,r)=>a+r.file.size,0);
-    const mb=n=>fmt(n/1048576)+' МБ';
-    const info=['Данные приложения '+mb(stateBytes),'Фото полок '+mb(photos),'Остальные документы и снимки '+mb(bytes-photos),
-      'Оценка полной JSON-копии '+mb(stateBytes+rows.reduce((a,r)=>a+4*Math.ceil(r.file.size/3),0))];
-    if(estimate && Number.isFinite(estimate.quota)&&Number.isFinite(estimate.usage))
-      info.push('Браузер использует '+mb(estimate.usage)+' из приблизительной квоты '+mb(estimate.quota)+' · доступно в пределах квоты '+mb(Math.max(0,estimate.quota-estimate.usage)));
-    if(s.lastBackupShared)info.push('Последняя передача копии '+s.lastBackupShared);
-    if(s.lastBackupDownload)info.push('Последний запуск скачивания '+s.lastBackupDownload);
-    el.textContent=info.join(' · ');
-  }catch(e){el.textContent='Не удалось оценить хранилище: '+e.message;}
-}
-function dataToolsUI() {
-  return (
-    '<section><details><summary>Надёжность и внешняя копия</summary><button onclick="shareBackup()">Полная копия со всеми документами и фото</button><button onclick="backup(true,true)">Компактная копия</button><small>Компактная копия сохраняет учёт, историю и данные для сверки и отмены. Фотографии и исходные файлы в неё не включаются.</small><button onclick="requestPersistentStorage()">Запросить устойчивое хранение</button><button onclick="createCheckpoint(true).then(showCheckpoints).catch(e=>alert(e.message))">Создать контрольный снимок</button><button onclick="showCheckpoints()">Локальные снимки</button><div id="checkpointList"></div><p>До 7 снимков за 7 дней, автоматически при записи с интервалом не чаще часа. Они включают фотографии и документы. При очистке Safari могут исчезнуть вместе с данными; регулярно сохраняйте внешнюю JSON-копию.</p><p role="status">' +
-    esc(checkpointIssue) +
-    '</p><button onclick="storageUsage()">Оценить занятое место</button><p id="storageUsage"></p></details></section>'
-  );
-}
-function notificationPrefs() {
-  return {
-    visit10: false,
-    visit13: false,
-    travel: false,
-    tasks: true,
-    detail: true,
-    stock: true,
-    month: false,
-    ...s.notificationPrefs,
-  };
-}
-function notices(now = Date.now()) {
-  const p = notificationPrefs(),
-    today = new Date(now).toLocaleDateString("sv-SE"),
-    timer = timerState(now),
-    items = [];
-  if (p.visit10 && timer.visit && timer.sec >= 600)
-    items.push("Визит длится более 10 минут");
-  if (p.visit13 && timer.visit && timer.sec >= 780)
-    items.push("Визит длится более 13 минут");
-  if (
-    p.travel &&
-    timer.active &&
-    !timer.visit &&
-    timer.sec >= (s.travelLimit || 15) * 60
-  )
-    items.push("Длительный переезд");
-  if (p.tasks && s.tasks.some((t) => !t.done && t.due && t.due <= today))
-    items.push("Есть незавершённые задачи со сроком сегодня или раньше");
 
-  if (p.month && +today.slice(8) >= 25)
-    items.push("Приближается окончание месяца");
-  return items;
-}
-function freshnessUI() {
-  const rows=reportHealth(s);
-  return '<details><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary>'+
-    rows.map(r=>'<label>'+esc(r.name)+' · '+esc(r.status)+' · '+esc(r.date||'—')+
-    '<small>Допустимый возраст, дней</small><input type="number" min="0" max="365" value="'+fmt(r.max)+'" data-key="'+esc(r.key)+'" onchange="setReportLimit(this.dataset.key,this.value)"></label>').join('')+
-    '<label>Ожидать утренние отчёты к часу<input type="number" min="0" max="23" value="'+(s.receiptHour??9)+'" onchange="if(this.value && +this.value>=0 && +this.value<=23 && commitState({...s,receiptHour:+this.value}))render()"></label></details>';
-}
-function setReportLimit(key,value) {
-  const n=Number(value);
-  if(!value||!Number.isInteger(n)||n<0||n>365||!reportHealth(s).some(r=>r.key===key))return;
-  if(commitState({...s,reportAgeLimits:{...s.reportAgeLimits,[key]:n}}))render();
-}
-function updateNotices() {
-  const el=$('noticeList'); if(!el)return;
-  const now=new Date(),day=now.toLocaleDateString('sv-SE');
-  const active=timeAnomalies(s,now.getTime());
-  for(const r of reportHealth(s)) if(['Устаревший','Ошибка','Отсутствует'].includes(r.status))
-    active.push({id:'report/'+r.key,category:r.name,subject:r.date||r.name,description:r.status,action:'Проверьте дату исходного отчёта и загрузите свежую версию',level:'Требует внимания'});
-  for(const msg of notices()) active.push({id:'notice/'+msg,category:'Напоминание',subject:day,description:msg,action:'Откройте связанный раздел',level:'Информация'});
-  const p=currentProjection(day);
-  for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
-    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
-  if(storageProblem)active.unshift({id:'storage',category:'Хранилище',subject:day,description:storageProblem,action:'Откройте резервные копии',level:'Критическая ошибка'});
-  const old=s.warningLog||{},next={...old},ids=new Set(active.map(w=>w.id));
-  for(const w of active){const prev=old[w.id];next[w.id]={...w,first:prev?.open?prev.first:day,open:true};}
-  for(const [id,w] of Object.entries(old))if(w.open&&!ids.has(id))next[id]={...w,open:false,resolved:day};
-  if(!storageProblem && !contentSame(old,next))commitState({...s,warningLog:next});
-  const visible=Object.values(next).filter(w=>w.open),resolved=Object.values(next).filter(w=>!w.open);
-  const line=w=>'<p><b>'+esc(w.category)+' · '+esc(w.subject)+'</b><br>'+esc(w.description)+' · '+esc(w.first)+' · '+esc(w.level)+'<br>'+esc(w.action)+'</p>';
-  el.innerHTML='<details><summary>Предупреждения · '+visible.length+'</summary>'+visible.map(line).join('')+
-    (resolved.length?'<details><summary>Устранены · '+resolved.length+'</summary>'+resolved.map(w=>line(w)+'<small>'+esc(w.resolved)+'</small>').join('')+'</details>':'')+'</details>'+
-    (visible[0]?'<small>'+esc(visible[0].category)+' · '+esc(visible[0].description)+'</small>':'');
-}
 function setNotice(k, v) {
   const valid = [
     "visit10",
@@ -7035,6 +4389,7 @@ async function checkPWA(refresh = false) {
           (reg.waiting ? " · доступно обновление" : "")
         : "Подготовка автономных ресурсов…";
     if (button) button.hidden = !reg.waiting;
+    if (!!reg.waiting !== !!s.updateReady && commitState({...s,updateReady:!!reg.waiting}))updateNotices();
   }
 }
 async function applyPWAUpdate() {
@@ -7061,107 +4416,7 @@ function modernUI() {
 
   updateNotices();
 }
-function validateModernState(v, fail) {
-  if (v.referenceMatrix !== undefined) {
-    const directory=v.referenceMatrix;
-    if (!directory || typeof directory.name !== "string" || !Array.isArray(directory.entries) || directory.entries.length>20000 ||
-        !directory.entries.every(entry=>entry && ["matrix","group","sku","requirement"].every(k=>typeof entry[k]==="string" && entry[k].length<=500))) fail();
-  }
-  if(v.kpiSnapshots!==undefined){if(!v.kpiSnapshots||typeof v.kpiSnapshots!=="object"||Array.isArray(v.kpiSnapshots))fail();for(const [month,rows]of Object.entries(v.kpiSnapshots)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!rows||typeof rows!=="object")fail();for(const [day,ks]of Object.entries(rows)){if(!validDate(day)||!day.startsWith(month)||!Array.isArray(ks)||ks.some(k=>!k||typeof k.name!=="string"||!Number.isFinite(k.fact)||!Number.isFinite(k.plan)))fail();}}}
 
-  const obj = (x) => x && typeof x === "object" && !Array.isArray(x),
-    arr = (key) => {
-      if (v[key] !== undefined && !Array.isArray(v[key])) fail();
-    },
-    map = (key) => {
-      if (v[key] !== undefined && !obj(v[key])) fail();
-    };
-  for (const key of [
-    "reportMonths",
-    "finance",
-    "bonusRules",
-    "shipmentStatus",
-    "notificationPrefs",
-    "clientProfiles",
-    "forecastPrefs",
-  ])
-    map(key);
-  for (const key of ["distributionSkus", "forecastHistory"]) arr(key);
-  if (v.distributionSkus?.some((x) => typeof x !== "string" || x.length > 120))
-    fail();
-  for (const [m, e] of Object.entries(v.reportMonths || {})) {
-    if (
-      !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) ||
-      !obj(e) ||
-      !Array.isArray(e.versions) ||
-      !Array.isArray(e.receipts)
-    )
-      fail();
-    for (const x of [...e.versions, ...e.receipts])
-      if (
-        !obj(x) ||
-        !Number.isFinite(Date.parse(x.at)) ||
-        typeof x.dataHash !== "string" ||
-        !/^[a-f0-9]{64}$/.test(x.dataHash)
-      )
-        fail();
-  }
-  for (const [m, p] of Object.entries(v.finance || {})) {
-    if (
-      !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) ||
-      !obj(p) ||
-      !["Начисляется", "Ожидается выплата", "Выплачена"].includes(p.status)
-    )
-      fail();
-    for (const k of [
-      "base",
-      "bonus",
-      "ho",
-      "km",
-      "norm",
-      "price",
-      "amort",
-      "extra",
-      "deductions",
-      "actual",
-    ])
-      if (p[k] != null && (!Number.isFinite(p[k]) || p[k] < 0)) fail();
-    if (p.paidAt && !validDate(p.paidAt)) fail();
-    if(p.status === "Выплачена" && (p.actual == null || !validDate(p.paidAt))) fail();
-  }
-  for (const x of Object.values(v.shipmentStatus || {}))
-    if (
-      !["unknown", "notIncluded", "shippedNotIncluded", "cancelled"].includes(x)
-    )
-      fail();
-  for (const x of Object.values(v.notificationPrefs || {}))
-    if (typeof x !== "boolean") fail();
-  for (const x of Object.values(v.forecastPrefs || {}))
-    if (!Number.isInteger(x) || x < 0 || x > 7) fail();
-  for (const x of v.forecastHistory || [])
-    if (
-      !obj(x) ||
-      !Number.isFinite(Date.parse(x.at)) ||
-      !validDate(x.targetDate) ||
-      !Array.isArray(x.rows) ||
-      x.rows.some(
-        (r) =>
-          !obj(r) ||
-          !["fact", "likely", "conservative", "optimistic"].every((k) =>
-            Number.isFinite(r[k]) || (x.algorithm==='pace-1' && k!=='fact' && r[k]===null),
-          ),
-      )
-    )
-      fail();
-  for (const x of Object.values(v.clientProfiles || {}))
-    if (!obj(x) || typeof x.promise !== "string") fail();
-  for (const x of Object.values(v.bonusRules || {})) {
-    if (!obj(x)) fail();
-    for (const k of ["base", "cap"])
-      if (x[k] != null && (!Number.isFinite(x[k]) || x[k] < 0)) fail();
-    if (x.confirmed !== undefined && typeof x.confirmed !== "boolean") fail();
-  }
-}
 
 function reportDate(report){
  if(report.dataAsOf)return report.dataAsOf;
@@ -7170,204 +4425,10 @@ function reportDate(report){
  const today=new Date().toLocaleDateString('sv-SE'),month=periodMonth(report.period),candidate=validDate(named)&&named.startsWith(month)?named:today.startsWith(month)?today:month+'-01';
  if(!confirm('Подтвердите дату снимка KPI: '+candidate+'. При неверной дате нажмите Отмена для ввода.')){const answer=prompt('Дата снимка KPI, ГГГГ-ММ-ДД',candidate);if(!validDate(answer)||!answer.startsWith(month))throw Error('Дата снимка не подтверждена');return answer;}return candidate;
 }
-function importUndoState(keys = ['detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
-async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
-function kpiCategory(name) {
-  const labels = {beer:"BEER", flash:"Flash", csd:"CSD", pepsi:"CSD", "csd / pepsi":"CSD", lipton:"Lipton"};
-  return Object.hasOwn(labels,String(name).trim().toLowerCase()) ? labels[String(name).trim().toLowerCase()] : null;
-}
-function datedKpiPoints(state, month, cat) {
-  const byDay=new Map();
-  function add(day,rows) {
-    if(!validDate(day)||day.slice(0,7)!==month) return;
-    const k=rows?.find(k=>kpiCategory(k.name)===cat);
-    if(k && Number.isFinite(k.fact) && Number.isFinite(k.plan)) byDay.set(day,{day,k});
-  }
-  for(const r of state.detailHistory||[]) if(periodMonth(r.period)===month) add(r.dataAsOf,r.kpi);
-  for(const [day,rows] of Object.entries(state.kpiSnapshots?.[month]||{})) add(day,rows);
-  for(const r of [state.monthArchives?.[month]?.detail,state.detail])
-    if(r && periodMonth(r.period)===month) add(r.dataAsOf,r.kpi);
-  return [...byDay.values()].sort((a,b)=>a.day.localeCompare(b.day));
-}
-function salesVolume(report,cat,promoOnly=false) {
-  return (report?.rows||[]).reduce((n,row)=>n+(row.cat===cat && (!promoOnly||row.promo)?row.lit:0),0);
-}
-function monthlyOrders(state,month) {
-  return {...state.monthArchives?.[month]?.monolit,...Object.fromEntries(Object.entries(state.monolit||{}).filter(([day])=>day.startsWith(month+'-')))};
-}
-function kpiProjection(state,today,route,horizon) {
-  const month=today.slice(0,7),detail=state.detail,asOf=detail?.dataAsOf||state.forecastDate;
-  if(periodMonth(detail?.period)!==month||!validDate(asOf)||asOf.slice(0,7)!==month||asOf>today) return null;
-  const ship=state.forecastPrefs?.ship??1,lag=state.forecastPrefs?.lag??1,tomorrow=monoDay(today,1);
-  const monthEnd=month+'-'+new Date(+month.slice(0,4),+month.slice(5,7),0).getDate();
-  const endDate=horizon && horizon<monthEnd?horizon:monthEnd;
-  const reports={...monthlyOrders(state,monoDay(month+'-01',-1).slice(0,7)),...monthlyOrders(state,month)};
-  const planned=[],fractions=new Map();
-  for(let d=month+'-01';d<=endDate;d=monoDay(d,1)) {const f=calendarFraction(state.workCalendar,d);fractions.set(d,f);if(f>0)planned.push(d);}
-  // Only explicitly final reports close the order opportunity.
-  const workDates=planned.filter(d=>d>=today&&shipmentDay(state.workCalendar,d,ship)<=endDate);
-  const orderDates=workDates.filter(d=>reports[d]?.stage!=='final');
-  const shipments=Object.values(reports).filter(r=>validDate(r.date)&&r.date<=today).map(report=>{
-    const dispatch=shipmentDay(state.workCalendar,report.date,ship),reflected=monoDay(dispatch,lag),status=state.shipmentStatus?.[report.date]||'unknown';
-    const excluded=state.monoIncluded?.[report.date]||status==='cancelled';
-    const probable=!excluded&&(report.review || (status==='unknown'&&reflected<=asOf));
-    return {report,dispatch,probable,pending:!excluded&&!probable};
-  });
-  const inPeriod=shipments.filter(o=>o.dispatch.startsWith(month)&&o.dispatch<=endDate);
-  const previous=state.detailPrevious?.period===detail.period?state.detailPrevious:null;
-  let previousDate=previous?.dataAsOf||null;
-  const fullDays=Object.values(reports).filter(r=>r.stage==='final' && r.date<=today && r.date>=monoDay(today,-14) && state.shipmentStatus?.[r.date]!=='cancelled').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
-  const available=orderDates.reduce((sum,d)=>sum+fractions.get(d),0);
-  const items=detail.kpi.flatMap(k=>{
-    const cat=kpiCategory(k.name);
-    if(!cat||!Number.isFinite(k.fact)||!Number.isFinite(k.plan)) return [];
-    const fact=k.fact,plan=k.plan,pct=v=>plan>0?100*v/plan:null;
-    const sum=(os,promo=false)=>os.reduce((n,o)=>n+salesVolume(o.report,cat,promo),0);
-    const isPartial=o=>o.report.accounted?.[cat] && !o.report.review && !state.monoIncluded?.[o.report.date] && state.shipmentStatus?.[o.report.date]!=='cancelled';
-    const pendingVolume=o=>{const total=salesVolume(o.report,cat);return isPartial(o)?Math.max(0,total-o.report.accounted[cat].lit):total;};
-    const pendingSum=os=>os.reduce((n,o)=>n+pendingVolume(o),0);
-    const pendingOrders=inPeriod.filter(o=>o.pending || isPartial(o)),pending=pendingSum(pendingOrders);
-    const eligible=pendingOrders.filter(o=>o.dispatch<=tomorrow);
-    const tomorrowLit=pendingSum(shipments.filter(o=>(o.pending||isPartial(o))&&o.dispatch===tomorrow));
-    const uncertain=sum(inPeriod.filter(o=>o.probable && !isPartial(o))),goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
-    const points=datedKpiPoints(state,month,cat).filter(p=>p.day<=asOf),earlier=points.filter(p=>p.day<asOf).at(-1);
-    const prior=previous && previous.dataAsOf<=asOf?previous.kpi.find(k=>kpiCategory(k.name)===cat):earlier?.k;
-    if(!previousDate) previousDate=earlier?.day||null;
-    const previousPct=prior?.plan>0?100*prior.fact/prior.plan:null;
-    const samples=[];
-    for(let i=1;i<points.length;i++) {
-      const before=points[i-1],after=points[i];
-      const n=planned.filter(d=>d>before.day&&d<=after.day).reduce((sum,d)=>sum+fractions.get(d),0);
-      if(n) samples.push({days:n,delta:after.k.fact-before.k.fact});
-    }
-    const pace=calibratedPace(samples);
-    const expectedReports=previousDate && previousDate<asOf?inPeriod.filter(o=>{
-      const reflected=monoDay(o.dispatch,lag);
-      return reflected>previousDate && reflected<=asOf && state.shipmentStatus?.[o.report.date]!=='cancelled';
-    }):[];
-    const expectedDelta=sum(expectedReports);
-    const reconciliation=prior && expectedReports.length ? {from:previousDate,to:asOf,expected:expectedDelta,
-      actual:fact-prior.fact,difference:fact-prior.fact-expectedDelta,
-      within:Math.abs(fact-prior.fact-expectedDelta)<=(state.reconciliationTolerance??1)}:null;
-    const bookedRates=fullDays.map(r=>salesVolume(r,cat)/(calendarFraction(state.workCalendar,r.date)||1)).sort((a,b)=>a-b);
-    const orderRate=bookedRates.length>=3?(bookedRates[(bookedRates.length-1)>>1]+bookedRates[bookedRates.length>>1])/2:null;
-    // A new order is evidence of pace, never an extra forecast shipment.
-    const rate=pace.rate!==null && orderRate!==null ? (pace.rate+orderRate)/2 : pace.rate;
-    const trend=pace.last3===null || pace.last10===null?null:pace.last3-pace.last10;
-    const confidence=samples.length<3?'Мало сопоставимых интервалов':asOf<monoDay(today,-3)?'Детализация требует обновления':'По наблюдаемым интервалам';
-
-    const days=available,baseline=fact+pending;
-    const bookedToday=orderDates.includes(today)?Math.max(0,salesVolume(reports[today],cat)):0;
-    const future=r=>days ? r*(days-(orderDates.includes(today)?calendarFraction(state.workCalendar,today):0)) + (orderDates.includes(today)?Math.max(0,r*calendarFraction(state.workCalendar,today)-bookedToday):0) : 0;
-    const estimable=(days===0 && planned.length>0)||samples.length>=2;
-    const monthLit=estimable?baseline+future(rate??0):null;
-    const target=plan>0?plan*goal/100:null,left=target===null?null:Math.max(0,target-baseline);
-    return [{cat,goal,plan,fact,now:pct(fact),previousFact:prior?.fact??null,previousPct,
-      deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
-      pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
-      next:pct(fact+pendingSum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
-      days,rate,pace,orderRate,trend,confidence,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
-      end:monthLit===null?null:pct(monthLit),monthLit,
-      low:estimable?pct(baseline+future(rate-pace.spread)):null,
-      high:estimable?pct(baseline+future(rate+pace.spread)):null,
-      uncertain,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
-  });
-  return {asOf,previousDate,today,tomorrow,endDate,workDates,days:available,items};
-}
 
 function bindHomeAccordion(){
  const folds=Array.from(document.querySelectorAll('#view .home-fold'));let active=folds.find(x=>x.open)||null;folds.forEach(x=>{if(x!==active)x.open=false;});
  folds.forEach(el=>{const summary=el.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();const opening=!el.open;for(const other of folds){other.getAnimations?.().forEach(a=>a.cancel());other.style.height='';other.style.overflow='';if(other!==el)other.open=false;}el.open=opening;active=opening?el:null;});});
-}
-function chartUI() {
-  const today = new Date().toLocaleDateString('sv-SE'), current = today.slice(0,7);
-  const months = [...new Set([current,...Object.keys(s.kpiSnapshots||{}),...Object.keys(s.monthArchives||{}),...Object.keys(s.monolit||{}).map(d=>d.slice(0,7))])].filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)).sort().reverse();
-  const month = months.includes(s.chartMonth) ? s.chartMonth : current;
-  const cat = kpiCategory(s.chartCat) || 'BEER';
-  const points = datedKpiPoints(s, month, cat), last = points.at(-1);
-  const proj = month===current ? currentProjection(today) : null;
-  const p = proj?.items.find(v=>v.cat===cat);
-  const monthEnd = new Date(+month.slice(0,4),+month.slice(5,7),0).getDate();
-  const opening=(s.forecastHistory||[]).find(h=>h.month===month&&h.day)?.rows.find(r=>r.cat===cat);
-  const goalLit = opening?.target ?? (points[0]?.k.plan>0 && month===current ? points[0].k.plan*goalFor(cat)/100 : null);
-  const values = [0,goalLit,p?.plan*p?.goal/100,p?.monthLit,...points.map(v=>v.k.fact),p?.next==null?null:p.next*p.plan/100].filter(Number.isFinite);
-  const min=Math.min(...values), max=Math.max(min+1,...values);
-  const x=day=>34+(+day.slice(8)-1)/(monthEnd-1)*268, y=value=>145-(value-min)/(max-min)*121;
-  const path=(ds,stroke,dash='')=>'<path d="'+ds+'" fill="none" stroke="'+stroke+'" stroke-width="2.5" '+(dash?'stroke-dasharray="'+dash+'"':'')+'/>';
-  const line=points.map((v,i)=>(i?'L':'M')+x(v.day)+' '+y(v.k.fact)).join(' ');
-  const observed=points.map(v=>'<circle tabindex="0" role="button" aria-label="'+v.day+' · '+fmt(v.k.fact)+' л" cx="'+x(v.day)+'" cy="'+y(v.k.fact)+'" r="5" fill="#29886e" data-day="'+v.day+'" data-lit="'+v.k.fact+'" data-plan="'+v.k.plan+'" onclick="showChartPoint(this.dataset.day,+this.dataset.lit,+this.dataset.plan)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click()}"><title>'+v.day+' · '+fmt(v.k.fact)+' л</title></circle>').join('');
-  const anchor=last?'M'+x(last.day)+' '+y(last.k.fact):'';
-  const work=[];
-  for(let i=1;i<=monthEnd;i++) {
-    const d=month+'-'+String(i).padStart(2,'0');
-    if(calendarFraction(s.workCalendar,d)>0) work.push(d);
-  }
-  const frozen=(s.forecastHistory||[]).find(h=>h.month===month && h.workWeights)?.workWeights;
-  const scheduled=frozen||Object.fromEntries(work.map(d=>[d,calendarFraction(s.workCalendar,d)]));
-  const totalDays=Object.values(scheduled).reduce((n,v)=>n+v,0);
-  let elapsed=0;
-  const goalPath=Object.entries(scheduled).sort(([a],[b])=>a.localeCompare(b)).map(([day,w])=>{elapsed+=w;return 'L'+x(day)+' '+y(goalLit*elapsed/totalDays);}).join(' ');
-  const header='<div class="stocktop"><h3>Динамика KPI</h3><select aria-label="Месяц графика" onchange="s.chartMonth=this.value;save();render()">'+months.map(m=>'<option '+(m===month?'selected':'')+'>'+m+'</option>').join('')+'</select></div><div class="stockchips">'+['BEER','Flash','CSD','Lipton'].map(c=>'<button class="'+(cat===c?'selected':'')+'" onclick="s.chartCat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>';
-  const axis='<g fill="currentColor" font-size="10"><text x="2" y="20">л</text><text x="2" y="38">'+fmt(max)+'</text><text x="31" y="166">01</text><text x="293" y="166">'+monthEnd+'</text></g>';
-  const chart = last ? '<svg viewBox="0 0 330 174" role="group" aria-label="Факт и прогноз '+cat+'" style="width:100%">'+axis+
-    path('M34 '+y(0)+'H302','#94a3b8','1 4')+
-    (goalLit!==null && work.length ? path('M34 '+y(0)+' '+goalPath,'#ae7918','2 4') : '')+
-    (p && p.days>0?path(anchor+' L302 '+y(Math.max(p.afterPending,p.plan*p.goal/100)),'#bf672c','4 3'):'')+path(line,'#29886e')+(p?.next!=null && proj.tomorrow.startsWith(month)?path(anchor+' L'+x(proj.tomorrow)+' '+y(p.next*p.plan/100),'#9376ce','2 3'):'')+
-    (p?.monthLit!=null?path(anchor+' L302 '+y(p.monthLit),'#4385c0','7 4'):'')+observed+'</svg>'+
-    '<small>Зелёный — факт · золотой — первоначальная цель по рабочим дням · оранжевый — текущая траектория к цели · фиолетовый — вывоз · синий — закрытие месяца</small><p id="chartPoint" role="status">Нажмите на дату на графике</p>':'<p>Нет снимков KPI за этот месяц.</p>';
-  return '<section id="kpiCharts">'+header+chart+'<details><summary>Ежедневные продажи и заявки</summary>'+dailySalesChart(month,cat,points,p)+'</details></section>';
-}
-function dailySalesChart(month,cat,points,p) {
-  const reports=monthlyOrders(s,month);
-  const snapshots=(s.forecastHistory||[]).filter(x=>x.month===month && validDate(x.day));
-  const plans=new Map();
-  for(const snap of snapshots) {
-    const row=snap.rows.find(r=>r.cat===cat);
-    if(!row || !(snap.dayFraction??calendarFraction(s.workCalendar,snap.day))) continue;
-    if(!plans.has(snap.day)) plans.set(snap.day,{opening:row,latest:row,reason:snap.reason});
-    Object.assign(plans.get(snap.day),{latest:row,reason:snap.reason});
-  }
-  const dates=[...new Set([...plans.keys(),...points.map(v=>v.day),...Object.keys(reports).filter(d=>d.startsWith(month))])].sort();
-  if (!dates.length) return '<p>Нет датированных данных.</p>';
-  const data=dates.map(day=>{
-    const i=points.findIndex(v=>v.day===day);
-    return {day,from:i>0?points[i-1].day:null,actual:i>0?points[i].k.fact-points[i-1].k.fact:null,orders:reports[day]?salesVolume(reports[day],cat):null};
-  });
-  const values=[0,...[...plans.values()].map(d=>d.opening.need),p?.rate,...data.flatMap(r=>[r.actual,r.orders])].filter(Number.isFinite);
-  const min=Math.min(...values),max=Math.max(min+1,...values),y=v=>125-(v-min)/(max-min)*105;
-  const lastDay=new Date(+month.slice(0,4),+month.slice(5,7),0).getDate(),step=290/lastDay;
-  const hitAreas=data.map(d=>'<rect tabindex="0" role="button" aria-label="Расчёт за '+d.day+'" x="'+(22+(Number(d.day.slice(8))-1)*step)+'" width="'+step+'" height="130" fill="transparent" data-day="'+d.day+'" onclick="openDailyPlan(this.dataset.day)" onkeydown="if(event.key===\'Enter\'){this.click()}"/>').join('');
-  const bars=data.map(d=>[d.actual,d.orders].map((value,j)=>value===null?'':'<rect x="'+(22+(+d.day.slice(8)-1)*step+j*step/2)+'" y="'+Math.min(y(0),y(value))+'" width="'+(step/2-0.7)+'" height="'+Math.abs(y(0)-y(value))+'" fill="'+(j?'#578cc7':'#29886e')+'"><title>'+d.day+' · '+(j?'заявки':'изменение с '+d.from)+' '+fmt(value)+' л</title></rect>').join('')).join('');
-  const line=(v,color)=>v==null?'':'<path stroke="'+color+'" stroke-dasharray="5 3" d="M20 '+y(v)+'H318"/>';
-  let previousDay=null;
-  const steps=[...plans].sort(([a],[b])=>a.localeCompare(b)).map(([day,d])=>{
-    if(!Number.isFinite(d.opening.need)){previousDay=null;return '';}
-    const x=22+(Number(day.slice(8))-1)*step, yy=y(d.opening.need);
-    const path=(previousDay && monoDay(previousDay,1)===day?'V'+yy:'M'+x+' '+yy)+'H'+(x+step);
-    previousDay=day; return path;
-  }).join(' ');
-  return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(p?.rate,'#8c6bc4')+'<path fill="none" stroke="#be8220" stroke-width="2.5" d="'+steps+'"/>'+hitAreas+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
-    '<small>Зелёный — прирост между снимками · синий — заявки · фиолетовый — темп факта · золотой — необходимый темп</small>'+
-    (p?'<p>Средний темп '+forecastLit(p.rate)+' · необходимый '+forecastLit(p.need)+' за рабочий день.</p>':'')+
-    '<details><summary>Данные по датам</summary>'+data.map(r=>'<details id="plan-'+r.day+'"><summary>'+r.day+'</summary><p>'+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>'+planDayDetails(plans.get(r.day))+'</details>').join('')+'</details>';
-}
-function openDailyPlan(day) {
-  const el=$('plan-'+day);if(!el)return;
-  for(let node=el;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
-  el.scrollIntoView?.({block:'nearest'});
-}
-function planDayDetails(entry) {
-  if(!entry) return '<small>Снимка плана за этот день нет.</small>';
-  const {opening,latest,reason}=entry;
-  return '<p>Первый снимок дня · '+forecastLit(opening.need)+' · факт '+forecastLit(opening.fact)+
-    ' · ожидалось '+forecastLit(opening.pending)+'<br>Заявки '+forecastLit(latest.todayLit)+
-    ' · отклонение заявок от плана '+(opening.need===null?'—':signedChange(latest.todayLit-opening.need,'л'))+
-    '<br>Остаток '+forecastLit(latest.left)+' · рабочих дней '+fmt(latest.days)+
-    ' · новый темп '+forecastLit(latest.need)+' · '+esc(reason)+'</p>';
-}
-function showChartPoint(day,lit,plan) {
-  $('chartPoint').textContent=day+' · '+forecastLit(lit)+' · '+(plan>0?forecastPct(100*lit/plan):'нет плана');
 }
 
 let monthTimer = null;

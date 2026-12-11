@@ -93,15 +93,13 @@ function createHarness(options = {}) {
     },
     location: { reload() {} },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/outlets.js"),"utf8"),context);
-  vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/report-health.js"),"utf8"),context);
-  vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/outlet-sales.js"),"utf8"),context);
-  const source = fs
-    .readFileSync(path.join(__dirname, "../app.js"), "utf8")
-    .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../modules/calendar.js"), "utf8"), context);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../modules/forecast.js"), "utf8"), context);
-  vm.runInContext(source, context);
+  const root = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(root,'index.html'),'utf8');
+  for (const match of html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?" defer><\/script>/g)) {
+    const script = fs.readFileSync(path.join(root, match[1]), 'utf8')
+      .replace(/await import\(\s*['"]\.{1,2}\/vendor\/xlsx.mjs['"]\s*\)/g, 'xlsx');
+    vm.runInContext(script, context, {filename: match[1]});
+  }
   const run = (code) => vm.runInContext(code, context);
   return {
     context,

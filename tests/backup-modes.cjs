@@ -1,0 +1,23 @@
+const assert = require('node:assert/strict');
+const {createHarness} = require('./harness.cjs');
+async function main() {
+  const h=createHarness();
+  h.run("s.clients=[{a:'Магазин',b:'Адрес'}];s.tasks=[{name:'Проверка'}];s.fitGuidePhotos={};save()");
+  for (const compact of [true,false]) {
+    const file=await h.run('backupFile('+compact+')');
+    const payload=JSON.parse(await file.text());
+    assert.equal(payload.backupMode,compact?'compact':'full');
+    assert.equal(Object.hasOwn(payload,'fitGuidePhotos'),!compact);
+    const restore=createHarness();restore.context.file=file;
+    await restore.run('restoreMix(file)');
+    assert.equal(restore.state().clients[0].a,'Магазин');
+    assert.equal(restore.state().tasks[0].name,'Проверка');
+    payload.tasks=[];
+    restore.context.file=new File([JSON.stringify(payload)],file.name);
+    await restore.run('restoreMix(file)');
+    assert.match(restore.alerts.at(-1),/Контрольная сумма/);
+    assert.equal(restore.state().tasks.length,1);
+  }
+  console.log('Full and compact storage round trips, corrupt input preserves state');
+}
+main().catch(e=>{console.error(e);process.exitCode=1});

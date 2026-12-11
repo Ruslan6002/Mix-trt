@@ -40,3 +40,21 @@ function salesPace(samples) {
   const deviations = samples.map(x => Math.abs(x.delta / x.days - rate)).sort((a,b)=>a-b);
   return {mean, last3, last5, last10, rate, spread:median(deviations)};
 }
+
+function calibratedPace(samples) {
+  const pace=salesPace(samples);
+  const errors={mean:0,rate:0,last5:0};
+  let comparisons=0;
+  // Walk forward: score the next whole interval using only earlier intervals.
+  for(let i=3;i<samples.length;i++) {
+    const prior=salesPace(samples.slice(0,i)), next=samples[i];
+    if(!Object.keys(errors).every(key=>Number.isFinite(prior[key])))continue;
+    comparisons++;
+    for(const key of Object.keys(errors))errors[key]+=Math.abs(prior[key]*next.days-next.delta);
+  }
+  let model='rate';
+  if(comparisons>=3) for(const key of Object.keys(errors)) if(errors[key]<errors[model])model=key;
+  const rate=pace[model];
+  const dev=samples.map(x=>Math.abs(x.delta/x.days-rate)).sort((a,b)=>a-b),n=dev.length;
+  return {...pace,rate,model,comparisons,spread:n?(dev[(n-1)>>1]+dev[n>>1])/2:null};
+}

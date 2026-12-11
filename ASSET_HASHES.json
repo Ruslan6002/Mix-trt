@@ -3,7 +3,7 @@
   "assets": [
     {
       "url": "./app.js",
-      "hash": "4552666cdbee11a1eb99baac8de352e9d1cd920f4a02d7272e2ad3d2347d614f"
+      "hash": "26f9c948750fc08bd0513b877e7ed8c8cb82c87040ec6eb60e438b7bb15dda62"
     },
     {
       "url": "./icons/fit/sku-01.jpg",
@@ -103,7 +103,7 @@
     },
     {
       "url": "./index.html",
-      "hash": "c15eba65dc58526fdfeb6e80c6aa61e5c12f1cfd94723553fe3ed571b1dee3f8"
+      "hash": "a12d2476538e18203677e9b86375a679f7524839fb4e1f88133a284bdc6fc39d"
     },
     {
       "url": "./manifest.webmanifest",
@@ -115,7 +115,11 @@
     },
     {
       "url": "./modules/forecast.js",
-      "hash": "186cb493f1ca04ea2471c6c20df4083cd2b9e5f02690930fffbae2752ef0835d"
+      "hash": "4a3c4fc0ac1adb711cc749f40b11527e430a5d7e3d22b7c4a6116b2a32affbeb"
+    },
+    {
+      "url": "./modules/outlets.js",
+      "hash": "8a201c5c7f00d191f2e62f8fb7f1395684df326ad3eb38bd6d239bd4ae91b641"
     },
     {
       "url": "./styles.css",

@@ -734,7 +734,7 @@ function salesImportLogUI() {
       '<br><small>' + esc(new Date(row.at).toLocaleString("ru-RU")) + ' · строк ' + fmt(row.count) + '</small></p>').join('') + '</details>' : '';
 }
 function salesImportUI() {
-  return '<section><h2>Импорт</h2><label for="salesFile">Выбрать отчёт</label><input id="salesFile" type="file" accept=".xlsx,.xls,.html,.htm,.pdf,.csv,.txt" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"><small>KPI, Monolit, остатки, прайс, ДЗ, матрицы и маршруты</small><p id="salesImportStatus" role="status"></p>' +
+  return '<section><h2>Импорт</h2><label for="salesFile">Выбрать отчёт</label><input id="salesFile" type="file" accept=".xlsx,.xls,.html,.htm,.pdf,.csv,.txt,.json" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"><small>KPI, Monolit, остатки, прайс, ДЗ, матрицы и маршруты</small><p id="salesImportStatus" role="status"></p>' +
     (s.lastImport ? '<button onclick="undoImport()">Отменить последний импорт</button>' : '') + salesImportLogUI() +
     '<details><summary>Форматы таблиц</summary><p>Клиенты: Название;Адрес;ИП. Можно добавить столбец KPI ID и столбец День для недельного маршрута (Пн–Вс). Матрица: Матрица;Группа;SKU;Условие. Таблицы принимаются в CSV и Excel.</p></details></section>' + shortcutPanel();
 }
@@ -858,12 +858,21 @@ async function importDocument(file, debtOnly = false) {
     throw Error("Не найдены листы детализации, таблица клиентов или матрица FIT");
   }
   const text = decodeReportText(bytes);
+  if (/^\s*\{/.test(text)) {
+    const json=JSON.parse(text);
+    if(Array.isArray(json.kpi)&&Array.isArray(json.clients)&&Array.isArray(json.tasks))return restoreMix(file);
+    if(json.type==='mix-fit-photos-v1')return fitPhotosImport(file);
+    throw Error('Неподдерживаемый документ JSON');
+  }
   if (/<(?:html|table)\b/i.test(text)) return monoLoad(text);
   if (shortcutCandidate(text)) return importShortcut(true, text);
   if (text.includes(";") || /\.csv$/i.test(name)) {
     const table = readDelimited(text), result = sniffTable(table,name);
     if (result !== null) return salesImportFeedback(await result);
-    if (/\.csv$/i.test(name)) return salesImportFeedback(await importClientTable(table,true));
+    if (table.every(row=>row.length>=2 && row.length<=3 && row[0])) {
+      if(confirm('Таблица без заголовков. Импортировать как клиентскую базу (название, адрес, ИП)?'))return salesImportFeedback(await importClientTable(table,true));
+      return salesImportFeedback('Импорт таблицы отменён');
+    }
   }
   const lines = text.split(/\r?\n/);
   if (parseStock(lines).length) return loadStock(file,lines);
@@ -1658,7 +1667,7 @@ function clientOpen(i) {
 }
 function clientSettings() {
   const c = s.clients[clientEditIndex];
-  return pointCardUI({name:c.a,address:c.b,id:c.kpiId || c.id},null);
+  return pointCardUI({name:c.a,address:c.b,localId:c.localId,id:c.kpiId || c.id},null);
 }
 function clientRows(q) {
   return (
@@ -1815,18 +1824,20 @@ function toggle(i) {
 }
 function del(k, i) {
   if (confirm("Удалить запись?")) {
-    s[k].splice(i, 1);
+    s[k]=s[k].filter((_,index)=>index!==i);
     save();
     render();
   }
 }
 function addRow(k) {
   if (!$("a").value.trim()) return;
+  s[k]=[...s[k]];
   s[k].push({
     a: $("a").value,
     b: $("b").value,
     date: new Date().toLocaleDateString("ru-RU"),
   });
+  if(k==="clients")s.clients=migrateOutletRows(s.clients);
   save();
   render();
 }
@@ -1884,8 +1895,18 @@ function visitTasks(r) {
 function routeDate() {
   return s.routeDay || new Date().toLocaleDateString("sv-SE");
 }
+var indexedClients, currentOutletIndex;
+function linkedOutlet(r) {
+  if(indexedClients!==s.clients || !currentOutletIndex) {
+    currentOutletIndex=outletIndex(s.clients);
+    indexedClients=s.clients;
+  }
+  const idx=currentOutletIndex, id=String(r.kpiId||r.id||'');
+  return idx.local.get(r.localId) || (id && idx.external.has(id)?idx.external.get(id):
+    idx.alias.get(outletAddressKey(r.name??r.a,r.address??r.b)));
+}
 function routeKey(r) {
-  return r.name + "\u001f" + (r.address || "");
+  return linkedOutlet(r)?.storageKey || outletAddressKey(r.name,r.address);
 }
 function routeRows(day) {
   if (s.routes?.[day]) return s.routes[day];
@@ -2228,6 +2249,7 @@ function visitConflictUI() {
 const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT"};
 
 function pointClient(r) {
+  const linked=linkedOutlet(r); if(linked)return linked;
   const same = s.clients.filter(c=>c.a.trim().toLowerCase() === r.name.trim().toLowerCase());
   const hits = r.address ? same.filter(c=>c.b === r.address || (addressKey(r.address) && addressKey(c.b) === addressKey(r.address))) : same;
   return hits.length === 1 ? hits[0] : null;
@@ -2311,7 +2333,7 @@ function pointCardUI(r,i) {
     '<small>ID KPI · '+esc(fit.id || "Нет данных")+(monoId?' · ID Monolit '+esc(monoId):'')+'</small>'+
     (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
     pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
-    (c?'<details><summary>Идентификаторы источников</summary><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
+    (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
     (fit.id?clientQuantitiesUI(fit.id):'')+
     (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
     (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
@@ -2598,6 +2620,12 @@ function fdNorm(t) {
     .replace(/[^а-яa-z0-9]+/g, " ")
     .trim();
 }
+function reconciliationUI(r) {
+  if(!r)return '<p>Нет сопоставимой пары снимков и ожидаемых заявок для сверки.</p>';
+  return '<p>Сверка '+esc(r.from)+' → '+esc(r.to)+' · ожидалось '+forecastLit(r.expected)+
+    ' · прирост KPI '+forecastLit(r.actual)+' · разница '+signedChange(r.difference,'л')+'<br>'+
+    (r.within?'В пределах допуска. Совпадение агрегатов не подтверждает отдельную отгрузку.':'Проверьте сроки вывоза, возвраты и статус учёта.')+'</p>';
+}
 function calendarUI() {
   const today = new Date().toLocaleDateString('sv-SE');
   return '<details><summary>Рабочий календарь</summary><p>Заявки: пятидневка, праздники и переносы Казахстана за 2026 год. Для других лет используется пятидневка. Отгрузка: календарная задержка с отдельными исключениями.</p>' +
@@ -2618,7 +2646,7 @@ function editCalendar() {
 function forecastControls() {
   const p = s.forecastPrefs || {};
   return (
-    '<section><h3>Уточнение прогноза</h3>'+calendarUI()+'<label>Дней от заявки до отгрузки</label><input type="number" min="0" max="7" value="' +
+    '<section><h3>Уточнение прогноза</h3>'+calendarUI()+'<label>Допуск сверки, л<input type="number" min="0" step="0.1" value="'+(s.reconciliationTolerance??1)+'" onchange="if(this.value && +this.value>=0 && commitState({...s,reconciliationTolerance:+this.value}))render()"></label><label>Дней от заявки до отгрузки</label><input type="number" min="0" max="7" value="' +
     (p.ship ?? 1) +
     '" onchange="setForecastPref(\'ship\',this.value)"><label>Дней от отгрузки до детализации</label><input type="number" min="0" max="7" value="' +
     (p.lag ?? 1) +
@@ -2648,7 +2676,7 @@ function kpiProjectionUI() {
       '<small>Цель '+forecastPct(x.goal)+'</small><div class="stockchips">'+goals+'</div>'+
       '<div class="grid"><div><small>После вывоза</small><h3>'+forecastPct(x.next)+'</h3></div><div><small>Конец месяца</small><h3>'+forecastPct(x.end)+'</h3></div></div>'+
       '<p>'+forecastLit(x.fact)+' из '+forecastLit(x.plan)+' · '+signedChange(x.deltaLit,'л')+'</p>'+
-      '<details><summary>Темп, заявки и сценарии</summary><p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
+      '<details><summary>Темп, заявки и сценарии</summary>'+reconciliationUI(x.reconciliation)+'<p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
       '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
       '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
       '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее по интервалам · '+forecastLit(x.pace.mean)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
@@ -2660,7 +2688,7 @@ function kpiProjectionUI() {
     '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
     '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
     '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>Темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
+    '<p>При наличии трёх проверочных интервалов выбирается наименьшая суммарная абсолютная ошибка последовательных прогнозов между общим средним, пятидневным средним и медианой окон. При короткой истории темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
     '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
 }
 function kpiComparisonUI(p){
@@ -3166,6 +3194,7 @@ function reportFitId(row) {
   const name=row.name??row.a??"", address=row.address??row.b??"";
   const explicit=s.fitLinks?.[routeNorm(name,true)+"|"+routeNorm(address,true)] || row.kpiId || row.shopId || row.id;
   if(explicit) return normalizeId(explicit);
+  const linked=linkedOutlet(row); if(linked?.kpiId || linked?.id)return normalizeId(linked.kpiId||linked.id);
   const clients=(s.clients||[]).filter(c=>c.a===name && c.b===address);
   return clients.length===1 ? normalizeId(clients[0].kpiId) : "";
 }
@@ -3385,6 +3414,7 @@ async function restoreMix(file) {
     const docs = decodeDocuments(parsed.documents);
     delete parsed.documents;
     const v = validateMix(parsed);
+    v.clients=migrateOutletRows(v.clients);
     await ensureReportPayloads(v, docs);
     if (
       !confirm(
@@ -3485,6 +3515,7 @@ function validateMix(v) {
         ))
     )
       fail();
+  if(v.clients.some(c=>(c.localId!==undefined&&typeof c.localId!=="string")||(c.storageKey!==undefined&&typeof c.storageKey!=="string")||(c.addressAliases!==undefined&&(!Array.isArray(c.addressAliases)||!c.addressAliases.every(a=>typeof a==="string")))))fail();
   if(v.priceBook!==undefined&&(!object(v.priceBook)||!Array.isArray(v.priceBook.rows)||!v.priceBook.rows.every(r=>object(r)&&typeof r.name==="string"&&Number.isFinite(r.price)&&r.price>=0&&(r.pack===null||Number.isInteger(r.pack)&&r.pack>0))))fail();
   if (!v.tasks.every((t) => object(t) && typeof t.name === "string")) fail();
   if (
@@ -4146,6 +4177,7 @@ function matrixText(t, fm) {
 }
 function commitState(next) {
   const previous = s;
+  if(next.clients!==previous.clients) next={...next,clients:migrateOutletRows(next.clients)};
   const reason=forecastChangeReason(previous,next);
   s = reason ? appendForecastSnapshot(next,reason) : next;
   if (save()) return true;
@@ -6195,6 +6227,21 @@ function clientQuantitiesUI(id) {
 
 
 
+function renameOutlet(id) {
+  const c=s.clients.find(x=>x.localId===id),a=$('outletName').value.trim(),b=$('outletAddress').value.trim();
+  if(!c||!a)return;
+  const aliases=currentOutletIndex?.alias;
+  const key=outletAddressKey(a,b);
+  if(aliases?.has(key)&&aliases.get(key)!==c)return alert('Название и адрес уже связаны с другой точкой');
+  const update=r=>{
+    const row=typeof r==='string'?{name:r}:r;
+    return linkedOutlet(row)===c?{...row,name:a,address:b,localId:id}:r;
+  };
+  const weekRoute=Object.fromEntries(Object.entries(s.weekRoute||{}).map(([day,rows])=>[day,rows.map(update)]));
+  const today=new Date().toLocaleDateString('sv-SE');
+  const routes=Object.fromEntries(Object.entries(s.routes||{}).map(([day,rows])=>[day,day<today?rows:rows.map(update)]));
+  if(commitState({...s,clients:s.clients.map(x=>x===c?{...c,a,b}:x),weekRoute,routes}))render();
+}
 function saveClientIds(key) {
   const clients = structuredClone(s.clients),
     c = clients.find((x) => routeKey({ name: x.a, address: x.b }) === key);
@@ -7050,7 +7097,7 @@ function kpiProjection(state,today,route,horizon) {
     const tomorrowLit=sum(shipments.filter(o=>o.pending&&o.dispatch===tomorrow));
     const uncertain=sum(inPeriod.filter(o=>o.probable)),goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
     const points=datedKpiPoints(state,month,cat).filter(p=>p.day<=asOf),earlier=points.filter(p=>p.day<asOf).at(-1);
-    const prior=previous?previous.kpi.find(k=>kpiCategory(k.name)===cat):earlier?.k;
+    const prior=previous && previous.dataAsOf<=asOf?previous.kpi.find(k=>kpiCategory(k.name)===cat):earlier?.k;
     if(!previousDate) previousDate=earlier?.day||null;
     const previousPct=prior?.plan>0?100*prior.fact/prior.plan:null;
     const samples=[];
@@ -7059,7 +7106,15 @@ function kpiProjection(state,today,route,horizon) {
       const n=planned.filter(d=>d>before.day&&d<=after.day).reduce((sum,d)=>sum+calendarFraction(state.workCalendar,d),0);
       if(n) samples.push({days:n,delta:after.k.fact-before.k.fact});
     }
-    const pace=salesPace(samples);
+    const pace=calibratedPace(samples);
+    const expectedReports=previousDate && previousDate<asOf?inPeriod.filter(o=>{
+      const reflected=monoDay(o.dispatch,lag);
+      return reflected>previousDate && reflected<=asOf && state.shipmentStatus?.[o.report.date]!=='cancelled';
+    }):[];
+    const expectedDelta=sum(expectedReports);
+    const reconciliation=prior && expectedReports.length ? {from:previousDate,to:asOf,expected:expectedDelta,
+      actual:fact-prior.fact,difference:fact-prior.fact-expectedDelta,
+      within:Math.abs(fact-prior.fact-expectedDelta)<=(state.reconciliationTolerance??1)}:null;
     const rate=pace.rate;
 
     const days=available,baseline=fact+pending;
@@ -7072,7 +7127,7 @@ function kpiProjection(state,today,route,horizon) {
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
       pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
       next:pct(fact+sum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
-      days,rate,pace,need:requiredDailyVolume(target,fact,pending,days),
+      days,rate,pace,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
       low:estimable?pct(baseline+future(rate-pace.spread)):null,
       high:estimable?pct(baseline+future(rate+pace.spread)):null,
@@ -7212,6 +7267,7 @@ window.addEventListener("pageshow", () => {
 window.addEventListener("hashchange", () => {
   if (location.hash === "#mix-import") initModern();
 });
+if(!storageProblem && s.clients.length){const clients=migrateOutletRows(s.clients);if(clients!==s.clients)commitState({...s,clients});}
 rolloverMonth();
 refreshForecastDay();
 routeMigrateNotes();

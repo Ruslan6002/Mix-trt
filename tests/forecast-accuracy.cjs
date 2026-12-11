@@ -30,3 +30,10 @@ assert.equal(run("appendForecastSnapshot(s,'Повтор','2026-11-26').forecast
 run("s.monthGoals={Flash:120};s=appendForecastSnapshot(s,'Цель','2026-11-26')");
 assert.equal(run('s.forecastHistory.at(-2).rows[0].goal'),100);
 assert.equal(run('s.forecastHistory.at(-1).rows[0].goal'),120);
+run("s.clients=migrateOutletRows([{a:'Точка',b:'Адрес 1',kpiId:'01'},{a:'Точка',b:'Адрес 2'}])");
+const id=run('s.clients[0].localId'), anchor=run("routeKey({name:'Точка',address:'Адрес 1'})");
+run("s.clients=migrateOutletRows(s.clients.map((c,i)=>i?c:{...c,a:'Новое имя',b:'Адрес 3'}))");
+assert.equal(run("routeKey({name:'Новое имя',address:'Адрес 3'})"),anchor);
+assert.equal(run("linkedOutlet({name:'Точка',address:'Адрес 1'}).localId"),id);
+assert.equal(run("migrateOutletRows(s.clients)===s.clients"),true);
+assert.notEqual(run("linkedOutlet({name:'Точка',address:'Адрес 2'}).localId"),id);

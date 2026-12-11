@@ -32,3 +32,38 @@ function outletIndex(clients) {
   }
   return {external,alias,local};
 }
+
+function routeIdentities(state) {
+  let clients=state.clients||[];
+  if(state.routeOutlets && clients.some(c=>!c.localId)){
+    const standalone=outletIndex(Object.values(state.routeOutlets));
+    const available=outletIndex(clients),used=new Set(clients.map(c=>c.localId));
+    clients=clients.map(c=>{
+      if(c.localId)return c;
+      const alias=outletAddressKey(c.a,c.b),id=String(c.kpiId||c.id||'');
+      const match=(id&&standalone.external.get(id)) || (c.b && available.alias.get(alias)===c && standalone.alias.get(alias));
+      if(!match||used.has(match.localId)||(match.id&&id&&match.id!==id))return c;
+      used.add(match.localId);
+      return {...c,localId:match.localId,storageKey:match.storageKey,addressAliases:match.addressAliases};
+    });
+  }
+  clients=migrateOutletRows(clients);
+  const official=outletIndex(clients);
+  const register={...state.routeOutlets};
+  let changed=clients!==state.clients;
+  function collect(item) {
+    const r=typeof item==='string'?{name:item}:item;
+    if(!r?.name)return;
+    const alias=outletAddressKey(r.name,r.address),id=String(r.kpiId||r.id||'');
+    const key=id?'external:'+id:alias;
+    if(official.local.has(r.localId)||official.external.get(id)||official.alias.get(alias)||register[key])return;
+    register[key]={localId:crypto.randomUUID(),storageKey:alias,a:r.name,b:r.address||'',id,addressAliases:[alias]};
+    changed=true;
+  }
+  for(const group of [state.routes,state.weekRoute])for(const rows of Object.values(group||{}))for(const r of rows)collect(r);
+  // Legacy point keys can survive removal from the current weekly route.
+  for(const key of [...Object.keys(state.pointCoords||{}),...Object.keys(state.clientProfiles||{}),...(state.visitHistory||[]).map(v=>v.key)]){
+    if(typeof key==='string' && key.includes('\u001f')){const [name,address]=key.split('\u001f');collect({name,address});}
+  }
+  return changed?{...state,clients,routeOutlets:register}:state;
+}

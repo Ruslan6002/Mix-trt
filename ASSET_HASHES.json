@@ -3,7 +3,7 @@
   "assets": [
     {
       "url": "./app.js",
-      "hash": "e135c9452f70d68974ef4c0052cbfac000a726e8af7cdb58543331aaa8297e82"
+      "hash": "713d2e23a7c1db37a5cdd9eac2132aeffb9d8bfef31a91cf700484a4f80ca09d"
     },
     {
       "url": "./icons/fit/sku-01.jpg",
@@ -123,7 +123,7 @@
     },
     {
       "url": "./modules/outlets.js",
-      "hash": "8a201c5c7f00d191f2e62f8fb7f1395684df326ad3eb38bd6d239bd4ae91b641"
+      "hash": "4a84ba5d094687d178165d13013b68167520ef69bb0b50924b2eb250c81c6b2d"
     },
     {
       "url": "./modules/report-health.js",

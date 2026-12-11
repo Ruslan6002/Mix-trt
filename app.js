@@ -1871,7 +1871,7 @@ function addRow(k) {
     b: $("b").value,
     date: new Date().toLocaleDateString("ru-RU"),
   });
-  if(k==="clients")s.clients=migrateOutletRows(s.clients);
+  if(k==="clients")s=routeIdentities(s);
   save();
   render();
 }
@@ -1929,10 +1929,14 @@ function visitTasks(r) {
 function routeDate() {
   return s.routeDay || new Date().toLocaleDateString("sv-SE");
 }
-var indexedClients, currentOutletIndex;
+var indexedClients, indexedRoutes, currentOutletIndex;
 function linkedOutlet(r) {
-  if(indexedClients!==s.clients || !currentOutletIndex) {
+  if(indexedClients!==s.clients || indexedRoutes!==s.routeOutlets || !currentOutletIndex) {
+    const standalone=Object.values(s.routeOutlets||{});
     currentOutletIndex=outletIndex(s.clients);
+    const routes=outletIndex(standalone);
+    for(const field of ["local","external","alias"]) for(const [key,value] of routes[field]) if(!currentOutletIndex[field].has(key))currentOutletIndex[field].set(key,value);
+    indexedRoutes=s.routeOutlets;
     indexedClients=s.clients;
   }
   const idx=currentOutletIndex, id=String(r.kpiId||r.id||'');
@@ -2013,7 +2017,7 @@ function routeChange(row, remove, weekly) {
         ? a.filter((x) => !match(x))
         : a.some(match)
           ? a
-          : [...a, { name: row.name, address: row.address || "" }];
+          : [...a, { name: row.name, address: row.address || "",localId:row.localId }];
     };
   s.routes ??= {};
   if (weekly) {
@@ -2044,7 +2048,7 @@ function routeChange(row, remove, weekly) {
 }
 function routeAdd(i) {
   let r = s.clients[i];
-  if (r) routeChange({ name: r.a, address: r.b }, false, routeScope());
+  if (r) routeChange({ name: r.a, address: r.b, localId:r.localId }, false, routeScope());
 }
 function routeRemove(i) {
   let row = routeRows(routeDate())[i];
@@ -2167,9 +2171,11 @@ function showRoutePoint(day, key) {
   render();
 }
 function addActiveVisit(next, day, i, row, now) {
-  finishTravel(next, now);
+  Object.assign(next,routeIdentities(next));
+  const ident=linkedOutlet(row)||next.routeOutlets?.[outletAddressKey(row.name,row.address)]||next.routeOutlets?.["external:"+row.id];
+  finishTravel(next, now,ident?.localId);
   next.activeVisit = {
-    id: crypto.randomUUID(), day, i, key: routeKey(row), startedAt: new Date(now).toISOString()
+    id: crypto.randomUUID(), day, i, outletId:ident?.localId, key: routeKey(row), startedAt: new Date(now).toISOString()
   };
 }
 function startPointVisit(i) {
@@ -2206,6 +2212,7 @@ function recordVisit(next, active, end, startTravel) {
   next.activeVisit = null;
   const remaining = rows.some(r=>routeKey(r) !== active.key && !pointFinished(r,active.day));
   if (startTravel && remaining) {
+    next.travelFrom=active.outletId||null;
     next.travelStarted = end;
     next.travelDay = active.day;
   } else {
@@ -2283,7 +2290,7 @@ function visitConflictUI() {
 const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT",significant:"Существенное ухудшение FIT"};
 
 function pointClient(r) {
-  const linked=linkedOutlet(r); if(linked)return linked;
+  const linked=linkedOutlet(r); if(linked && s.clients.includes(linked))return linked;
   const same = s.clients.filter(c=>c.a.trim().toLowerCase() === r.name.trim().toLowerCase());
   const hits = r.address ? same.filter(c=>c.b === r.address || (addressKey(r.address) && addressKey(c.b) === addressKey(r.address))) : same;
   return hits.length === 1 ? hits[0] : null;
@@ -2451,7 +2458,7 @@ function routeGetNote(r) {
 }
 function writePointNote(r,value) {
   const anchor = noteAnchor(r), existing = noteKey(r);
-  const key = existing===anchor && !Object.hasOwn(s.routeNotes||{},anchor) ? "local:"+crypto.randomUUID() : existing;
+  const key = existing===anchor && !Object.hasOwn(s.routeNotes||{},anchor) ? "local:"+(linkedOutlet(r)?.localId||crypto.randomUUID()) : existing;
   return commitState({...s,routeNoteIds:{...s.routeNoteIds,[anchor]:key},routeNotes:{...s.routeNotes,[key]:value.trim()}});
 }
 function routeNote(i,value) {
@@ -2623,12 +2630,13 @@ async function monoLoad(html) {
       report.total+=previous.total;
     }
     report.stage='interim';
+    if(previous?.accounted)report.accounted={...previous.accounted};
     report.receipts=[...(previous?.receipts||[]),fingerprint];
     const categories=['BEER','Flash','CSD','Lipton','Прочее'];
     const volumes=Object.fromEntries(categories.map(k=>[k,salesVolume(report,k)]));
     const delta=Object.fromEntries(categories.map(k=>[k,volumes[k]-salesVolume(previous,k)]));
     report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
-    report.review=!!previous && (previous.review || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
+    report.review=!!previous && (previous.review || previous.accounted || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
     const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
     const archive=s.monthArchives?.[month];
     if(archive) keys.push('monthArchives');
@@ -2757,6 +2765,27 @@ function monoSummary() {
     '<p><button onclick="go(2)">Открыть прогноз</button></p></section>'
   );
 }
+function partialShipmentUI(report) {
+  return '<details><summary>Подтверждённая часть в KPI</summary><small>Введите учтённые литры только при наличии документа с привязкой к заявке.</small>' +
+    ['BEER','Flash','CSD','Lipton'].filter(c=>salesVolume(report,c)>0).map(c=>{
+      const partial=report.accounted?.[c];
+      return '<label>'+c+' · из '+forecastLit(salesVolume(report,c))+'<input type="number" min="0" step="0.01" data-lit value="'+(partial?.lit??'')+'"></label><label>Документ<input data-evidence value="'+esc(partial?.evidence||'')+'"></label><button data-day="'+report.date+'" data-cat="'+c+'" onclick="savePartialShipment(this)">Сохранить '+c+'</button>';
+    }).join('')+'</details>';
+}
+function savePartialShipment(button) {
+  const day=button.dataset.day,cat=kpiCategory(button.dataset.cat),report=s.monolit?.[day];
+  if(!report||!cat)return;
+  const evidence=button.previousElementSibling.querySelector('input').value.trim();
+  const value=button.previousElementSibling.previousElementSibling.querySelector('input').value;
+  const lit=Number(value),accounted={...report.accounted};
+  if(!value) delete accounted[cat];
+  else if(!evidence || !Number.isFinite(lit)||lit<0||lit>salesVolume(report,cat))return alert('Проверьте литры и укажите подтверждающий документ');
+  else accounted[cat]={lit,evidence,at:new Date().toISOString()};
+  const updated={...report,accounted},month=day.slice(0,7),archive=s.monthArchives?.[month];
+  const next={...s,monolit:{...s.monolit,[day]:updated}};
+  if(archive?.monolit?.[day])next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:updated}}};
+  if(commitState(next))render();
+}
 function setMonoStage(day,final) {
   const report=s.monolit?.[day];
   if(!report || !validDate(day)) return;
@@ -2774,7 +2803,7 @@ function monoUI() {
       const day=r.date,status=s.shipmentStatus?.[day]||'unknown';
       return '<details><summary>'+day+' · '+fmt(r.total)+' ₸</summary>'+
         '<label><input type="checkbox" '+(r.stage==='final'?'checked':'')+' onchange="setMonoStage(\''+day+'\',this.checked)"> Итоговый отчёт дня</label>' +
-        (r.review?'<p>Объём изменился. Проверьте статус учёта отгрузки.</p>':'')+
+        partialShipmentUI(r)+(r.review?'<p>Объём изменился. Проверьте статус учёта отгрузки.</p>':'')+
         (r.versions||[]).map(v=>'<small>'+esc(v.at)+' · '+(v.stage==='final'?'итоговый':'промежуточный')+' · строк '+fmt(v.rows)+' · '+fmt(v.total)+' ₸</small>').join('')+
         ['BEER','Flash','CSD','Lipton','Прочее'].map(cat=>'<p>'+cat+' · '+forecastLit(salesVolume(r,cat))+'</p>').join('')+
         '<p>В том числе Sell-in · '+forecastLit(r.rows.reduce((n,x)=>n+(x.promo?x.lit:0),0))+'</p>'+
@@ -3451,7 +3480,7 @@ async function restoreMix(file) {
     const docs = decodeDocuments(parsed.documents);
     delete parsed.documents;
     const v = validateMix(parsed);
-    v.clients=migrateOutletRows(v.clients);
+    Object.assign(v,routeIdentities(v));
     await ensureReportPayloads(v, docs);
     if (
       !confirm(
@@ -3555,6 +3584,8 @@ function validateMix(v) {
   for(const [k,max] of Object.entries({visitLimit:240,fitThreshold:100,receiptHour:23,reconciliationTolerance:Number.MAX_SAFE_INTEGER})) if(v[k]!==undefined && (!Number.isFinite(v[k])||v[k]<0||v[k]>max)) fail();
   if(v.reportAgeLimits && (!object(v.reportAgeLimits)||Object.values(v.reportAgeLimits).some(n=>!Number.isInteger(n)||n<0||n>365)))fail();
   if(v.warningLog && (!object(v.warningLog)||Object.values(v.warningLog).some(w=>!object(w)||typeof w.open!=="boolean")))fail();
+  for(const r of Object.values(v.monolit||{})){if(r?.accounted && (!object(r.accounted)||Object.entries(r.accounted).some(([k,a])=>!kpiCategory(k)||!object(a)||!Number.isFinite(a.lit)||a.lit<0||typeof a.evidence!=="string")))fail();if(r?.versions && (!Array.isArray(r.versions)||r.versions.some(x=>!object(x)||!Number.isFinite(x.total))))fail();}
+  if(v.routeOutlets && (!object(v.routeOutlets)||Object.values(v.routeOutlets).some(c=>!object(c)||typeof c.localId!=="string"||typeof c.storageKey!=="string"||!Array.isArray(c.addressAliases)))) fail();
   if(v.clients.some(c=>(c.localId!==undefined&&typeof c.localId!=="string")||(c.storageKey!==undefined&&typeof c.storageKey!=="string")||(c.addressAliases!==undefined&&(!Array.isArray(c.addressAliases)||!c.addressAliases.every(a=>typeof a==="string")))))fail();
   if(v.priceBook!==undefined&&(!object(v.priceBook)||!Array.isArray(v.priceBook.rows)||!v.priceBook.rows.every(r=>object(r)&&typeof r.name==="string"&&Number.isFinite(r.price)&&r.price>=0&&(r.pack===null||Number.isInteger(r.pack)&&r.pack>0))))fail();
   if (!v.tasks.every((t) => object(t) && typeof t.name === "string")) fail();
@@ -4217,7 +4248,8 @@ function matrixText(t, fm) {
 }
 function commitState(next) {
   const previous = s;
-  if(next.clients!==previous.clients) next={...next,clients:migrateOutletRows(next.clients)};
+
+  if(next.clients!==previous.clients || next.routes!==previous.routes || next.weekRoute!==previous.weekRoute)next=routeIdentities(next);
   const reason=forecastChangeReason(previous,next);
   s = reason ? appendForecastSnapshot(next,reason) : next;
   if (save()) return true;
@@ -5034,7 +5066,7 @@ function chooseRouteDay(day) {
   visitConflict = null;
   if (commitState({ ...s, routeDay: day })) render();
 }
-function finishTravel(next, now) {
+function finishTravel(next, now, destination=null) {
   if (!next.travelStarted) return;
   const start = next.travelStarted,
     day = next.travelDay || new Date(start).toLocaleDateString("sv-SE");
@@ -5042,11 +5074,13 @@ function finishTravel(next, now) {
   if (!next.travelHistory.some((x) => x.startedAt === start))
     next.travelHistory.push({
       day,
+      fromOutlet:next.travelFrom||null,toOutlet:destination,
       startedAt: start,
       endedAt: now,
       ms: Math.max(0, now - start),
     });
   delete next.travelStarted;
+  delete next.travelFrom;
   delete next.travelDay;
 }
 function dayStats(day, now = Date.now()) {
@@ -5813,7 +5847,7 @@ function reviewedReports(day) {
   const report=s.monolit?.[day],archive=s.monthArchives?.[day.slice(0,7)];
   if(!report?.review)return {};
   const updated={...report,review:false};
-  return {monolit:{...s.monolit,[day]:updated},...(archive?.monolit?.[day]?{monthArchives:{...s.monthArchives,[archive.month]:{...archive,monolit:{...archive.monolit,[day]:updated}}}}:{})};
+  return {monolit:{...s.monolit,[day]:updated},...(archive?.monolit?.[day]?{monthArchives:{...s.monthArchives,[day.slice(0,7)]:{...archive,monolit:{...archive.monolit,[day]:updated}}}}:{})};
 }
 function setShipmentStatus(day, value) {
   if (
@@ -6413,6 +6447,11 @@ function confirmVisitOrder(id) {
   v.orderConfirmed = !v.orderConfirmed;
   if (commitState(next)) render();
 }
+function shelfOutletKeys(key) {
+  const [name,address]=String(key).split('\u001f');
+  const c=linkedOutlet({name,address});
+  return c?.localId?['local:'+c.localId,c.storageKey,...(c.addressAliases||[])]:[key];
+}
 async function saveShelfPhotos(key, files) {
   if (files.length > 8) return alert("Не более 8 фото за раз");
   try {
@@ -6432,7 +6471,7 @@ async function saveShelfPhotos(key, files) {
         throw Error("Лимит фотографий 40 МБ. Удалите старые после экспорта.");
       records.push({
         name: "shelf-" + Date.now() + "-" + records.length + ".jpg",
-        type: "shelf:" + key,
+        type: "shelf:" + shelfOutletKeys(key)[0],
         date: new Date().toISOString(),
         bytes: bytes.buffer,
         mime: "image/jpeg",
@@ -6459,8 +6498,9 @@ async function showShelfPhotos(key) {
   const el = $("shelfPhotos");
   if (!el) return;
   try {
+    const types=new Set(shelfOutletKeys(key).map(k=>"shelf:"+k));
     const rows = (await storedDocuments()).filter(
-      (x) => x.type === "shelf:" + key,
+      (x) => types.has(x.type),
     );
     el.innerHTML =
       "<p>" +
@@ -7184,10 +7224,13 @@ function kpiProjection(state,today,route,horizon) {
     if(!cat||!Number.isFinite(k.fact)||!Number.isFinite(k.plan)) return [];
     const fact=k.fact,plan=k.plan,pct=v=>plan>0?100*v/plan:null;
     const sum=(os,promo=false)=>os.reduce((n,o)=>n+salesVolume(o.report,cat,promo),0);
-    const pendingOrders=inPeriod.filter(o=>o.pending),pending=sum(pendingOrders);
+    const isPartial=o=>o.report.accounted?.[cat] && !o.report.review && !state.monoIncluded?.[o.report.date] && state.shipmentStatus?.[o.report.date]!=='cancelled';
+    const pendingVolume=o=>{const total=salesVolume(o.report,cat);return isPartial(o)?Math.max(0,total-o.report.accounted[cat].lit):total;};
+    const pendingSum=os=>os.reduce((n,o)=>n+pendingVolume(o),0);
+    const pendingOrders=inPeriod.filter(o=>o.pending || isPartial(o)),pending=pendingSum(pendingOrders);
     const eligible=pendingOrders.filter(o=>o.dispatch<=tomorrow);
-    const tomorrowLit=sum(shipments.filter(o=>o.pending&&o.dispatch===tomorrow));
-    const uncertain=sum(inPeriod.filter(o=>o.probable)),goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
+    const tomorrowLit=pendingSum(shipments.filter(o=>(o.pending||isPartial(o))&&o.dispatch===tomorrow));
+    const uncertain=sum(inPeriod.filter(o=>o.probable && !isPartial(o))),goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
     const points=datedKpiPoints(state,month,cat).filter(p=>p.day<=asOf),earlier=points.filter(p=>p.day<asOf).at(-1);
     const prior=previous && previous.dataAsOf<=asOf?previous.kpi.find(k=>kpiCategory(k.name)===cat):earlier?.k;
     if(!previousDate) previousDate=earlier?.day||null;
@@ -7223,7 +7266,7 @@ function kpiProjection(state,today,route,horizon) {
     return [{cat,goal,plan,fact,now:pct(fact),previousFact:prior?.fact??null,previousPct,
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
       pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
-      next:pct(fact+sum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
+      next:pct(fact+pendingSum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
       days,rate,pace,orderRate,trend,confidence,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
       low:estimable?pct(baseline+future(rate-pace.spread)):null,
@@ -7374,7 +7417,7 @@ window.addEventListener("pageshow", () => {
 window.addEventListener("hashchange", () => {
   if (location.hash === "#mix-import") initModern();
 });
-if(!storageProblem && s.clients.length){const clients=migrateOutletRows(s.clients);if(clients!==s.clients)commitState({...s,clients});}
+if(!storageProblem){const migrated=routeIdentities(s);if(migrated!==s)commitState(migrated);}
 rolloverMonth();
 refreshForecastDay();
 routeMigrateNotes();

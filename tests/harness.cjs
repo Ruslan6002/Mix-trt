@@ -94,6 +94,8 @@ function createHarness(options = {}) {
     location: { reload() {} },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/outlets.js"),"utf8"),context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/report-health.js"),"utf8"),context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../modules/outlet-sales.js"),"utf8"),context);
   const source = fs
     .readFileSync(path.join(__dirname, "../app.js"), "utf8")
     .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");

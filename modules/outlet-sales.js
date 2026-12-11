@@ -1,0 +1,57 @@
+const salesByReport=new WeakMap();
+function indexedShopSales(report) {
+  const source=report?.shopSales;
+  if(!Array.isArray(source))return new Map();
+  if(salesByReport.has(source))return salesByReport.get(source);
+  const index=new Map();
+  for(const row of source){
+    const id=normalizeId(row.id);
+    if(!id)continue;
+    if(!index.has(id))index.set(id,[]);
+    index.get(id).push(row);
+  }
+  salesByReport.set(source,index);
+  return index;
+}
+function measuredSales(rows) {
+  const totals={},observed=new Set(),units=new Map();
+  let unknown=0;
+  for(const row of rows){
+    const name=String(row.sku||''),value=row.value;
+    if(!Number.isFinite(value))continue;
+    const cat=kpiCategory(row.category)||(/flash/i.test(name)?'Flash':/lipton|липтон/i.test(name)?'Lipton':
+      /pepsi|пепси|csd|mirinda|миринда|7\s*up/i.test(name)?'CSD':/beer|пиво|пивной/i.test(name)?'BEER':null);
+    const unit=String(row.unit||'').toLowerCase().trim();
+    const volume=/^(?:л|литр(?:ов|а|ы)?|l)$/.test(unit)?value:
+      /^(?:дал|dal)$/.test(unit)?10*value:
+      /^(?:шт\.?|штук[аи]?|pcs)$/.test(unit)&&productInfo(name).volume?value*productInfo(name).volume:null;
+    if(cat && volume!==null)totals[cat]=(totals[cat]||0)+volume;
+    else unknown++;
+    if(cat && value>0)observed.add(cat);
+    const key=name+'\u001f'+unit;
+    units.set(key,(units.get(key)||0)+value);
+  }
+  return {totals,unknown,observed:[...observed],units};
+}
+function datedOutletSales(state,id) {
+  const dates=new Map();
+  for(const r of [...Object.values(state.monthArchives||{}).map(a=>a.detail),...(state.detailHistory||[]),state.detailPrevious,state.detail]){
+    if(!r || !validDate(r.dataAsOf) || !r.dataAsOf.startsWith(periodMonth(r.period)+'-'))continue;
+    const rows=indexedShopSales(r).get(normalizeId(id));
+    if(rows)dates.set(r.dataAsOf,measuredSales(rows));
+    else dates.delete(r.dataAsOf);
+  }
+  return [...dates].sort(([a],[b])=>a.localeCompare(b));
+}
+function outletPriority(history,fit,projection) {
+  if(!history.length)return {rank:-1,label:'Недостаточно данных',reasons:['Нет датированных продаж по ID точки']};
+  const last=history.at(-1)[1],prior=history.at(-2),reasons=[];
+  if(!prior || !history.at(-1)[0].startsWith(prior[0].slice(0,7)))return {rank:-1,label:'Недостаточно данных',reasons:['Нужны два сопоставимых снимка продаж']};
+  const grew=[...last.units].some(([sku,n])=>prior[1].units.has(sku)&&n>prior[1].units.get(sku));
+  if(grew)reasons.push('Выросли продажи сопоставимого SKU');
+  if([fit.beer,fit.non].some(x=>x.delta<0))reasons.push('Снизился официальный FIT');
+  const behind=projection?.items.filter(x=>x.variance<0 && last.observed.includes(x.cat)).map(x=>x.cat)||[];
+  if(behind.length)reasons.push('Есть продажи по отстающей категории '+behind.join(', '));
+  const rank=Math.min(2,reasons.length);
+  return {rank,label:['Низкий','Средний','Высокий'][rank],reasons:reasons.length?reasons:['По сопоставимым снимкам нет признаков роста или ухудшения FIT']};
+}

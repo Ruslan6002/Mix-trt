@@ -37,3 +37,11 @@ assert.equal(run("routeKey({name:'Новое имя',address:'Адрес 3'})"),
 assert.equal(run("linkedOutlet({name:'Точка',address:'Адрес 1'}).localId"),id);
 assert.equal(run("migrateOutletRows(s.clients)===s.clients"),true);
 assert.notEqual(run("linkedOutlet({name:'Точка',address:'Адрес 2'}).localId"),id);
+const stamp=Date.parse('2026-12-11T10:00:00Z');
+h.context.stamp=stamp;
+assert.ok(run("timeAnomalies({activeVisit:{id:'v',day:'2026-12-10',startedAt:'2026-12-10T09:00:00Z'}},stamp)").some(w=>w.description.includes('предыдущего дня')));
+assert.ok(run("timeAnomalies({visitHistory:[{id:'v',day:'2026-12-11',startedAt:'2026-12-11T09:00:00Z',endedAt:'2026-12-11T09:20:00Z'}],travelHistory:[{day:'2026-12-11',startedAt:stamp-3300000,endedAt:stamp-3000000,ms:300000}]},stamp)").some(w=>w.description.includes('пересекаются')));
+assert.equal(run("reportHealth({clients:[],stockReport:{date:'2026-12-11'}},new Date(stamp)).find(r=>r.key==='stock').status"),'Дата неизвестна');
+assert.equal(run("reportHealth({clients:[]},new Date('2026-12-11T06:00:00')).find(r=>r.key==='detail').status"),'Ожидается обновление');
+assert.equal(run("measuredSales([{sku:'Pepsi',unit:'дал',value:2}]).totals.CSD"),20);
+assert.equal(run("measuredSales([{sku:'Pepsi 2л',unit:'ед. исходного отчёта (Sheet4)',value:2}]).unknown"),1);

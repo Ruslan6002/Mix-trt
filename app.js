@@ -69,6 +69,7 @@ const $ = (id) => document.getElementById(id),
     ),
   fmt = (x) => Number(x).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 function save() {
+  projectionCache=null;
   if (storageProblem) {
     alert(storageProblem);
     return false;
@@ -137,9 +138,16 @@ function manualKpiUI() {
     '<label>'+esc(k.name)+' · факт / план, л</label><div class="grid"><input type="number" min="0" id="f'+i+'" value="'+k.fact+'"><input type="number" min="0" id="p'+i+'" value="'+k.plan+'"></div>').join('') +
     '<button onclick="updateKpi()">Сохранить</button></details>';
 }
+var projectionCache=null;
+function currentProjection(today) {
+  if(projectionCache?.state===s && projectionCache.day===today)return projectionCache.value;
+  const value=kpiProjection(s,today,routeRows);
+  projectionCache={state:s,day:today,value};
+  return value;
+}
 function compactHomeUI() {
   const today = new Date().toLocaleDateString('sv-SE');
-  const projection = kpiProjection(s,today,routeRows);
+  const projection = currentProjection(today);
   const percent = value => Number.isFinite(value) ? fmt(value)+'%' : '—';
   const valid = periodMonth(s.detail?.period) === today.slice(0,7);
   const cards = ['BEER','Flash','CSD','Lipton'].map(cat => {
@@ -152,7 +160,7 @@ function compactHomeUI() {
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button></section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
 function render() {
@@ -596,7 +604,7 @@ async function loadDetail(file, opened) {
             date,
             sku: String(headers[col]),
             value: row[col],
-            unit: "ед. исходного отчёта (Sheet4)",
+            unit: String(headers[col]).match(/(?:\(|\[|,\s*)(дал|л|шт\.?)(?:\)|\]|\s*$)/i)?.[1] || "ед. исходного отчёта (Sheet4)",
           });
     }
     report.dataAsOf=workbookAsOf(w,x,period);
@@ -2246,7 +2254,7 @@ function visitConflictUI() {
     '<div id="visitCorrection" hidden><label>Окончание предыдущего визита<input id="visitCorrectEnd" type="datetime-local" step="1" value="'+localValue+'"></label>'+
     '<button id="applyVisitEnd" onclick="resolveVisitConflict(\'corrected\')">Применить и перейти</button></div></section>';
 }
-const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT"};
+const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT",significant:"Существенное ухудшение FIT"};
 
 function pointClient(r) {
   const linked=linkedOutlet(r); if(linked)return linked;
@@ -2259,6 +2267,7 @@ function pointAddress(r) { return r.address || pointClient(r)?.b || ""; }
 function pointMatchesFilter(fit,note) {
   const both = [fit.beer,fit.non];
   switch (routeFilter) {
+    case "significant": return both.some(v=>v.delta!==null && v.delta<=-(s.fitThreshold||5));
     case "note": return Boolean(note);
     case "missing": return both.some(v=>v.current === null);
     case "same": return both.every(v=>v.status === "same");
@@ -2280,11 +2289,11 @@ function noteEditorUI(r,i,note) {
     '<small class="note-save-state" role="status"></small><button class="route-note-delete" onclick="deleteInlineNote(this)"'+(note?'':' hidden')+'>Удалить заметку</button></div>';
 }
 function pointFitUI(fit) {
-  return '<div class="route-fit-pair">'+reportFitMetricUI("FIT Beer",fit.beer)+reportFitMetricUI("FIT NonAlco",fit.non)+'</div>';
+  return (fit.comparable===false?'<small>Матрица FIT изменилась</small>':'')+'<div class="route-fit-pair">'+reportFitMetricUI("FIT Beer",fit.beer)+reportFitMetricUI("FIT NonAlco",fit.non)+'</div>';
 }
 function routeCards() {
   const day = routeDate(), query = routeQuery.trim().toLocaleLowerCase("ru");
-  return routeRows(day).map((r,i)=>({r,i})).sort(routeComparator).map(({r,i})=>{
+  return routeRows(day).map((r,i)=>({r,i,priority:s.routeSort==="potential"?outletPriority(datedOutletSales(s,reportFitId(r)),getReportFit(r),currentProjection(new Date().toLocaleDateString("sv-SE"))):null})).sort(routeComparator).map(({r,i})=>{
     const address = pointAddress(r), fit = getReportFit(r,day.slice(0,7)), note = routeGetNote(r);
     const id = fit.id || r.id || pointClient(r)?.id || "";
     if (!pointMatchesFilter(fit,note) || ![r.name,address,id].join(" ").toLocaleLowerCase("ru").includes(query)) return "";
@@ -2334,7 +2343,7 @@ function pointCardUI(r,i) {
     (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
     pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
     (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
-    (fit.id?clientQuantitiesUI(fit.id):'')+
+    (fit.id?outletSummaryUI(fit.id,fit)+clientQuantitiesUI(fit.id):'<small>Потенциал · недостаточно данных</small>')+
     (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
     (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
     '<details><summary>Обещания и фотографии</summary><label>Обещание клиенту<textarea id="cardPromise">'+esc(profile.promise || "")+'</textarea></label>'+
@@ -2351,8 +2360,8 @@ function routeUI() {
     '<div id="routeDays">'+routeDateOptions(day)+'</div><div class="route-search"><input id="routeQuery" type="search" aria-label="Поиск по маршруту" placeholder="Название, адрес или ID" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()">'+
     '<select id="routeFilter" aria-label="Фильтр точек" onchange="routeFilter=this.value;routeRefresh()">'+Object.entries(routeFilterLabels).map(([val,label])=>'<option value="'+val+'"'+(routeFilter===val?' selected':'')+'>'+label+'</option>').join("")+'</select></div>'+
     '<details><summary>Настройки маршрута</summary><label>Дата<input type="date" value="'+day+'" onchange="chooseRouteDay(this.value)"></label>'+
-    '<label>Порядок точек<select onchange="setRouteSort(this.value)">'+[["default","Как в маршруте"],["name","По названию"],["distance","По расстоянию"]].map(([val,label])=>'<option value="'+val+'"'+((s.nearby?"distance":s.routeSort || "default")===val?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
-    '<small id="geoStatus"></small><label><input id="routeShowTimer" type="checkbox" onchange="if(commitState({...s,showRouteTimer:this.checked}))render()"'+(s.showRouteTimer?' checked':'')+'> Показывать таймер</label>'+
+    '<label>Порядок точек<select onchange="setRouteSort(this.value)">'+[["default","Как в маршруте"],["name","По названию"],["distance","По расстоянию"],["potential","По потенциалу"]].map(([val,label])=>'<option value="'+val+'"'+((s.nearby?"distance":s.routeSort || "default")===val?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+    '<label>Порог ухудшения FIT, п.п.<input type="number" min="0.1" max="100" step="0.1" value="'+(s.fitThreshold||5)+'" onchange="if(+this.value>0 && +this.value<=100 && commitState({...s,fitThreshold:+this.value}))render()"></label><small id="geoStatus"></small><label><input id="routeShowTimer" type="checkbox" onchange="if(commitState({...s,showRouteTimer:this.checked}))render()"'+(s.showRouteTimer?' checked':'')+'> Показывать таймер</label>'+
     routePicker()+'</details></section>'+visitConflictUI()+currentRouteActivity()+'<div id="routeCards">'+routeCards()+'</div>'+dayStatsUI(day);
 }
 function routeSave() {
@@ -2668,7 +2677,7 @@ function forecastPct(v) {return v==null?'—':fmt(v)+'%';}
 function forecastLit(v) {return v==null?'—':fmt(v)+' л';}
 function signedChange(v,unit) {return v==null?'Нет истории':(v>0?'+':'')+fmt(v)+' '+unit;}
 function kpiProjectionUI() {
-  const p=kpiProjection(s,new Date().toLocaleDateString('sv-SE'),routeRows);
+  const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
   if(!p) return '<section><h3>Прогноз KPI</h3><p>Ожидается датированная детализация текущего месяца.</p><button onclick="go(6)">Загрузить отчёт</button></section>';
   const cards=p.items.map(x=>{
     const goals=[90,100,120].map(v=>'<button aria-pressed="'+(v===x.goal)+'" class="'+(v===x.goal?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join('');
@@ -2696,7 +2705,7 @@ function kpiComparisonUI(p){
   return '<p>'+esc(p.previousDate)+' → '+esc(p.asOf)+'</p>'+p.items.map(x=>'<p><b>'+x.cat+'</b> · '+forecastLit(x.previousFact)+' → '+forecastLit(x.fact)+' ('+signedChange(x.deltaLit,'л')+')<br>'+forecastPct(x.previousPct)+' → '+forecastPct(x.now)+' ('+signedChange(x.deltaPP,'п.п.')+')</p>').join('');
 }
 function monoForecast(){
-  const p=kpiProjection(s,new Date().toLocaleDateString('sv-SE'),routeRows);
+  const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
   return (p?.items||[]).map(x=>({cat:x.cat,goal:x.goal,a:x.now,b:x.next,c:x.next,left:x.left,plan:x.plan,uncertain:x.uncertain}));
 }
 
@@ -3220,7 +3229,8 @@ function fitMetric(previous,current,field) {
 function getReportFit(row, month=s.activeMonth) {
   const {current,previous}=fitReportPair(month), id=reportFitId(row);
   const before=reportFitIndex(previous).get(id), after=reportFitIndex(current).get(id);
-  return {id,currentDate:reportFitDay(current),previousDate:reportFitDay(previous),beer:fitMetric(before,after,"beer"),non:fitMetric(before,after,"non")};
+  const comparable=!before?.criterionHeaders || !after?.criterionHeaders || contentSame(before.criterionHeaders,after.criterionHeaders);
+  return {id,comparable,currentDate:reportFitDay(current),previousDate:reportFitDay(previous),beer:fitMetric(comparable?before:null,after,"beer"),non:fitMetric(comparable?before:null,after,"non")};
 }
 function fitLinkControlUI(row,index) {
   if(!s.detail?.fit?.length)return "";
@@ -4805,7 +4815,7 @@ let routeLocation = null,
   lastGeoRefresh = 0,
   routeClockInterval = null;
 function setRouteSort(mode) {
-  if (!["default", "name", "distance"].includes(mode)) return;
+  if (!["default", "name", "distance","potential"].includes(mode)) return;
   if (!commitState({ ...s, routeSort: mode, nearby: mode === "distance" }))
     return;
   geoBlocked = false;
@@ -4815,6 +4825,7 @@ function donePoint(r) {
   return ["Посещено", "Без заказа", "Закрыто"].includes(r.status);
 }
 function routeComparator(a, b) {
+  if(s.routeSort==="potential" && !s.nearby)return (b.priority?.rank??-1)-(a.priority?.rank??-1)||a.i-b.i;
   if (!s.nearby && s.routeSort !== "name") return a.i - b.i;
   if (s.nearby) {
     const da = distanceTo(a.r),
@@ -6182,6 +6193,19 @@ async function prepareImage(file, max = 1600, rotation = 0) {
     URL.revokeObjectURL(url);
   }
 }
+function outletSummaryUI(id,fit) {
+  const history=datedOutletSales(s,id),priority=outletPriority(history,fit,currentProjection(new Date().toLocaleDateString('sv-SE')));
+  const details=history.map(([day,row],i)=>{
+    const prev=i && history[i-1][0].slice(0,7)===day.slice(0,7)?history[i-1]:null;
+    const cats=Object.entries(row.totals);
+    return '<p>'+day+' · '+(cats.length?cats.map(([k,v])=>esc(k)+' '+forecastLit(v)+
+      (prev && Number.isFinite(prev[1].totals[k])?' ('+signedChange(v-prev[1].totals[k],'л')+' с '+esc(prev[0])+')':'')).join(' · '):'Нет подтверждённой единицы объёма')+
+      (cats.length && !row.unknown?' · всего '+forecastLit(cats.reduce((n,[,v])=>n+v,0)):'')+
+      (row.unknown?' · строк без пересчёта в литры '+row.unknown:'')+'</p>';
+  });
+  return '<details><summary>Потенциал · '+esc(priority.label)+'</summary>'+esc(priority.reasons.join(' · '))+'</details>'+
+    '<details><summary>История продаж по категориям</summary>'+details.reverse().join('')+'</details>';
+}
 function clientQuantitiesUI(id) {
   const reports = [
       s.detail,
@@ -6192,9 +6216,9 @@ function clientQuantitiesUI(id) {
     blocks = [];
   for (const r of reports) {
     const identity = r.dataHash || r.importedAt;
-    if (seen.has(identity)) continue;
+    if (identity && seen.has(identity)) continue;
     seen.add(identity);
-    const values = (r.shopSales || []).filter((x) => x.id === id);
+    const values = indexedShopSales(r).get(normalizeId(id))||[];
     if (values.length)
       blocks.push(
         "<details><summary>Продажи SKU · " +
@@ -6769,21 +6793,43 @@ function notices(now = Date.now()) {
     items.push("Длительный переезд");
   if (p.tasks && s.tasks.some((t) => !t.done && t.due && t.due <= today))
     items.push("Есть незавершённые задачи со сроком сегодня или раньше");
-  if (p.detail && periodMonth(s.detail?.period) !== today.slice(0, 7))
-    items.push("Ожидается детализация за " + today.slice(0, 7));
-  if (p.stock && s.stockReport?.importedAt?.slice(0, 10) !== today)
-    items.push("Обновите складские остатки");
+
   if (p.month && +today.slice(8) >= 25)
     items.push("Приближается окончание месяца");
   return items;
 }
+function freshnessUI() {
+  const rows=reportHealth(s);
+  return '<details><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary>'+
+    rows.map(r=>'<label>'+esc(r.name)+' · '+esc(r.status)+' · '+esc(r.date||'—')+
+    '<small>Допустимый возраст, дней</small><input type="number" min="0" max="365" value="'+fmt(r.max)+'" data-key="'+esc(r.key)+'" onchange="setReportLimit(this.dataset.key,this.value)"></label>').join('')+
+    '<label>Ожидать утренние отчёты к часу<input type="number" min="0" max="23" value="'+(s.receiptHour??9)+'" onchange="if(this.value && +this.value>=0 && +this.value<=23 && commitState({...s,receiptHour:+this.value}))render()"></label></details>';
+}
+function setReportLimit(key,value) {
+  const n=Number(value);
+  if(!value||!Number.isInteger(n)||n<0||n>365||!reportHealth(s).some(r=>r.key===key))return;
+  if(commitState({...s,reportAgeLimits:{...s.reportAgeLimits,[key]:n}}))render();
+}
 function updateNotices() {
-  const el = $("noticeList");
-  if (el)
-    el.innerHTML =
-      notices()
-        .map((x) => "<p>" + esc(x) + "</p>")
-        .join("") || "<small>Нет активных напоминаний</small>";
+  const el=$('noticeList'); if(!el)return;
+  const now=new Date(),day=now.toLocaleDateString('sv-SE');
+  const active=timeAnomalies(s,now.getTime());
+  for(const r of reportHealth(s)) if(['Устаревший','Ошибка','Отсутствует'].includes(r.status))
+    active.push({id:'report/'+r.key,category:r.name,subject:r.date||r.name,description:r.status,action:'Проверьте дату исходного отчёта и загрузите свежую версию',level:'Требует внимания'});
+  for(const msg of notices()) active.push({id:'notice/'+msg,category:'Напоминание',subject:day,description:msg,action:'Откройте связанный раздел',level:'Информация'});
+  const p=currentProjection(day);
+  for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
+    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
+  if(storageProblem)active.unshift({id:'storage',category:'Хранилище',subject:day,description:storageProblem,action:'Откройте резервные копии',level:'Критическая ошибка'});
+  const old=s.warningLog||{},next={...old},ids=new Set(active.map(w=>w.id));
+  for(const w of active){const prev=old[w.id];next[w.id]={...w,first:prev?.open?prev.first:day,open:true};}
+  for(const [id,w] of Object.entries(old))if(w.open&&!ids.has(id))next[id]={...w,open:false,resolved:day};
+  if(!storageProblem && !contentSame(old,next))commitState({...s,warningLog:next});
+  const visible=Object.values(next).filter(w=>w.open),resolved=Object.values(next).filter(w=>!w.open);
+  const line=w=>'<p><b>'+esc(w.category)+' · '+esc(w.subject)+'</b><br>'+esc(w.description)+' · '+esc(w.first)+' · '+esc(w.level)+'<br>'+esc(w.action)+'</p>';
+  el.innerHTML='<details><summary>Предупреждения · '+visible.length+'</summary>'+visible.map(line).join('')+
+    (resolved.length?'<details><summary>Устранены · '+resolved.length+'</summary>'+resolved.map(w=>line(w)+'<small>'+esc(w.resolved)+'</small>').join('')+'</details>':'')+'</details>'+
+    (visible[0]?'<small>'+esc(visible[0].category)+' · '+esc(visible[0].description)+'</small>':'');
 }
 function setNotice(k, v) {
   const valid = [
@@ -6830,7 +6876,7 @@ function iosSettingsUI() {
           "</label>",
       )
       .join("") +
-    '<label>Лимит переезда, мин</label><input type="number" min="1" max="180" value="' +
+    '<label>Порог длинного визита, мин<input type="number" min="1" max="240" value="'+(s.visitLimit||13)+'" onchange="if(+this.value>=1 && +this.value<=240 && commitState({...s,visitLimit:+this.value}))render()"></label><label>Лимит переезда, мин</label><input type="number" min="1" max="180" value="' +
     (s.travelLimit || 15) +
     '" onchange="if(+this.value>=1&&+this.value<=180){s.travelLimit=+this.value;save()}"><p><a href="shortcuts://run-shortcut?name=MIX%20Timer">Запустить команду MIX Timer</a></p><small>Сначала создайте команду: «Спросить число» → «Запустить таймер» на введённое количество минут. Системный таймер виден на экране блокировки. Название точки и прогресс маршрута в Dynamic Island веб-приложение передать не может.</small><p>Установка: Safari → Поделиться → На экран «Домой». Откройте установленное приложение онлайн, дождитесь статуса автономной готовности и импортируйте данные в этом же экземпляре.</p><p id="pwaStatus">Проверка автономности…</p><button onclick="checkPWA(true)">Проверить обновление</button><button id="pwaUpdate" hidden onclick="applyPWAUpdate()">Установить доступное обновление</button></details></section>'
   );
@@ -7146,7 +7192,7 @@ function chartUI() {
   const month = months.includes(s.chartMonth) ? s.chartMonth : current;
   const cat = kpiCategory(s.chartCat) || 'BEER';
   const points = datedKpiPoints(s, month, cat), last = points.at(-1);
-  const proj = month===current ? kpiProjection(s,today,routeRows) : null;
+  const proj = month===current ? currentProjection(today) : null;
   const p = proj?.items.find(v=>v.cat===cat);
   const monthEnd = new Date(+month.slice(0,4),+month.slice(5,7),0).getDate();
   const opening=(s.forecastHistory||[]).find(h=>h.month===month&&h.day)?.rows.find(r=>r.cat===cat);

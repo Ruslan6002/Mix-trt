@@ -96,6 +96,7 @@ function createHarness(options = {}) {
   const source = fs
     .readFileSync(path.join(__dirname, "../app.js"), "utf8")
     .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../modules/forecast.js"), "utf8"), context);
   vm.runInContext(source, context);
   const run = (code) => vm.runInContext(code, context);
   return {

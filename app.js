@@ -149,9 +149,9 @@ function compactHomeUI() {
     const current = fact?.plan ? 100*fact.fact/fact.plan : null;
     const older = valid && s.detailPrevious?.period===s.detail.period && s.detailPrevious.kpi?.find(k => k.name===cat);
     const delta = current!=null && older?.plan ? current-100*older.fact/older.plan : null;
-    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b></footer></article>';
+    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
-  const stamp = valid ? s.detail.dataAsOf || s.detail.importedAt?.slice(0,10) : 'Ожидается отчёт за '+today.slice(0,7);
+  const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
   return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?.importedAt?.slice(0,10)||'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button></section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
@@ -2617,7 +2617,7 @@ function kpiProjectionUI() {
       '<details><summary>Темп, заявки и сценарии</summary><p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
       '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
       '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
-      '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+forecastLit(x.need)+'</p>'+
+      '<br>Темп факта · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее по интервалам · '+forecastLit(x.pace.mean)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
       (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
       '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
       categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
@@ -2626,7 +2626,7 @@ function kpiProjectionUI() {
     '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
     '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
     '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>Сценарии используют минимальный, средневзвешенный и максимальный прирост факта за рабочий день по двум или более интервалам между снимками. Для новых заявок остаются дни маршрута без отчёта Monolit, если вывоз успевает до конца месяца.</p></details>'+
+    '<p>Темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются дни маршрута без отчёта Monolit, если вывоз успевает до конца месяца.</p></details>'+
     '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
 }
 function kpiComparisonUI(p){
@@ -5691,53 +5691,33 @@ function saveForecast() {
     render();
 }
 function forecastHistoryUI() {
-  return (
-    (s.forecastHistory || [])
-      .slice(-30)
-      .reverse()
-      .map((h) => {
-        const r =
-          s.activeMonth === h.month
-            ? s.detail
-            : s.monthArchives?.[h.month]?.detail;
-        const complete = r?.dataAsOf && r.dataAsOf >= h.targetDate;
-        return (
-          "<p>" +
-          esc(h.at) +
-          " → " +
-          esc(h.targetDate) +
-          "<br>" +
-          h.rows
-            .map((x) => {
-              const actual = r?.kpi.find((k) => k.name === x.cat)?.fact;
-              return (
-                esc(x.cat) +
-                ": " +
-                fmt(x.likely) +
-                " л" +
-                (complete && actual !== undefined
-                  ? " · факт " +
-                    fmt(actual) +
-                    " · ошибка " +
-                    fmt(x.likely - actual) +
-                    " л" +
-                    (actual
-                      ? " / " +
-                        fmt(
-                          (Math.abs(x.likely - actual) / Math.abs(actual)) *
-                            100,
-                        ) +
-                        "%"
-                      : "")
-                  : " · результат ещё не подтверждён")
-              );
-            })
-            .join("<br>") +
-          "</p>"
-        );
-      })
-      .join("") || "Нет сохранённых прогнозов"
-  );
+  const history = s.forecastHistory || [], totals = new Map(), lookup = new Map();
+  const details = history.map((h, index) => {
+    const visible = index >= history.length - 30;
+    const lines = h.rows.map(row => {
+      const cat = kpiCategory(row.cat), key = h.month + '/' + cat;
+      if (!lookup.has(key)) lookup.set(key, datedKpiPoints(s, h.month, cat));
+      const result = evaluateForecast(row, lookup.get(key), h.targetDate);
+      const label = esc(row.cat) + ' · прогноз ' + forecastLit(row.likely);
+      if (!result) return label + ' · нет точного результата на ' + esc(h.targetDate);
+      const total = totals.get(cat) || {count:0, absolute:0, bias:0, hits:0, ranges:0};
+      total.count++;
+      total.absolute += result.absolute;
+      total.bias += result.error;
+      if (result.inRange !== null) {total.ranges++; total.hits += Number(result.inRange);}
+      totals.set(cat, total);
+      return visible ? label + ' · факт ' + forecastLit(result.actual) +
+        ' · ошибка ' + signedChange(result.error,'л') + ' · ' + signedChange(result.pp,'п.п.') +
+        ' · абсолютная ' + forecastLit(result.absolute) +
+        (result.percentage === null ? '' : ' (' + forecastPct(result.percentage) + ')') +
+        (result.inRange === null ? '' : result.inRange ? ' · в диапазоне' : ' · вне диапазона') : '';
+    });
+    return visible ? '<p>' + esc(h.at) + ' → ' + esc(h.targetDate) + ' · ' + esc(h.reason || 'Ручной снимок') + '<br>' + lines.join('<br>') + '</p>' : '';
+  });
+  const stats = [...totals].map(([cat,t]) => '<p><b>' + esc(cat) + '</b> · оценено ' + t.count +
+    ' · средняя абсолютная ошибка ' + forecastLit(t.absolute/t.count) + ' · смещение ' +
+    signedChange(t.bias/t.count,'л') + ' · в диапазоне ' + t.hits + '/' + t.ranges + '</p>');
+  return stats.concat(details.reverse()).join('') || 'Нет сохранённых прогнозов';
 }
 function previousMonth(month = localMonth()) {
   return monoDay(month + "-01", -1).slice(0, 7);
@@ -6996,9 +6976,9 @@ function kpiProjection(state,today,route,horizon) {
       const n=planned.filter(d=>d>before.day&&d<=after.day).length;
       if(n) samples.push({days:n,delta:after.k.fact-before.k.fact});
     }
-    const sampleDays=samples.reduce((n,r)=>n+r.days,0);
-    const rate=sampleDays?samples.reduce((n,r)=>n+r.delta,0)/sampleDays:null;
-    const rates=samples.map(r=>r.delta/r.days);
+    const pace=salesPace(samples);
+    const rate=pace.rate;
+
     const days=orderDates.length,baseline=fact+pending;
     const estimable=(days===0 && planned.length>0)||samples.length>=2;
     const monthLit=estimable?baseline+(rate??0)*days:null;
@@ -7007,10 +6987,10 @@ function kpiProjection(state,today,route,horizon) {
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
       pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
       next:pct(fact+sum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
-      days,rate,need:left===null?null:left===0?0:days?left/days:null,
+      days,rate,pace,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
-      low:estimable?pct(baseline+(days?Math.min(...rates)*days:0)):null,
-      high:estimable?pct(baseline+(days?Math.max(...rates)*days:0)):null,
+      low:estimable?pct(baseline+(days?(rate-pace.spread)*days:0)):null,
+      high:estimable?pct(baseline+(days?(rate+pace.spread)*days:0)):null,
       uncertain,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
   });
   return {asOf,previousDate,today,tomorrow,endDate,workDates,days:orderDates.length,items};

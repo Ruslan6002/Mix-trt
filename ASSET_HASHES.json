@@ -3,7 +3,7 @@
   "assets": [
     {
       "url": "./app.js",
-      "hash": "75b6c62e139c2a839a771849de17aa3aee80c21122e74eededb4d71e950fdc60"
+      "hash": "fdfc41c5c34cfaa3616c6e866eafbf2cbf0041dced30ca067f6eedbe8959cb45"
     },
     {
       "url": "./icons/mix-180.png",
@@ -19,11 +19,15 @@
     },
     {
       "url": "./index.html",
-      "hash": "42c1fec78929b1b532f46e0c65e6b7ae807ccf7d1c2cf5929b92b26f99bd776b"
+      "hash": "643a638570e5054d63558c1f1b15445eef1524c5925a5e185166ba5815ddb47f"
     },
     {
       "url": "./manifest.webmanifest",
       "hash": "3fe519ae58541735c223deb77383fb0f9eed262dad562ef88a6472abda9553ed"
+    },
+    {
+      "url": "./modules/forecast.js",
+      "hash": "186cb493f1ca04ea2471c6c20df4083cd2b9e5f02690930fffbae2752ef0835d"
     },
     {
       "url": "./styles.css",

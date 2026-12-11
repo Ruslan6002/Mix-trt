@@ -18,6 +18,7 @@ const files = [
   "app.js",
   "styles.css",
   "manifest.webmanifest",
+  ...walk("modules"),
   ...walk("icons"),
   ...walk("vendor"),
 ].sort();

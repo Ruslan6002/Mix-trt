@@ -1,9 +1,9 @@
 {
   "name": "mix-assistant",
-  "version": "0.13.5-stable",
+  "version": "0.14.0-stable",
   "private": true,
   "scripts": {
-    "test": "node tests/dynamics.cjs && node tests/report-fit.cjs && node tests/sales-inventory.cjs",
+    "test": "node tests/dynamics.cjs && node tests/report-fit.cjs && node tests/sales-inventory.cjs && node tests/forecast-accuracy.cjs && node tests/backup-modes.cjs",
     "check": "node --check app.js && node --check sw.js && node scripts/verify-release.cjs",
     "test:browser": "node tests/browser.cjs && node tests/dynamics-browser.cjs && node tests/release-browser.cjs",
     "build:cache": "node scripts/build-cache.cjs",

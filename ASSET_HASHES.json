@@ -1,9 +1,93 @@
 {
-  "version": "0.13.5-stable",
+  "version": "0.14.0-stable",
   "assets": [
     {
       "url": "./app.js",
-      "hash": "75b6c62e139c2a839a771849de17aa3aee80c21122e74eededb4d71e950fdc60"
+      "hash": "3dbbfe10093d3765fc252044c079335972d5da0e06678c5e6b9b2263a918bc9a"
+    },
+    {
+      "url": "./icons/fit/sku-01.jpg",
+      "hash": "b7bd166573c5ef037eed008cbcef5779f0f622b9318ae7dadc61d6adf4ec8885"
+    },
+    {
+      "url": "./icons/fit/sku-02.jpg",
+      "hash": "66a2032bdf558d71f4a942c8b361774136f010ff8ec59563867097cdc9635524"
+    },
+    {
+      "url": "./icons/fit/sku-03.jpg",
+      "hash": "a072546553a340545eba2a5a7067aca127ec1ae34385ffda6ddb6439530afadb"
+    },
+    {
+      "url": "./icons/fit/sku-04.jpg",
+      "hash": "3751e8507e225f2c3f9ada3d5bece8730f8f7e4dfa7a675c38eb5a33fff1f65f"
+    },
+    {
+      "url": "./icons/fit/sku-05.jpg",
+      "hash": "782c66eb3607957c82e09c2b1a703f3311f9d835556a617e6d4e6a97bd951d94"
+    },
+    {
+      "url": "./icons/fit/sku-06.jpg",
+      "hash": "6c8df4033cc69c3ca927af52d0c53fc42ccfdd4a44555cee165befb0f726e577"
+    },
+    {
+      "url": "./icons/fit/sku-07.jpg",
+      "hash": "6e74ab7d327aa50f786a7c29e296f76b3a764b14b79a32dcaae4a6fcf0c6b79b"
+    },
+    {
+      "url": "./icons/fit/sku-08.jpg",
+      "hash": "270937569625fb7cf511d05fd3bb3461aa937068325fa71a47119a916a838ba8"
+    },
+    {
+      "url": "./icons/fit/sku-09.jpg",
+      "hash": "998e2256ed9cc06d4facbca60d6992076ecc057e9c9641b30583173864d8ea65"
+    },
+    {
+      "url": "./icons/fit/sku-10.jpg",
+      "hash": "519607f7823c4edad9589d833abd5afb2ef9f2f3a0dbfa0bc06573ec74cc8a54"
+    },
+    {
+      "url": "./icons/fit/sku-11.jpg",
+      "hash": "12fe1063c6240594574a2a1e2b90db23a7797bd29491dd93ffd1110be143ae89"
+    },
+    {
+      "url": "./icons/fit/sku-12.jpg",
+      "hash": "4e09d7b8b39bcde7fa8a0e74b90faa764d10f4a86733f8d39673de1f1bda778b"
+    },
+    {
+      "url": "./icons/fit/sku-13.jpg",
+      "hash": "99579b95fde6440a94860bb63ceba445edba6f05c1cd3fe9b6489cb1e0a796fc"
+    },
+    {
+      "url": "./icons/fit/sku-14.jpg",
+      "hash": "c0066f6a1ff132a5dc71f9c992bc5c46b269bbae55edf7154b1467d7e32865c1"
+    },
+    {
+      "url": "./icons/fit/sku-15.jpg",
+      "hash": "214997004730f1cb72d3e8072460f19251bec13ba10d70483239e11455b3c625"
+    },
+    {
+      "url": "./icons/fit/sku-16.jpg",
+      "hash": "37b2bc677869e496e39b671a5853477f631558889a7e67b62dcfde9bcf733c3d"
+    },
+    {
+      "url": "./icons/fit/sku-17.jpg",
+      "hash": "6e4ef7c06a069188ba5624eb7feb8e5da04a148307539da36d61865acd0bcab9"
+    },
+    {
+      "url": "./icons/fit/sku-18.jpg",
+      "hash": "55d348d2832ccb9a21df03dabdf785c87cb3b2b2075c89d2fdb2b2e2648b88d8"
+    },
+    {
+      "url": "./icons/fit/sku-19.jpg",
+      "hash": "ec6160ab1b5c636c95ab8d07a0854ecbb0c3b7f4f7194655cccd9f3677cfdede"
+    },
+    {
+      "url": "./icons/fit/sku-20.jpg",
+      "hash": "f3d7a588d55aded0ef85ebf758ab1a686dfebf6f459b0e0fbb90026609bd2f23"
+    },
+    {
+      "url": "./icons/fit/sku-21.jpg",
+      "hash": "d7b98320091cb9e6919d0cc992df7d3db3dbff10afbd4a7d594a15f1ae6835ca"
     },
     {
       "url": "./icons/mix-180.png",
@@ -19,11 +103,15 @@
     },
     {
       "url": "./index.html",
-      "hash": "42c1fec78929b1b532f46e0c65e6b7ae807ccf7d1c2cf5929b92b26f99bd776b"
+      "hash": "818229652d1fe5711b4bcb25f1059851884e7a06e6811d51a42914eb5f4ce7fe"
     },
     {
       "url": "./manifest.webmanifest",
       "hash": "3fe519ae58541735c223deb77383fb0f9eed262dad562ef88a6472abda9553ed"
+    },
+    {
+      "url": "./modules/runtime.js",
+      "hash": "c5277c143ea4eef0c5767bd68a336ef71d8213539f2e04d0cc4dcd0fb28b6ddc"
     },
     {
       "url": "./styles.css",

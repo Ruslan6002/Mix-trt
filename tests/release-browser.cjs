@@ -3,7 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior="d96cc1279dbca1043dc59a7bad7cf38c796e2ef4";
+const prior="b02984ab3bf48288a68879424a81969e4764f37c";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";
@@ -33,7 +33,7 @@ const server=http.createServer((req,res)=>{
         await new Promise(resolve=>setTimeout(resolve,50));
       }
     });
-    await p.reload();await p.waitForFunction(()=>APP_VERSION==="0.13.5-stable");
+    await p.reload();await p.waitForFunction(version=>APP_VERSION===version,require("../package.json").version);
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
     await p.reload();await p.click('nav button[onclick="go(10)"]');
@@ -64,7 +64,7 @@ const server=http.createServer((req,res)=>{
     await row(4).locator('.route-open').click();await p.locator('[data-choice=edit]').click();
     await p.evaluate(()=>{const date=new Date();document.getElementById("visitCorrectEnd").value=new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,-1)});
     await p.locator('#applyVisitEnd').click();
-    await p.waitForFunction(()=>s.activeVisit?.key.startsWith("Тест Д"));
+    await p.waitForFunction(()=>s.activeVisit && outletLabel(s.activeVisit.key)==="Тест Д");
     await p.locator('.visit-stop').click();
     assert.equal(await p.evaluate(()=>!!(s.activeVisit||s.travelStarted)),false);
     assert.equal(await p.evaluate(()=>s.visitHistory.length),5);

@@ -70,10 +70,11 @@ const context = vm.createContext({
     setItem: (k, v) => storage.set(k, v),
   },
 });
-let source = fs
-  .readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8")
-  .replace(/await import\(\s*['"]\.\/vendor\/xlsx.mjs['"]\s*\)/g, "xlsx");
-vm.runInContext(source, context);
+for (const match of html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?" defer><\/script>/g)) {
+  const source=fs.readFileSync(require('node:path').join(__dirname,'..',match[1]),'utf8')
+    .replace(/await import\(\s*['"]\.{1,2}\/vendor\/xlsx.mjs['"]\s*\)/g, 'xlsx');
+  vm.runInContext(source,context);
+}
 const run = (code) => vm.runInContext(code, context);
 let count = 0;
 function test(name, code, verify) {

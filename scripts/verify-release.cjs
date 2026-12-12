@@ -25,3 +25,5 @@ for (const a of manifest.assets) {
   );
 }
 console.log(manifest.assets.length + " release assets verified");
+
+assert.equal(fs.readFileSync(path.join(root,'modules/runtime.js'),'utf8'),require('./module-bundle.cjs')(root),'Runtime must match source modules');

@@ -13,11 +13,14 @@ function walk(dir) {
       x.isDirectory() ? walk(dir + "/" + x.name) : [dir + "/" + x.name],
     );
 }
+const bundle = require('./module-bundle.cjs');
+fs.writeFileSync(path.join(root,'modules/runtime.js'),bundle(root));
 const files = [
   "index.html",
   "app.js",
   "styles.css",
   "manifest.webmanifest",
+  "modules/runtime.js",
   ...walk("icons"),
   ...walk("vendor"),
 ].sort();

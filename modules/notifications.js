@@ -37,10 +37,15 @@ function notices(now = Date.now()) {
 
 function freshnessUI() {
   const rows=reportHealth(s);
-  return '<details><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary>'+
+  return '<details ontoggle="if(this.open && !this.lastElementChild.children.length)this.lastElementChild.innerHTML=freshnessControls()"><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary><div></div></details>';
+}
+function freshnessControls() {
+  const rows=reportHealth(s);
+  return (
     rows.map(r=>'<label>'+esc(r.name)+' · '+esc(r.status)+' · '+esc(r.date||'—')+' · импорт '+esc(r.receivedAt?.slice(0,10)||'—')+
+    (['clients','price'].includes(r.key)?'<small>Дата исходного документа</small><input type="date" value="'+esc(r.date||'')+'" data-key="'+esc(r.key)+'" onchange="setSourceDate(this.dataset.key,this.value)">':'')+
     '<small>Допустимый возраст, дней</small><input type="number" min="0" max="365" value="'+fmt(r.max)+'" data-key="'+esc(r.key)+'" onchange="setReportLimit(this.dataset.key,this.value)"></label>').join('')+
-    '<label>Ожидать утренние отчёты к часу<input type="number" min="0" max="23" value="'+(s.receiptHour??9)+'" onchange="if(this.value && +this.value>=0 && +this.value<=23 && commitState({...s,receiptHour:+this.value}))render()"></label></details>';
+    '<label>Ожидать утренние отчёты к часу<input type="number" min="0" max="23" value="'+(s.receiptHour??9)+'" onchange="if(this.value && +this.value>=0 && +this.value<=23 && commitState({...s,receiptHour:+this.value}))render()"></label>');
 }
 
 function setReportLimit(key,value) {
@@ -87,4 +92,32 @@ function updateNotices() {
   el.innerHTML='<details><summary>Предупреждения · '+visible.length+'</summary>'+visible.map(line).join('')+
     (resolved.length?'<details><summary>Устранены · '+resolved.length+'</summary>'+resolved.map(w=>line(w)+'<small>'+esc(w.resolved)+'</small>').join('')+'</details>':'')+'</details>'+
     (visible[0]?'<small>'+esc(visible[0].category)+' · '+esc(visible[0].description)+'</small>':'');
+}
+
+function setSourceDate(key,date) {
+  if(!validDate(date) || date>new Date().toLocaleDateString('sv-SE'))return;
+  if(key==='clients' && s.clients.length && commitState({...s,clientSourceDate:date}))render();
+  if(key==='price' && s.priceBook && commitState({...s,priceBook:{...s.priceBook,sourceDate:date}}))render();
+}
+
+function setNotice(k, v) {
+  const valid = [
+    "visit10",
+    "visit13",
+    "travel",
+    "tasks",
+    "detail",
+    "stock",
+    "day",
+    "month",
+    "salary",
+  ];
+  if (
+    valid.includes(k) &&
+    commitState({
+      ...s,
+      notificationPrefs: { ...notificationPrefs(), [k]: !!v },
+    })
+  )
+    render();
 }

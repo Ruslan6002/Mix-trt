@@ -514,3 +514,177 @@ function effectiveStock() {
     ),
   );
 }
+
+function openShortage(cat = "Все") {
+  stockQuery = "";
+  s.stockFilters = { ...stockPrefs(), cat: cat, mode: "shortage", sort: "asc" };
+  save();
+  go(4);
+}
+
+function stockSet(k, v) {
+  s.stockFilters = { ...stockPrefs(), [k]: v };
+  save();
+  refreshStock();
+}
+
+function refreshStock() {
+  let f = stockPrefs();
+  document
+    .querySelectorAll("[data-cat]")
+    .forEach((b) => b.classList.toggle("selected", b.dataset.cat === f.cat));
+  document
+    .querySelectorAll("[data-mode]")
+    .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
+  $("stocksummary").innerHTML =
+    stockSummary() +
+    stockExclusionEditor() +
+    excludedStockUI() +
+    stockChanges();
+  $("stockresults").innerHTML = stockResults();
+}
+
+function stockAliases(rows) {
+  // Only these confirmed aliases, in the same can size and pack, are equivalent.
+  const groups = [
+    /жатецкий гусь\s*(?:(?:№\s*)?9|\(v3\))\s*крепкое/i,
+    /(?:zatecky gus myagky|жатецкий гусь\s*(?:\(v3\)\s*)?мягкое)/i,
+    /жатецкий гусь\s*(?:7|\(v3\))\s*экспортное/i,
+  ];
+  const winners = new Map();
+  for (const r of rows) {
+    const group = groups.findIndex((re) => re.test(r.name));
+    if (group < 0 || !/0[.,]43\s*\*\s*24/i.test(r.name)) continue;
+    if (!winners.has(group) || r.qty > winners.get(group).qty)
+      winners.set(group, r);
+  }
+  return rows.filter((r) => {
+    const group = groups.findIndex((re) => re.test(r.name));
+    return (
+      group < 0 ||
+      !/0[.,]43\s*\*\s*24/i.test(r.name) ||
+      winners.get(group) === r
+    );
+  });
+}
+
+function stockSignature(rows) {
+  return JSON.stringify(
+    rows
+      .map((r) => [stockKey(r), r.qty, r.pack, Boolean(r.keg), Boolean(r.bib)])
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  );
+}
+
+function stockPaste(e) {
+  return contextualPaste(e);
+}
+
+async function stockClipboard() {
+  return contextualClipboard();
+}
+
+async function copyStock() {
+  let rows = filteredStock(),
+    t = [
+      "Остатки " + (s.stockReport?.name || ""),
+      ...rows.map(
+        (r) =>
+          r.cat +
+          " | " +
+          r.name +
+          " — " +
+          r.qty +
+          " шт. / " +
+          Math.floor(r.qty / r.pack) +
+          " уп.",
+      ),
+    ].join("\n");
+  try {
+    await navigator.clipboard.writeText(t);
+    alert("Список скопирован");
+  } catch {
+    alert("Не удалось скопировать");
+  }
+}
+
+function excludeStock(i) {
+  if (s.stockReport?.rows[i]) {
+    excludingStock = i;
+    render();
+  }
+}
+
+function stockExclusionEditor() {
+  const r = s.stockReport?.rows[excludingStock];
+  if (!r || excludingStock === null) return "";
+  return (
+    '<section role="region" aria-label="Исключение товара"><h3>' +
+    esc(r.name) +
+    '</h3><label>Причина</label><select id="excludeReason">' +
+    exclusionReasons.map((x) => "<option>" + esc(x) + "</option>").join("") +
+    '</select><label>Комментарий</label><textarea id="excludeComment"></textarea><label>Заменяющий артикул (при необходимости)</label><input id="excludeReplacement" list="stockReplacements"><datalist id="stockReplacements">' +
+    (s.stockReport?.rows || [])
+      .filter((x) => x !== r)
+      .map((x) => '<option value="' + esc(x.name) + '"></option>')
+      .join("") +
+    '</datalist><button onclick="confirmStockExclusion()">Исключить товар</button><button onclick="excludingStock=null;render()">Отмена</button><small>Оригинал складского отчёта сохраняется.</small></section>'
+  );
+}
+
+function confirmStockExclusion(
+  reason = $("excludeReason")?.value,
+  comment = $("excludeComment")?.value || "",
+  replacement = $("excludeReplacement")?.value || "",
+) {
+  const r = s.stockReport?.rows[excludingStock];
+  if (!r || !exclusionReasons.includes(reason)) return;
+  const entry = {
+    name: r.name,
+    reason,
+    comment,
+    replacement,
+    date: new Date().toISOString(),
+  };
+  if (
+    !commitState({
+      ...s,
+      stockExcluded: { ...s.stockExcluded, [stockKey(r)]: entry },
+    })
+  )
+    return;
+  excludingStock = null;
+  render();
+}
+
+function restoreStock(i) {
+  const key = Object.keys(s.stockExcluded || {})[i];
+  if (key === undefined) return;
+  const next = { ...s, stockExcluded: { ...s.stockExcluded } };
+  delete next.stockExcluded[key];
+  if (commitState(next)) render();
+}
+
+function excludedStockUI() {
+  return (
+    "<details><summary>Исключённые товары · " +
+    Object.keys(s.stockExcluded || {}).length +
+    "</summary>" +
+    Object.values(s.stockExcluded || {})
+      .map(
+        (r, i) =>
+          "<p>" +
+          esc(r.name) +
+          " · " +
+          esc(r.reason) +
+          "<small>" +
+          esc(r.comment || "") +
+          (r.replacement ? " · Замена: " + esc(r.replacement) : "") +
+          '</small><button onclick="restoreStock(' +
+          i +
+          ')">Восстановить</button></p>',
+      )
+      .join("") +
+    "</details>"
+  );
+}

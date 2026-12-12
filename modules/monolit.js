@@ -60,6 +60,12 @@ function monoParse(html, year) {
     rows.reduce((a, r) => a + r.qty, 0) !== num(f[1])
   )
     throw Error("Итоги не совпадают");
+  if(f[3]?.trim()){
+    const sumDal=rows.reduce((sum,r)=>sum+r.reported/10,0);
+    const decimals=(f[3].trim().split(/[.,]/)[1]||'').length;
+    if(!Number.isFinite(num(f[3])) || Math.abs(sumDal-num(f[3]))>0.5*10**(-decimals)+1e-7)
+      throw Error('Не совпадает контрольный итог в декалитрах');
+  }
   return { date, rows, total };
 }
 
@@ -169,6 +175,7 @@ function setMonoStage(day,final) {
   const report=s.monolit?.[day];
   if(!report || !validDate(day)) return;
   const stage=final?'final':'interim';
+  if(report.stage===stage)return;
   const updated={...report,stage,versions:[...(report.versions||[]),{at:new Date().toISOString(),stage,rows:report.rows.length,total:report.total}]};
   const next={...s,monolit:{...s.monolit,[day]:updated}};
   const month=day.slice(0,7),archive=s.monthArchives?.[month];
@@ -192,4 +199,20 @@ function monoUI() {
         [['unknown','По датам отчётов'],['notIncluded','Точно ещё не учтена'],['shippedNotIncluded','Отгружена и ещё не учтена'],['cancelled','Заявка отменена']].map(([v,label])=>'<option value="'+v+'" '+(status===v?'selected':'')+'>'+label+'</option>').join('')+
         '</select></label></details>';
     }).join('') : '<p>Пока нет загруженных отчётов.</p>')+'</section>';
+}
+
+function partialShipmentUI(report) {
+  return '<details><summary>Подтверждённая часть в KPI</summary><small>Введите учтённые литры только при наличии документа с привязкой к заявке.</small>' +
+    ['BEER','Flash','CSD','Lipton'].filter(c=>salesVolume(report,c)>0).map(c=>{
+      const partial=report.accounted?.[c];
+      return '<label>'+c+' · из '+forecastLit(salesVolume(report,c))+'<input type="number" min="0" step="0.01" data-lit value="'+(partial?.lit??'')+'"></label><label>Документ<input data-evidence value="'+esc(partial?.evidence||'')+'"></label><button data-day="'+report.date+'" data-cat="'+c+'" onclick="savePartialShipment(this)">Сохранить '+c+'</button>';
+    }).join('')+'</details>';
+}
+
+function setMonoIncluded(day, value) {
+  if (
+    validDate(day) &&
+    commitState({ ...s,...reviewedReports(day), monoIncluded: { ...s.monoIncluded, [day]: !!value } })
+  )
+    render();
 }

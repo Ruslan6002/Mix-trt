@@ -14,7 +14,7 @@ function indexedShopSales(report) {
   return index;
 }
 function measuredSales(rows) {
-  const totals={},observed=new Set(),units=new Map();
+  const totals={},returns={},observed=new Set(),units=new Map();
   let unknown=0;
   for(const row of rows){
     const name=String(row.sku||''),value=row.value;
@@ -25,13 +25,16 @@ function measuredSales(rows) {
     const volume=/^(?:л|литр(?:ов|а|ы)?|l)$/.test(unit)?value:
       /^(?:дал|dal)$/.test(unit)?10*value:
       /^(?:шт\.?|штук[аи]?|pcs)$/.test(unit)&&productInfo(name).volume?value*productInfo(name).volume:null;
-    if(cat && volume!==null)totals[cat]=(totals[cat]||0)+volume;
+    if(cat && volume!==null){
+      totals[cat]=(totals[cat]||0)+volume;
+      if(volume<0)returns[cat]=(returns[cat]||0)-volume;
+    }
     else unknown++;
     if(cat && value>0)observed.add(cat);
     const key=name+'\u001f'+unit;
     units.set(key,(units.get(key)||0)+value);
   }
-  return {totals,unknown,observed:[...observed],units};
+  return {totals,returns,unknown,observed:[...observed],units};
 }
 function datedOutletSales(state,id) {
   const dates=new Map();
@@ -72,9 +75,8 @@ function priorityForOutlet(row, fit, history) {
       Number(s.tasks.some(t => !t.done && t.shop === key)) - Number(completed)));
     result.label = ['Низкий','Средний','Высокий'][result.rank];
   }
-  const name = row.name ?? row.a;
-  const unique = s.clients.filter(c => c.a === name).length === 1;
-  result.overdue = unique ? (s.debtReport?.items || []).filter(r => r.shop === name)
-    .reduce((sum,r) => sum + (r.overdue || 0), 0) : null;
+  const client=linkedOutlet(row);
+  result.overdue=client ? (s.debtReport?.items||[]).filter(r=>s.debtOutletLinks?.[debtInvoiceKey(r)]===client.localId)
+    .reduce((sum,r)=>sum+r.overdue,0) : null;
   return result;
 }

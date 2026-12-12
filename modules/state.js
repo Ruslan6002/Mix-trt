@@ -8,6 +8,8 @@ function readUI() {
 
 function save() {
   projectionCache=null;
+  healthCache=null;
+  chartCache=null;
   if (storageProblem) {
     alert(storageProblem);
     return false;
@@ -20,6 +22,7 @@ function save() {
       return false;
     }
     const raw = JSON.stringify(s);
+    if(raw===persistedRaw)return true;
     localStorage.setItem("mix-v1", raw);
     persistedRaw = raw;
     queueCheckpoint();
@@ -614,7 +617,7 @@ function validateModernState(v, fail) {
         (r) =>
           !obj(r) ||
           !["fact", "likely", "conservative", "optimistic"].every((k) =>
-            Number.isFinite(r[k]) || (x.algorithm==='pace-1' && k!=='fact' && r[k]===null),
+            Number.isFinite(r[k]) || (['pace-1','pace-2'].includes(x.algorithm) && k!=='fact' && r[k]===null),
           ),
       )
     )
@@ -627,4 +630,85 @@ function validateModernState(v, fail) {
       if (x[k] != null && (!Number.isFinite(x[k]) || x[k] < 0)) fail();
     if (x.confirmed !== undefined && typeof x.confirmed !== "boolean") fail();
   }
+}
+
+function closeMonthUI() {
+  return '<section><details><summary>Закрытие месяца</summary><p>Сохранить текущие показатели за '+esc(s.activeMonth)+' в архив. Исправленные отчёты можно загрузить позже.</p><button onclick="archiveCurrentMonth()">Сохранить итог месяца</button></details></section>';
+}
+
+function archiveCurrentMonth() {
+  if(!confirm("Сохранить текущий итог месяца в архив?")) return;
+  if(commitState({...s,monthArchives:{...s.monthArchives,[s.activeMonth]:monthSnapshot(s.activeMonth)}})) render();
+}
+
+function validDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  try {
+    return monoDay(value) === value;
+  } catch {
+    return false;
+  }
+}
+
+function contentSame(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function monthArchiveUI() {
+  const months = Object.keys(s.monthArchives || {})
+    .sort()
+    .reverse();
+  return (
+    "<section><details><summary>Архив месяцев · " +
+    months.length +
+    "</summary>" +
+    months
+      .map((m) => {
+        const a = s.monthArchives[m];
+        return (
+          "<details><summary>" +
+          esc(m) +
+          "</summary>" +
+          a.kpi
+            .map(
+              (k) =>
+                "<p>" +
+                esc(k.name) +
+                ": " +
+                fmt(k.fact) +
+                " / " +
+                fmt(k.plan) +
+                " л</p>",
+            )
+            .join("") +
+          "<p>Отчётов Monolit: " + Object.keys(a.monolit || {}).length + "</p>" +
+          (a.detail
+            ? "<details><summary>Детализация " +
+              esc(a.detail.period) +
+              "</summary><p>Матриц: " +
+              a.detail.shops.length +
+              " · FIT: " +
+              a.detail.fit.length +
+              "</p>" +
+              a.detail.fit
+                .map(
+                  (t) =>
+                    "<p>" +
+                    esc(t.name) +
+                    " · Beer " +
+                    routeFitValue(t.beer) +
+                    " · NonAlco " +
+                    routeFitValue(t.non) +
+                    "</p>",
+                )
+                .join("") +
+              "</details>"
+            : "") +
+          "</details>"
+        );
+      })
+      .join("") +
+    "</details></section>"
+  );
 }

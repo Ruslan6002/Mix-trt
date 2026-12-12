@@ -21,3 +21,16 @@ async function main() {
   console.log('Full and compact storage round trips, corrupt input preserves state');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
+
+async function backupBoundary() {
+  const h=createHarness();
+  let read=false;
+  h.context.large={size:100*1024*1024+1,text:async()=>{read=true;return '{}'}};
+  await h.run('restoreMix(large)');
+  assert.equal(read,false);
+  assert.match(h.alerts.at(-1),/Слишком большая копия/);
+  h.run("s.lastImport={document:'missing'}");
+  await assert.rejects(h.run('backupFile(true)'),/снимок отмены/);
+  console.log('100 MiB restore boundary and missing undo payload verified');
+}
+backupBoundary().catch(e=>{console.error(e);process.exitCode=1});

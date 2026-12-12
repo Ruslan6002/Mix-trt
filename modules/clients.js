@@ -44,6 +44,7 @@ function outletSummaryUI(id,fit,row) {
     return '<p>'+day+' · '+(cats.length?cats.map(([k,v])=>esc(k)+' '+forecastLit(v)+
       (prev && Number.isFinite(prev[1].totals[k])?' ('+signedChange(v-prev[1].totals[k],'л')+' с '+esc(prev[0])+')':'')).join(' · '):'Нет подтверждённой единицы объёма')+
       (cats.length && !row.unknown?' · всего '+forecastLit(cats.reduce((n,[,v])=>n+v,0)):'')+
+      (Object.keys(row.returns).length?' · возвраты / отрицательные строки '+Object.entries(row.returns).map(([k,v])=>esc(k)+' '+forecastLit(v)).join(', '):'')+
       (row.unknown?' · строк без пересчёта в литры '+row.unknown:'')+'</p>';
   });
   return '<details><summary>Потенциал · '+esc(priority.label)+'</summary>'+esc(priority.reasons.join(' · '))+(priority.overdue>0?'<p>Риск задолженности · просрочено '+fmt(priority.overdue)+' ₸</p>':'')+'</details>'+

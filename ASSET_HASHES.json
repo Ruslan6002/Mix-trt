@@ -1,9 +1,9 @@
 {
-  "version": "0.13.5-stable",
+  "version": "0.14.0-stable",
   "assets": [
     {
       "url": "./app.js",
-      "hash": "f65b1e1e7c9f2c55f859cc83858032452350f6ba137294a018c19d2437802617"
+      "hash": "3dbbfe10093d3765fc252044c079335972d5da0e06678c5e6b9b2263a918bc9a"
     },
     {
       "url": "./icons/fit/sku-01.jpg",
@@ -103,75 +103,15 @@
     },
     {
       "url": "./index.html",
-      "hash": "7c9115e00eebe40dd52acbcd653b9c331d96b5365f2c6e734e203fffe56105fe"
+      "hash": "818229652d1fe5711b4bcb25f1059851884e7a06e6811d51a42914eb5f4ce7fe"
     },
     {
       "url": "./manifest.webmanifest",
       "hash": "3fe519ae58541735c223deb77383fb0f9eed262dad562ef88a6472abda9553ed"
     },
     {
-      "url": "./modules/calendar.js",
-      "hash": "aa08cb32b94cb99b34f772b9dd979f969aaf52baf0c8fe83d0e521fcaae36f4a"
-    },
-    {
-      "url": "./modules/charts.js",
-      "hash": "b850b4e33720ecbfaad61b1ad5744e96e7cb9b7f5a5321808725f12039c51fa2"
-    },
-    {
-      "url": "./modules/clients.js",
-      "hash": "62c01a4685e309f71af09cb0789b1cf022746dd213ca5ee89addbcf69b4533f6"
-    },
-    {
-      "url": "./modules/fit.js",
-      "hash": "ed31139dbac02229caa72e6a2307a5f3376210ba2dc034d6ad060cdf90bd87d3"
-    },
-    {
-      "url": "./modules/forecast.js",
-      "hash": "4a3c4fc0ac1adb711cc749f40b11527e430a5d7e3d22b7c4a6116b2a32affbeb"
-    },
-    {
-      "url": "./modules/imports.js",
-      "hash": "edee03c1500e87a3083df8f6d9f8b18b86052cff1ce8d9917672fc807d6b1aa3"
-    },
-    {
-      "url": "./modules/kpi.js",
-      "hash": "3946c551ccb7a2f6d29b58957d996c79c1cff0dfb3db78c4b8965d1f235c5f53"
-    },
-    {
-      "url": "./modules/monolit.js",
-      "hash": "ef8bd915d62907b83492112665a7b60769a985c37e50ffd758f6a3c910eda0d9"
-    },
-    {
-      "url": "./modules/notifications.js",
-      "hash": "2f0b1c485e1a8dec99144d180df6a2b41d0d09ee5667fac70a00df46169bf35d"
-    },
-    {
-      "url": "./modules/outlet-sales.js",
-      "hash": "c5d5c6bf92eadb2b8461040a70b76529531a0e8192acb37e9671b956d647495d"
-    },
-    {
-      "url": "./modules/outlets.js",
-      "hash": "f38fbfea9170242e7d9de2703f9ecdb31051fac7dc8333e246533aa7a031cc6e"
-    },
-    {
-      "url": "./modules/report-health.js",
-      "hash": "688e1976227f0abe3d17eb2529ea8e66d41731b32fad4477e41222dc236d843b"
-    },
-    {
-      "url": "./modules/route.js",
-      "hash": "e13498117404baeb24485954dd193b60ee83093aaf8616a37b2b5c31ee93e6c7"
-    },
-    {
-      "url": "./modules/state.js",
-      "hash": "2adeee4067d19a51f981bcebed01a9c1946628631d00a9f72d6c045c73d00196"
-    },
-    {
-      "url": "./modules/stock.js",
-      "hash": "37005898868a3ac42890d56b1d052544b794ebb074f6c8cd3ec03d8a046d672d"
-    },
-    {
-      "url": "./modules/storage.js",
-      "hash": "1bc72676d18425969266cdc13197a8dbe1f31c4c4ac6d030f189899dadcb4129"
+      "url": "./modules/runtime.js",
+      "hash": "c5277c143ea4eef0c5767bd68a336ef71d8213539f2e04d0cc4dcd0fb28b6ddc"
     },
     {
       "url": "./styles.css",

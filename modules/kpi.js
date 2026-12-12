@@ -22,8 +22,8 @@ function kpiProjectionUI() {
       '<p>'+forecastLit(x.fact)+' из '+forecastLit(x.plan)+' · '+signedChange(x.deltaLit,'л')+'</p>'+
       '<details><summary>Темп, заявки и сценарии</summary>'+reconciliationUI(x.reconciliation)+'<p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
       '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
-      '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
-      '<br>Достоверность · '+esc(x.confidence)+'<br>Изменение темпа (3 против 10 рабочих дней) · '+signedChange(x.trend,'л/день')+'<br>Темп итоговых заявок · '+forecastLit(x.orderRate)+'<br>Актуальный темп · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее по интервалам · '+forecastLit(x.pace.mean)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
+      '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'<br>Вывоз подтверждён · '+forecastLit(x.confirmed)+' · отменено '+forecastLit(x.cancelled)+' · требует сверки '+forecastLit(x.disputed)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
+      '<br>Достоверность · '+esc(x.confidence)+'<br>Изменение темпа (3 против 10 рабочих дней) · '+signedChange(x.trend,'л/день')+'<br>Темп итоговых заявок · '+forecastLit(x.orderRate)+'<br>Актуальный темп · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее с начала месяца · '+forecastLit(x.pace.monthToDate)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
       (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
       '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
       categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
@@ -32,7 +32,7 @@ function kpiProjectionUI() {
     '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
     '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
     '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>При наличии трёх проверочных интервалов выбирается наименьшая суммарная абсолютная ошибка последовательных прогнозов между общим средним, пятидневным средним и медианой окон. При короткой истории темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. При трёх итоговых Monolit за последние 14 дней темп усредняется с медианой до пяти последних итоговых заявок. Равные веса — рабочее допущение. Заявки за сегодня вычитаются из оставшейся возможности сегодняшнего дня. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
+    '<p>При наличии трёх проверочных интервалов выбирается наименьшая суммарная абсолютная ошибка последовательных прогнозов между общим средним, пятидневным средним и медианой окон. При короткой истории темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. При трёх итоговых Monolit за последние 14 дней темп усредняется с медианой до пяти последних итоговых заявок. При трёх проверочных интервалах доля Monolit подбирается по наименьшей ошибке на предшествующих данных. До этого используются равные веса. Заявки за сегодня вычитаются из оставшейся возможности сегодняшнего дня. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
     '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
 }
 
@@ -88,12 +88,12 @@ function kpiProjection(state,today,route,horizon) {
     const dispatch=shipmentDay(state.workCalendar,report.date,ship),reflected=monoDay(dispatch,lag),status=state.shipmentStatus?.[report.date]||'unknown';
     const excluded=state.monoIncluded?.[report.date]||status==='cancelled';
     const probable=!excluded&&(report.review || (status==='unknown'&&reflected<=asOf));
-    return {report,dispatch,probable,pending:!excluded&&!probable};
+    return {report,dispatch,status,probable,pending:!excluded&&!probable};
   });
   const inPeriod=shipments.filter(o=>o.dispatch.startsWith(month)&&o.dispatch<=endDate);
   const previous=state.detailPrevious?.period===detail.period?state.detailPrevious:null;
   let previousDate=previous?.dataAsOf||null;
-  const fullDays=Object.values(reports).filter(r=>r.stage==='final' && r.date<=today && r.date>=monoDay(today,-14) && state.shipmentStatus?.[r.date]!=='cancelled').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const fullDays=Object.values(reports).filter(r=>r.stage==='final' && r.date<=today && r.date>=monoDay(month+'-01',-14) && state.shipmentStatus?.[r.date]!=='cancelled').sort((a,b)=>a.date.localeCompare(b.date));
   const available=orderDates.reduce((sum,d)=>sum+fractions.get(d),0);
   const items=detail.kpi.flatMap(k=>{
     const cat=kpiCategory(k.name);
@@ -106,7 +106,11 @@ function kpiProjection(state,today,route,horizon) {
     const pendingOrders=inPeriod.filter(o=>o.pending || isPartial(o)),pending=pendingSum(pendingOrders);
     const eligible=pendingOrders.filter(o=>o.dispatch<=tomorrow);
     const tomorrowLit=pendingSum(shipments.filter(o=>(o.pending||isPartial(o))&&o.dispatch===tomorrow));
-    const uncertain=sum(inPeriod.filter(o=>o.probable && !isPartial(o))),goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
+    const uncertain=sum(inPeriod.filter(o=>o.probable && !o.report.review && !isPartial(o)));
+    const disputed=sum(inPeriod.filter(o=>o.report.review));
+    const cancelled=sum(inPeriod.filter(o=>o.status==='cancelled' && !o.report.review));
+    const confirmed=sum(inPeriod.filter(o=>o.status==='shippedNotIncluded' && !o.report.review));
+    const goal=state.monthGoals?.[cat]??(cat==='Flash'?100:120);
     const points=datedKpiPoints(state,month,cat).filter(p=>p.day<=asOf),earlier=points.filter(p=>p.day<asOf).at(-1);
     const prior=previous && previous.dataAsOf<=asOf?previous.kpi.find(k=>kpiCategory(k.name)===cat):earlier?.k;
     if(!previousDate) previousDate=earlier?.day||null;
@@ -115,12 +119,15 @@ function kpiProjection(state,today,route,horizon) {
     for(let i=1;i<points.length;i++) {
       const before=points[i-1],after=points[i];
       const n=planned.filter(d=>d>before.day&&d<=after.day).reduce((sum,d)=>sum+fractions.get(d),0);
-      if(n) samples.push({days:n,delta:after.k.fact-before.k.fact});
+      if(n){
+        const elapsed=planned.filter(d=>d<=after.day).reduce((sum,d)=>sum+fractions.get(d),0);
+        samples.push({from:before.day,days:n,delta:after.k.fact-before.k.fact,monthRate:elapsed?after.k.fact/elapsed:null});
+      }
     }
     const elapsed=planned.filter(d=>d<=asOf).reduce((sum,d)=>sum+fractions.get(d),0);
     const pace=calibratedPace(samples);
     pace.monthToDate=elapsed?fact/elapsed:null;
-    if(Number.isFinite(pace.monthToDate) && samples.length && pace.model==='mean')pace.rate=pace.monthToDate;
+
     const expectedReports=previousDate && previousDate<asOf?inPeriod.filter(o=>{
       const reflected=monoDay(o.dispatch,lag);
       return reflected>previousDate && reflected<=asOf && state.shipmentStatus?.[o.report.date]!=='cancelled';
@@ -129,10 +136,8 @@ function kpiProjection(state,today,route,horizon) {
     const reconciliation=prior && expectedReports.length ? {from:previousDate,to:asOf,expected:expectedDelta,
       actual:fact-prior.fact,difference:fact-prior.fact-expectedDelta,
       within:Math.abs(fact-prior.fact-expectedDelta)<=(state.reconciliationTolerance??1)}:null;
-    const bookedRates=fullDays.map(r=>salesVolume(r,cat)/(calendarFraction(state.workCalendar,r.date)||1)).sort((a,b)=>a-b);
-    const orderRate=bookedRates.length>=3?(bookedRates[(bookedRates.length-1)>>1]+bookedRates[bookedRates.length>>1])/2:null;
-    // A new order is evidence of pace, never an extra forecast shipment.
-    const rate=pace.rate!==null && orderRate!==null ? (pace.rate+orderRate)/2 : pace.rate;
+    const blend=blendedOrderPace(samples,fullDays,cat,state.workCalendar,today,pace.rate);
+    const {rate,orderRate}=blend;
     const trend=pace.last3===null || pace.last10===null?null:pace.last3-pace.last10;
     const confidence=samples.length<3?'Мало сопоставимых интервалов':asOf<monoDay(today,-3)?'Детализация требует обновления':'По наблюдаемым интервалам';
 
@@ -146,11 +151,98 @@ function kpiProjection(state,today,route,horizon) {
       deltaLit:prior?fact-prior.fact:null,deltaPP:previousPct!==null&&plan>0?pct(fact)-previousPct:null,
       pending,todayLit:salesVolume(reports[today],cat),hasToday:!!reports[today],tomorrowLit,
       next:pct(fact+pendingSum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
-      days,rate,pace,orderRate,trend,confidence,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
+      days,rate,pace,orderRate,orderWeight:blend.weight,orderTrials:blend.trials,trend,confidence,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
       low:estimable?pct(baseline+future(rate-pace.spread)):null,
       high:estimable?pct(baseline+future(rate+pace.spread)):null,
-      uncertain,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
+      uncertain,disputed,cancelled,confirmed,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
   });
   return {asOf,previousDate,today,tomorrow,endDate,workDates,days:available,items};
+}
+
+function updateKpi() {
+  s.kpi.forEach((k, i) => {
+    k.fact = Math.max(0, +$("f" + i).value);
+    k.plan = Math.max(0, +$("p" + i).value);
+  });
+  save();
+  render();
+}
+
+function setCategorySku(category, id) {
+  if (!s.kpi.some((k) => k.name === category)) return;
+  if (
+    id &&
+    !currentStock().some(
+      (r) =>
+        r.cat.toLowerCase() === category.toLowerCase() && stockKey(r) === id,
+    )
+  )
+    return;
+  if (commitState({ ...s, categorySku: { ...s.categorySku, [category]: id } }))
+    render();
+}
+
+function categoryUnits(category, litres, days) {
+  const row = currentStock().find(
+    (r) => stockKey(r) === s.categorySku?.[category],
+  );
+  if (!row || !(row.volume > 0) || !(row.pack > 0) || !(days > 0)) return null;
+  const units = Math.ceil(Math.max(0, litres) / days / row.volume - 1e-9);
+  return {
+    units,
+    packs: Math.ceil(units / row.pack),
+    pack: row.pack,
+    volume: row.volume,
+    name: row.name,
+  };
+}
+
+function categoryUnitsUI(category, left, days) {
+  const rows = currentStock().filter(
+      (r) => r.cat.toLowerCase() === category.toLowerCase() && r.volume > 0,
+    ),
+    value = s.categorySku?.[category] || "",
+    x = categoryUnits(category, left, days);
+  return (
+    "<details><summary>Штуки и упаковки в день</summary><label>SKU для расчёта " +
+    esc(category) +
+    '</label><select onchange="setCategorySku(' +
+    esc(JSON.stringify(category)) +
+    ',this.value)"><option value="">Выберите товар со склада</option>' +
+    rows
+      .map(
+        (r) =>
+          '<option value="' +
+          esc(stockKey(r)) +
+          '" ' +
+          (stockKey(r) === value ? "selected" : "") +
+          ">" +
+          esc(r.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select>" +
+    (x
+      ? "<p>" +
+        x.units +
+        " шт. · " +
+        x.packs +
+        " полных уп. по " +
+        x.pack +
+        " шт. в день · " +
+        fmt(x.volume) +
+        " л/шт.</p>"
+      : "<small>Укажите доступный SKU и рабочие дни для точного перевода литров в штуки и упаковки.</small>") +
+    (value ? '<label>Симулятор · упаковки<input type="number" min="0" step="1" data-category="'+esc(category)+'" oninput="simulatePacks(this)"></label><output></output>' : '') +
+    "</details>"
+  );
+}
+
+function simulatePacks(input) {
+  const category=input.dataset.category, row=currentStock().find(r=>stockKey(r)===s.categorySku?.[category]);
+  const k=s.detail?.kpi.find(k=>k.name===category), count=input.valueAsNumber;
+  const litres=row?.pack*row?.volume*count;
+  input.parentElement.nextElementSibling.textContent=Number.isInteger(count)&&count>=0&&row?.pack>0&&row?.volume>0 ?
+    fmt(litres)+' л'+(k?.plan?' · факт с условной продажей '+fmt(100*(k.fact+litres)/k.plan)+'%':'') : '';
 }

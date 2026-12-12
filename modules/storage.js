@@ -18,6 +18,7 @@ async function backupFile(compact=false) {
   const documents=await exportDocuments(compact);
   const payload={...state,backupVersion:3,appVersion:APP_VERSION,uiState:readUI(),documents,
     backupMode:compact?'compact':'full'};
+  await verifyBackupUndo(state,documents);
   const raw=JSON.stringify(payload);
   if(new Blob([raw]).size+128>100*1024*1024) throw Error('Копия превышает 100 МБ. Попробуйте компактную копию.');
   payload.integrity=await sha256(raw);
@@ -50,6 +51,7 @@ async function restoreMix(file) {
       if(!['compact','full'].includes(parsed.backupMode)) throw Error('Неизвестный режим копии');
       delete parsed.backupMode;
     }
+    await verifyBackupUndo(parsed,parsed.documents||[]);
     const docs = decodeDocuments(parsed.documents);
     delete parsed.documents;
     const v = validateMix(parsed);
@@ -345,4 +347,29 @@ function dataToolsUI() {
     esc(checkpointIssue) +
     '</p><button onclick="storageUsage()">Оценить занятое место</button><p id="storageUsage"></p></details></section>'
   );
+}
+
+async function verifyBackupUndo(state,documents) {
+  const hash=state.lastImport?.document;
+  if(!hash)return;
+  const doc=documents.find(d=>d.type==='import-undo:'+hash);
+  if(!doc || typeof doc.base64!=='string')throw Error('В копии отсутствует снимок отмены импорта');
+  const bytes=Uint8Array.from(atob(doc.base64),c=>c.charCodeAt(0));
+  if(await sha256(bytes)!==hash)throw Error('Повреждён снимок отмены импорта');
+}
+
+function restorePrevious() {
+  let raw = localStorage.getItem("mix-before-restore");
+  if (!raw) return alert("Нет предыдущего состояния");
+  return restoreMix({ text: async () => raw });
+}
+
+async function sha256(value) {
+  const bytes =
+    typeof value === "string" ? new TextEncoder().encode(value) : value;
+  if (!globalThis.crypto?.subtle)
+    throw Error("SHA-256 недоступен: откройте сайт по HTTPS");
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
 }

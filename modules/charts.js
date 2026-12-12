@@ -1,5 +1,13 @@
+var chartCache;
 function chartUI() {
-  const today = new Date().toLocaleDateString('sv-SE'), current = today.slice(0,7);
+  const day=new Date().toLocaleDateString('sv-SE');
+  if(chartCache?.state===s && chartCache.day===day && chartCache.month===s.chartMonth && chartCache.cat===s.chartCat)return chartCache.html;
+  const html=buildChartUI(day);
+  chartCache={state:s,day,month:s.chartMonth,cat:s.chartCat,html};
+  return html;
+}
+function buildChartUI(today) {
+  const current = today.slice(0,7);
   const months = [...new Set([current,...Object.keys(s.kpiSnapshots||{}),...Object.keys(s.monthArchives||{}),...Object.keys(s.monolit||{}).map(d=>d.slice(0,7))])].filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)).sort().reverse();
   const month = months.includes(s.chartMonth) ? s.chartMonth : current;
   const cat = kpiCategory(s.chartCat) || 'BEER';
@@ -87,7 +95,7 @@ function planDayDetails(entry,actual) {
   const {opening,latest,reason}=entry;
   return '<p>Первый снимок дня · '+forecastLit(opening.need)+' · факт '+forecastLit(opening.fact)+
     ' · ожидалось '+forecastLit(opening.pending)+'<br>Прирост факта за день '+forecastLit(actual)+' · отклонение факта от плана '+(Number.isFinite(actual)&&Number.isFinite(opening.need)?signedChange(actual-opening.need,'л'):'—')+'<br>Заявки '+forecastLit(latest.todayLit)+
-    ' · отклонение заявок от плана '+(opening.need===null?'—':signedChange(latest.todayLit-opening.need,'л'))+
+    ' · отклонение заявок от плана '+(opening.need===null?'—':latest.hasToday?signedChange(latest.todayLit-opening.need,'л'):'нет отчёта')+
     '<br>Остаток '+forecastLit(latest.left)+' · рабочих дней '+fmt(latest.days)+
     ' · новый темп '+forecastLit(latest.need)+' · '+esc(reason)+'</p>';
 }

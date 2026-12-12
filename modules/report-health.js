@@ -9,6 +9,8 @@ function reportAge(date,today,calendar,working) {
 }
 function reportHealth(state,now=new Date()) {
   const today=now.toLocaleDateString('sv-SE'),dueHour=state.receiptHour??9;
+  const windowKey=today+'/'+(now.getHours()<dueHour);
+  if(healthCache?.state===state && healthCache.windowKey===windowKey)return healthCache.rows;
   const monoDayKey=Object.keys(state.monolit||{}).filter(validDate).sort().at(-1);
   const debtDate=state.debtReport?.date?.replace(/^(\d\d)\.(\d\d)\.(\d{4})$/,'$3-$2-$1');
   const reports=[
@@ -20,7 +22,7 @@ function reportHealth(state,now=new Date()) {
     ['debt','Задолженность',state.debtReport,debtDate,7,false],
     ['clients','Клиентская база',state.clients?.length,state.clientSourceDate,30,false]
   ];
-  return reports.map(([key,name,exists,date,limit,daily])=>{
+  const rows=reports.map(([key,name,exists,date,limit,daily])=>{
     const max=state.reportAgeLimits?.[key]??limit;
     const expected=daily && (now.getHours()<dueHour || !calendarFraction(state.workCalendar,today));
     const age=reportAge(date,today,state.workCalendar,daily);
@@ -31,7 +33,10 @@ function reportHealth(state,now=new Date()) {
     const receipt=(state.salesImportLog||[]).findLast(r=>key==='clients'?/маршрут|клиент/i.test(r.type):r.type===labels[key]);
     return {key,name,date:validDate(date)?date:null,receivedAt:receipt?.at||null,max,status,age};
   });
+  healthCache={state,windowKey,rows};
+  return rows;
 }
+var healthCache;
 function timeAnomalies(state,now) {
   const out=[], intervals=[];
   const add=(id,subject,description)=>out.push({id:'timer/'+id,category:'Маршрут',subject,description,action:'Проверьте время в истории маршрута',level:'Требует внимания'});

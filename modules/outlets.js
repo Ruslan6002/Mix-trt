@@ -81,17 +81,75 @@ function linkOutletRecords(state) {
     }
   }
   const changes={};
-  function link(row,key) {
-    const id=unique.get(key);
-    return row && id && !row.outletId ? {...row,outletId:id} : row;
+  function link(row,field) {
+    const id=row.outletId || unique.get(row[field]);
+    if(!id || (row.outletId===id && row[field]==='local:'+id))return row;
+    return {...row,outletId:id,[field]:'local:'+id};
   }
   for(const [field,key] of [['visitHistory','key'],['tasks','shop']]){
     const rows=state[field];
-    if(rows?.some(row=>!row.outletId && unique.get(row[key])))changes[field]=rows.map(row=>link(row,row[key]));
+    if(rows?.some(row=>link(row,key)!==row))changes[field]=rows.map(row=>link(row,key));
   }
   if(state.activeVisit){
-    const active=link(state.activeVisit,state.activeVisit.key);
+    const active=link(state.activeVisit,'key');
     if(active!==state.activeVisit)changes.activeVisit=active;
   }
+  for(const field of ['pointCoords','clientProfiles','routeNotes','routeNoteIds']){
+    const old=state[field]||{};
+    for(const [key,value] of Object.entries(old)){
+      const id=unique.get(key);
+      if(!id || key==='local:'+id || Object.hasOwn(old,'local:'+id))continue;
+      const map=changes[field]||={...old};
+      // Keep original entries for rollback and old photo/backup references.
+      if(!Object.hasOwn(map,'local:'+id))map['local:'+id]=value;
+    }
+  }
   return Object.keys(changes).length?{...state,...changes}:state;
+}
+
+function outletForKey(key) {
+  const value=String(key);
+  if(value.startsWith('local:'))return linkedOutlet({localId:value.slice(6)});
+  const [name,address]=value.split('\u001f');
+  return linkedOutlet({name,address});
+}
+function outletLabel(key) {
+  return outletForKey(key)?.a || String(key).split('\u001f')[0];
+}
+
+function normalizeId(value) {
+  return value == null ? "" : String(value).trim().replace(/\.0$/, "");
+}
+
+function addressKey(value) {
+  return String(value || "")
+    .split(" · ")[0]
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/(?:^|[^\p{L}\p{N}])(?:улица|ул\.?|дом|д\.?)(?=\s|\d|$)/gu, " ")
+    .replace(/[^\p{L}\p{N}/]/gu, "");
+}
+
+function sameAddress(a, b) {
+  const x = addressKey(a),
+    y = addressKey(b);
+  return Boolean(x && y && (x === y || x.endsWith(y) || y.endsWith(x)));
+}
+
+function shopAddress(row) {
+  return row.address || String(row.name || "").match(/\(([^)]*)\)/)?.[1] || "";
+}
+
+function resolveShop(r) {
+  const shops = s.detail?.shops || [],
+    fit = s.detail?.fit || [];
+  let t = routeMatch(shops, r.name, r.address, r.id || r.shopId),
+    fm =
+      (t?.id
+        ? fit.find((x) => normalizeId(x.id) === normalizeId(t.id))
+        : null) || routeMatch(fit, r.name, r.address, r.id || r.shopId);
+  if (!t && fm)
+    t = shops.find((x) => normalizeId(x.id) === normalizeId(fm.id)) || null;
+  return { t, fm };
 }

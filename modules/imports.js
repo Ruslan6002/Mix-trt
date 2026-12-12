@@ -570,4 +570,540 @@ function importUndoState(keys = ['detail','detailPrevious','detailHistory','kpi'
 
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+
+function detailMetrics(goal, days) {
+  let d = s.detail,
+    p = s.detailPrevious;
+  return d.kpi
+    .map((k) => {
+      let old =
+          d.period && p?.period === d.period
+            ? p.kpi.find((x) => x.name === k.name)
+            : null,
+        left = Math.max(0, (k.plan * goal) / 100 - k.fact),
+        pct = k.plan ? (k.fact / k.plan) * 100 : 0,
+        tone =
+          pct >= goal ? "#66d5ac" : pct >= goal * 0.9 ? "#f4c36b" : "#ff929b";
+      return (
+        '<section class="kpi" style="--tone:' +
+        tone +
+        '"><div class="stocktop"><b>' +
+        esc(k.name) +
+        "</b><small>" +
+        (left === 0 ? "Цель закрыта" : "В работе") +
+        "</small></div><h2>" +
+        fmt(pct) +
+        '%</h2><progress max="' +
+        goal +
+        '" value="' +
+        Math.min(goal, pct) +
+        '"></progress><div class="stocktop"><small>Факт: ' +
+        fmt(k.fact) +
+        " л</small><small>План 100%: " +
+        fmt(k.plan) +
+        ' л</small></div><div class="grid detailnumbers"><div><small>До ' +
+        goal +
+        "%</small><strong>" +
+        fmt(left) +
+        " л</strong></div><div><small>В день</small><strong>" +
+        (days ? fmt(left / days) + " л" : left ? "Нет рабочих дней" : "0 л") +
+        "</strong></div></div>" +
+        (days > 0 && k.name.toLowerCase().includes("flash")
+          ? '<div class="detailpack">' +
+            (categoryUnits(k.name, left, days)?.packs ?? "Выберите SKU") +
+            " уп. выбранного SKU в день</div>"
+          : "") +
+        (old
+          ? "<small>К предыдущему отчёту: " +
+            (k.fact >= old.fact ? "+" : "") +
+            fmt(k.fact - old.fact) +
+            " л</small>"
+          : "") +
+        "</section>"
+      );
+    })
+    .join("");
+}
+
+function shopRows(q) {
+  let rows = s.detail.shops.filter(
+    (t) =>
+      t.name.toLowerCase().includes(q.toLowerCase()) &&
+      (!detailOnly || t.missing.length) &&
+      (detailGroup === "Все" || t.missing.includes(detailGroup)),
+  );
+  return (
+    "<p><small>Точек: " +
+    rows.length +
+    "</small></p>" +
+    rows
+      .map(
+        (t) =>
+          '<section class="stockitem"><b>' +
+          esc(t.name) +
+          '</b><div class="stockchips">' +
+          (t.missing
+            .map((n) => '<span class="missingchip">' + esc(n) + "</span>")
+            .join("") || "<small>Все группы закрыты</small>") +
+          "</div></section>",
+      )
+      .join("")
+  );
+}
+
+function detailShops(q) {
+  $("dshops").innerHTML = shopRows(q);
+}
+
+function detailPaste(e) {
+  return contextualPaste(e);
+}
+
+async function detailClipboard() {
+  return contextualClipboard();
+}
+
+function readDelimited(text) {
+  const rows = [];
+  let row = [],
+    cell = "",
+    quoted = false;
+  text = text.replace(/^\uFEFF/, "");
+  const header=text.split(/\r?\n/,1)[0];
+  const delimiter=header.includes(";")?";":header.includes("\t")?"\t":",";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      if (quoted && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (!quoted && (c === delimiter || c === "\n" || c === "\r")) {
+      row.push(cell.trim());
+      cell = "";
+      if (c !== delimiter) {
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+        if (c === "\r" && text[i + 1] === "\n") i++;
+      }
+    } else cell += c;
+  }
+  if (quoted) throw Error("Незакрытая кавычка в CSV");
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+function parseClientsCSV(text) {
+  const rows = readDelimited(text);
+  const data = rows.filter((r) => !/^название$/i.test(r[0]));
+  if (
+    !data.length ||
+    data.length > 10000 ||
+    data.some((r) => r.length < 2 || r.length > 3 || !r[0])
+  )
+    throw Error("Ожидается CSV: название; адрес; ИП (до 10 000 строк)");
+  return data.map(([a, address, ip]) => ({
+    a,
+    b: address + (ip ? " · " + ip : ""),
+  }));
+}
+
+async function importClientTable(table, headerless = false) {
+  if (!table.length || table.length > 10001) throw Error("Ожидается до 10 000 строк CSV");
+  const header = headerless ? ["название","адрес","ип"] : table[0].map(v => String(v).trim().toLowerCase());
+  const data = headerless ? table : table.slice(1);
+  const nameCol = header.indexOf("название"), addressCol = header.indexOf("адрес"),
+    dayCol = header.indexOf("день"), ipCol = header.indexOf("ип"), idCol = header.indexOf("kpi id");
+  if (!data.length || nameCol < 0 || addressCol < 0 || data.some(r => !r[nameCol]?.trim() || r.length < 2 || r.length > header.length))
+    throw Error("Проверьте таблицу клиентов: Название;Адрес;ИП");
+  const clients = s.clients.map(c => ({...c})), days = {};
+  const key = row => row.a.trim().toLowerCase() + "\u001f" + row.b.trim().toLowerCase();
+  const byKey = new Map();
+  for(const c of clients)byKey.set(key(c),byKey.has(key(c))?null:c);
+  for (const row of data) {
+    const a = row[nameCol].trim(), b = (row[addressCol] || "").trim() + (row[ipCol]?.trim() ? " · " + row[ipCol].trim() : ""),
+      id = String(row[idCol] || "").trim(), candidate = {a,b};
+    if(byKey.has(key(candidate)) && !byKey.get(key(candidate)))throw Error("Неоднозначная точка в базе: "+a+" · "+b);
+    let client = byKey.get(key(candidate));
+    if (client?.id && id && String(client.id) !== id) throw Error("Для одной точки указаны разные KPI ID");
+    if (id && clients.some(c => String(c.id) === id && key(c) !== key(candidate))) throw Error("KPI ID относится к разным точкам");
+    if (!client) {
+      client = {...candidate,date:new Date().toLocaleDateString("ru-RU")};
+      clients.push(client); byKey.set(key(client),client);
+    }
+    if (id) client.id = id;
+    if (dayCol >= 0) {
+      const week = ["вс","пн","вт","ср","чт","пт","сб"];
+      const full = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+      const value = String(row[dayCol] || "").toLowerCase().trim(), day = full.includes(value) ? full.indexOf(value) : week.indexOf(value);
+      if (day < 0) throw Error("Укажите день недели, например Пн");
+      const route = days[day] ||= [];
+      if (!route.some(r => r.name === a && r.address === b)) route.push({name:a,address:b,...(client.id ? {id:client.id} : {})});
+    }
+  }
+  const type = dayCol >= 0 ? "Клиенты и маршрут" : "Клиенты";
+  const weekRoute = {...s.weekRoute,...days};
+  if (contentSame(s.clients, clients) && Object.keys(days).every(day => contentSame(s.weekRoute?.[day],days[day])))
+    return type + ": этот список уже загружен";
+  if (Object.keys(days).some(day => s.weekRoute?.[day]?.length && !contentSame(s.weekRoute[day],days[day])) &&
+      !confirm("Заменить недельный маршрут только для дней из файла?")) return "Замена маршрута отменена";
+  const undoKeys = ["clients","salesImportLog","clientSourceDate",...(dayCol >= 0 ? ["weekRoute"] : [])];
+  const lastImport = await stashImportUndo(importUndoState(undoKeys));
+  if (!commitState({...s,clients,clientSourceDate:null,...(dayCol >= 0 ? {weekRoute} : {}),lastImport,
+      salesImportLog:appendImportLog(type,"",data.length)})) throw Error("Клиентская база не сохранена");
+  render();
+  return type + " · обработано строк: " + data.length;
+}
+
+async function importClients() {
+  const file = $("clientfile")?.files[0];
+  if (!file) return alert("Выберите файл");
+  return importSelected(file);
+}
+
+function safeReportHTML(value) {
+  return String(value)
+    .replace(/<!--[^]*?-->/g, "")
+    .replace(/<(script|style)[^>]*>[^]*?<\/\1\s*>/gi, "")
+    .replace(/<[^>]*>/g, (tag) => {
+      const m = tag.match(/^<\s*(\/?)\s*([a-z][\w:-]*)/i);
+      if (
+        !m ||
+        ![
+          "html",
+          "head",
+          "body",
+          "title",
+          "table",
+          "thead",
+          "tbody",
+          "tfoot",
+          "tr",
+          "td",
+          "th",
+          "caption",
+          "span",
+          "div",
+          "p",
+          "br",
+          "b",
+          "i",
+          "strong",
+          "small",
+        ].includes(m[2].toLowerCase())
+      )
+        return "";
+      const id = tag.match(/\bid\s*=\s*(?:"([\w:-]+)"|'([\w:-]+)'|([\w:-]+))/i);
+      return (
+        "<" +
+        m[1] +
+        m[2].toLowerCase() +
+        (id && !m[1] ? ' id="' + (id[1] || id[2] || id[3]) + '"' : "") +
+        ">"
+      );
+    });
+}
+
+async function checkedBytes(file, limit = 25 * 1024 * 1024) {
+  if (file.size > limit) throw Error("Слишком большой файл");
+  const bytes = await file.arrayBuffer();
+  if (!bytes.byteLength) throw Error("Пустой файл");
+  if (bytes.byteLength > limit) throw Error("Слишком большой файл");
+  return bytes;
+}
+
+async function loadMonolitFile(file) {
+  try {
+    const bytes = await checkedBytes(file);
+    let prefix = new TextDecoder().decode(bytes.slice(0, 512)),
+      encoding = /charset\s*=\s*["']?windows-1251/i.test(prefix)
+        ? "windows-1251"
+        : "utf-8";
+    await monoLoad(decodeReportText(new Uint8Array(bytes)));
+  } catch (e) {
+    alert("Ошибка: " + e.message);
+  }
+}
+
+function decodeShortcut(value) {
+  let text = String(value || "").trim();
+  if (!text) throw Error("Буфер пуст");
+  if (text.length > 36 * 1024 * 1024) throw Error("Слишком большой отчёт");
+  if (/<(?:html|table)\b/i.test(text) && /Table2/i.test(text))
+    return { bytes: new TextEncoder().encode(text), pdf: false, excel: false };
+  text = text.replace(/^data:[^,]*;base64\s*,/i, "").replace(/\s/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 === 1)
+    throw Error("Некорректный Base64");
+  let raw = atob(text),
+    bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  return {
+    bytes,
+    pdf: /^(?:\uFEFF|\xef\xbb\xbf)?\s*%PDF-/.test(raw.slice(0, 1024)),
+    excel: raw.startsWith("PK\x03\x04") || raw.startsWith("\xd0\xcf\x11\xe0"),
+  };
+}
+
+function shortcutCandidate(t) {
+  const text = String(t || "").trim();
+  if (/<(?:html|table)\b/i.test(text)) return true;
+  try {
+    const x = decodeShortcut(text);
+    return (
+      x.pdf || x.excel || /<(?:html|table)\b/i.test(decodeReportText(x.bytes))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizedWorkbook(book, x) {
+  let count = 0;
+  return book.SheetNames.slice()
+    .sort()
+    .map((name) => ({
+      name,
+      cells: Object.entries(book.Sheets[name])
+        .filter(([a, c]) => /^[A-Z]+\d+$/.test(a) && c.v != null && c.v !== "")
+        .map(([a, c]) => {
+          if (++count > 500000) throw Error("Слишком большой отчёт");
+          const pos = x.utils.decode_cell(a);
+          if (pos.r > 20000 || pos.c > 500) throw Error("Слишком большой лист");
+          return [
+            a,
+            typeof c.v === "string"
+              ? c.v.normalize("NFC").replace(/\r\n/g, "\n").trim()
+              : c.v,
+          ];
+        })
+        .sort((a, b) => a[0].localeCompare(b[0])),
+    }));
+}
+
+function workbookAsOf(w, x, period) {
+  // Only an explicitly labelled report cutoff is chronology evidence. Visit dates are not.
+  const candidates = [];
+  for (const sheet of Object.values(w.Sheets))
+    for (const [address, c] of Object.entries(sheet)) {
+      if (!/^[A-Z]+\d+$/.test(address) || typeof c.v !== "string") continue;
+      const m = c.v.match(
+        /(?:данные\s+на|по\s+состоянию\s+на|дата\s+(?:отч[её]та|актуальности))\s*:?\s*(\d{2})\.(\d{2})\.(20\d{2})/i,
+      );
+      if (m) {
+        const date = `${m[3]}-${m[2]}-${m[1]}`;
+        if (validDate(date)) candidates.push(date);
+      }
+    }
+  return [...new Set(candidates)].length === 1 ? candidates[0] : null;
+}
+
+function reportDiff(old, r) {
+  if (!old) return [];
+  const rows = [];
+  const add = (label, a, b, unit = "") => {
+    if (a !== b)
+      rows.push({
+        label,
+        before: a ?? null,
+        after: b ?? null,
+        delta: typeof a === "number" && typeof b === "number" ? b - a : null,
+        unit,
+      });
+  };
+  for (const k of r.kpi) {
+    const p = old.kpi.find((x) => x.name === k.name);
+    if (!p) continue;
+    add(k.name + " · факт", p.fact, k.fact, "л");
+    add(k.name + " · план", p.plan, k.plan, "л");
+    if (p.plan && k.plan)
+      add(
+        k.name + " · выполнение",
+        (p.fact / p.plan) * 100,
+        (k.fact / k.plan) * 100,
+        "п.п.",
+      );
+    if (p.fact && p.fact !== k.fact)
+      rows.push({
+        label: k.name + " · изменение факта",
+        before: null,
+        after: null,
+        delta: ((k.fact - p.fact) / Math.abs(p.fact)) * 100,
+        unit: "%",
+      });
+  }
+  add("Визиты · факт", old.visits?.fact, r.visits?.fact);
+  add("Визиты · план", old.visits?.plan, r.visits?.plan);
+  add("Пробег", old.km, r.km, "км");
+  for (const f of r.fit) {
+    const p = old.fit.find((x) => x.id === f.id);
+    if (!p) continue;
+    for (const k of ["beer", "non"])
+      if (typeof f[k] === "number" && typeof p[k] === "number")
+        add(f.name + " · FIT " + k, p[k] * 100, f[k] * 100, "п.п.");
+  }
+  // This captures every available numeric SKU, visit and other cell, including sheets not rendered by the old UI.
+  if (old.sheetData && r.sheetData) {
+    const previous = new Map(
+      old.sheetData.map((sh) => [sh.name, new Map(sh.cells)]),
+    );
+    for (const sh of r.sheetData) {
+      const p = previous.get(sh.name) || new Map(),
+        n = new Map(sh.cells);
+      for (const addr of new Set([...p.keys(), ...n.keys()]))
+        if (p.get(addr) !== n.get(addr))
+          rows.push({
+            label: sh.name + "!" + addr,
+            before: p.get(addr) ?? null,
+            after: n.get(addr) ?? null,
+            delta:
+              typeof p.get(addr) === "number" && typeof n.get(addr) === "number"
+                ? n.get(addr) - p.get(addr)
+                : null,
+            unit: "исходная единица",
+          });
+    }
+  }
+  return rows;
+}
+
+async function detailPayload(report) {
+  if (
+    !report ||
+    report.sheetData ||
+    !report.sheetRef ||
+    typeof indexedDB === "undefined"
+  )
+    return report;
+  const rows = await storedDocuments(),
+    row = rows.find((x) => x.type === "kpi-normalized:" + report.sheetRef);
+  if (!row)
+    throw Error(
+      "Не найден полный снимок предыдущего отчёта. Восстановите документы из внешней копии.",
+    );
+  return JSON.parse(await row.file.text());
+}
+
+async function ensureReportPayloads(state, incoming) {
+  const reports = [
+      state.detail,
+      state.detailPrevious,
+      ...(state.detailHistory || []),
+      ...Object.values(state.monthArchives || {}).map((a) => a.detail),
+    ].filter((r) => r?.sheetRef),
+    refs = [...new Set(reports.map((r) => r.sheetRef))];
+  if (!refs.length) return;
+  const current = await storedDocuments();
+  for (const hash of refs) {
+    const row = [...incoming, ...current].find(
+      (r) => r.type === "kpi-normalized:" + hash,
+    );
+    if (!row) throw Error("В копии нет полного снимка KPI " + hash.slice(0, 8));
+    const r = JSON.parse(await row.file.text());
+    if ((await sha256(JSON.stringify(r.sheetData))) !== hash)
+      throw Error("Повреждён полный снимок KPI");
+  }
+}
+
+async function storeDetailPayload(report) {
+  if (typeof indexedDB === "undefined") return;
+  const type = "kpi-normalized:" + report.dataHash,
+    rows = await storedDocuments();
+  if (rows.some((r) => r.type === type)) return;
+  const bytes = new TextEncoder().encode(JSON.stringify(report)),
+    db = await docDB();
+  try {
+    await new Promise((ok, no) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").add({
+        name: "kpi-" + report.dataHash + ".json",
+        type,
+        date: report.importedAt,
+        mime: "application/json",
+        bytes: bytes.buffer,
+      });
+      tx.oncomplete = ok;
+      tx.onerror = () => no(tx.error);
+      tx.onabort = () => no(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function detailMessage(text) {
+  render();
+  return salesImportFeedback(text);
+}
+
+function reportHistoryUI() {
+  return (
+    "<section><details><summary>История детализаций и изменений</summary>" +
+    Object.entries(s.reportMonths || {})
+      .sort()
+      .reverse()
+      .map(([m, e]) => {
+        const r = m === s.activeMonth ? s.detail : s.monthArchives?.[m]?.detail;
+        return (
+          "<details><summary>" +
+          esc(m) +
+          " · версий " +
+          e.versions.length +
+          " · получений " +
+          e.receipts.length +
+          "</summary><p>Последнее получение: " +
+          esc(e.receipts.at(-1)?.at) +
+          "<br>Фактическое изменение: " +
+          esc(e.changedAt || r?.importedAt || "нет данных") +
+          "</p>" +
+          e.receipts
+            .slice(-15)
+            .reverse()
+            .map(
+              (x) =>
+                "<p>" +
+                esc(x.at) +
+                " · " +
+                esc(x.name) +
+                " · " +
+                esc(x.kind) +
+                (x.accepted ? "" : " · не применён") +
+                "</p>",
+            )
+            .join("") +
+          "<details><summary>Сравнение с предыдущей версией · " +
+          (r?.changes?.length || 0) +
+          "</summary>" +
+          (r?.changes || [])
+            .slice(0, 300)
+            .map(
+              (x) =>
+                "<p>" +
+                esc(x.label) +
+                ": " +
+                esc(x.before) +
+                " → " +
+                esc(x.after) +
+                (x.delta !== null
+                  ? " · " + fmt(x.delta) + " " + esc(x.unit)
+                  : "") +
+                "</p>",
+            )
+            .join("") +
+          ((r?.changeCount || r?.changes?.length || 0) > 300
+            ? "<p>На экране первые 300 строк; полное сравнение в документе kpi-*.json и внешней копии.</p>"
+            : "") +
+          "</details></details>"
+        );
+      })
+      .join("") +
+    "<small>Контрольные суммы SHA-256: байты файла и значения всех листов. Время получения не доказывает дату данных. Порог 1 л на SKU не подтверждён и не применяется.</small></details></section>"
+  );
+}
+
+function reportDate(report){
+ if(report.dataAsOf)return report.dataAsOf;
+ const m=String(report.name).match(/(20\d{2})(\d{2})(\d{2})/),named=m?`${m[1]}-${m[2]}-${m[3]}`:null;
+ const today=new Date().toLocaleDateString('sv-SE'),month=periodMonth(report.period),candidate=validDate(named)&&named.startsWith(month)?named:today.startsWith(month)?today:month+'-01';
+ if(!confirm('Подтвердите дату снимка KPI: '+candidate+'. При неверной дате нажмите Отмена для ввода.')){const answer=prompt('Дата снимка KPI, ГГГГ-ММ-ДД',candidate);if(!validDate(answer)||!answer.startsWith(month))throw Error('Дата снимка не подтверждена');return answer;}return candidate;
+}

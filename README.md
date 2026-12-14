@@ -1,4 +1,4 @@
-# MIX Assistant · v0.14.0-stable
+# MIX Assistant · v0.14.1-stable
 
 [Открыть приложение](https://ruslan6002.github.io/Mix-trt/)
 

@@ -14,11 +14,14 @@ function monoParse(html, year) {
     throw Error("Некорректный год отчёта");
   let date = year + "-" + m[2] + "-" + m[1];
   if (monoDay(date) !== date) throw Error("Некорректная дата");
+  const halfUnit = text => 0.5 * 10 ** -(text.trim().split(/[.,]/)[1]?.length || 0);
+  let rowTolerance = 0;
   let num = (t) => Number(t.trim().replace(/\s/g, "").replace(",", ".")),
     rows = [...doc.querySelectorAll('#Table5 tr[id="t0"]')].map((tr) => {
       let [id, name, q, , dal, , sum] = [...tr.cells].map((t) =>
         t.textContent.trim(),
       );
+      if (dal) rowTolerance += halfUnit(dal);
       let qty = num(q),
         money = num(sum),
         reported = num(dal) * 10,
@@ -62,8 +65,8 @@ function monoParse(html, year) {
     throw Error("Итоги не совпадают");
   if(f[3]?.trim()){
     const sumDal=rows.reduce((sum,r)=>sum+r.reported/10,0);
-    const decimals=(f[3].trim().split(/[.,]/)[1]||'').length;
-    if(!Number.isFinite(num(f[3])) || Math.abs(sumDal-num(f[3]))>0.5*10**(-decimals)+1e-7)
+    const tolerance = rowTolerance + halfUnit(f[3]);
+    if(!Number.isFinite(num(f[3])) || Math.abs(sumDal-num(f[3]))>tolerance+1e-7)
       throw Error('Не совпадает контрольный итог в декалитрах');
   }
   return { date, rows, total };

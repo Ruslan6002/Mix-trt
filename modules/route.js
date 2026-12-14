@@ -599,11 +599,12 @@ function pointCardUI(r,i) {
   return '<section class="sales-client-card"'+rowData+'><button class="route-back" onclick="'+(i === null?'clientEditIndex=null;render()':'closeRoutePoint()')+'">← '+(i===null?'Клиенты':'Маршрут')+'</button><h2>'+esc(r.name)+'</h2><p>'+esc(pointAddress(r)||"Адрес не указан")+'</p>'+
     '<small>ID KPI · '+esc(fit.id || "Нет данных")+(monoId?' · ID Monolit '+esc(monoId):'')+'</small>'+
     (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
-    pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
+    morningCard(r,fit,day)+pointFitUI(fit)+routeNavLinks(r)+
+    '<details><summary>Заметки</summary>'+noteEditorUI(r,i,note)+'</details>'+
     (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
     (fit.id?outletSummaryUI(fit.id,fit,r)+clientQuantitiesUI(fit.id):'<small>Потенциал · недостаточно данных</small>')+
     (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
-    (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
+    (visitTasks(r)?'<details><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
     '<details><summary>Обещания и фотографии</summary><label>Обещание клиенту<textarea id="cardPromise">'+esc(profile.promise || "")+'</textarea></label>'+
     '<button data-key="'+esc(key)+'" onclick="saveClientPromise(this.dataset.key)">Сохранить обещание</button><label>Фото полок<input type="file" accept="image/*" multiple data-key="'+esc(key)+'" onchange="saveShelfPhotos(this.dataset.key,this.files)"></label>'+
     '<button data-key="'+esc(key)+'" onclick="showShelfPhotos(this.dataset.key)">Показать фото</button><div id="shelfPhotos"></div></details>'+pointHistoryUI(r)+'</section>';

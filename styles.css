@@ -1041,3 +1041,6 @@ button, a { touch-action: manipulation; }
 .route-activity small {flex-basis:100%}
 .route-activity button {margin:0}
 .sales-client-card summary {padding:.45rem 0}
+.morning-card p {margin:.35rem 0}
+.morning-litres {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;margin:.5rem 0}
+.morning-litres span {border:1px solid var(--line,#354054);border-radius:10px;padding:.45rem}

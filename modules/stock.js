@@ -91,7 +91,7 @@ function stockUI() {
     "<details " +
     (report ? "" : "open") +
     '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
+    stockSettingsUI() + stockSummary() +
     stockExclusionEditor() +
     excludedStockUI() +
     stockChanges() +
@@ -218,7 +218,7 @@ function stockChanges() {
       const d = r.qty - p.qty;
       changes.push([
         r,
-        (d > 0 ? "+" : "") +
+        (p.qty===0 && r.qty>0?"Снова в наличии · ":"") + (d > 0 ? "+" : "") +
           fmt(d) +
           " шт. · " +
           (d > 0 ? "+" : "−") +
@@ -257,7 +257,7 @@ function stockChanges() {
           '<div class="task">' +
           esc(r.name) +
           "<br><small>" +
-          esc(t) +
+          esc(t) + esc(stockRiskHint(r,b.get(key(r)),current)) +
           "</small></div>",
       )
       .join("") +
@@ -495,6 +495,8 @@ function currentStock() {
 }
 
 function stockLevel(r) {
+  const threshold=s.stockThresholds?.[r.cat] ?? s.stockThresholds?.all;
+  if(Number.isInteger(threshold)) return r.qty===0?"zero":r.qty>threshold?"sufficient":r.qty<r.pack?"critical":"low";
   const packs = Math.floor(r.qty / r.pack);
   return r.qty === 0
     ? "zero"
@@ -687,4 +689,22 @@ function excludedStockUI() {
       .join("") +
     "</details>"
   );
+}
+
+function stockSettingsUI() {
+  return '<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
+    ['all','FLASH','BEER','CSD','LIPTON','KEG','BIB'].map(cat=>'<label>'+ (cat==='all'?'Общий':cat)+'<input type="number" min="0" step="1" data-cat="'+cat+'" value="'+(s.stockThresholds?.[cat]??'')+'" onchange="saveStockThreshold(this)"></label>').join('')+'</details>';
+}
+function saveStockThreshold(input) {
+  const thresholds={...s.stockThresholds};
+  if(input.value==='')delete thresholds[input.dataset.cat];
+  else if(Number.isSafeInteger(+input.value)&&+input.value>=0)thresholds[input.dataset.cat]=+input.value;
+  else return alert('Введите целое число от нуля');
+  if(commitState({...s,stockThresholds:thresholds}))render();
+}
+function stockRiskHint(before,row,report) {
+  if(!row || stockLevel(row)==='sufficient')return '';
+  const alternatives=report.rows.filter(r=>r.cat===row.cat && stockKey(r)!==stockKey(row) && stockLevel(r)==='sufficient' && !productInfo(r.name).discontinued).slice(0,3);
+  return ' · Риск для ассортимента FIT и объёма '+row.cat+' · По отчёту '+(report.sourceDate||'без даты')+
+    (alternatives.length?' · В наличии по категории: '+alternatives.map(x=>x.name).join(', '):' · Нет подтверждённой альтернативы');
 }

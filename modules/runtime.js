@@ -527,7 +527,8 @@ async function importDebtBase64(fromClipboard) {
 function debtUI() {
   const report=s.debtReport;
   let html='<section><h2>Выписка ДЗ</h2><button class="import-confirm" onclick="importDebtBase64(true)">Вставить ДЗ из буфера</button><details id="debtManual"><summary>Вставить Base64 вручную</summary><label>Base64 отчёта<textarea id="debtPaste" rows="2" spellcheck="false" autocapitalize="off"></textarea></label><button onclick="importDebtBase64(false)">Обработать</button></details><label>Загрузить отчёт по накладным<input type="file" accept=".xls,.xlsx" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"></label><p role="status" id="salesImportStatus"></p>';
-  if (!report?.items?.length) return html+'</section>';
+  if (!report) return html+'</section>';
+  if(!report.items?.length)return html+'<p>Отчёт на '+esc(report.date||'дату без указания')+' · задолженности нет.</p></section>';
   const agents=[...new Set(report.items.map(row=>row.agent))].sort((a,b)=>a.localeCompare(b,"ru"));
   const selected=agents.indexOf(s.debtAgent);
   html+='<p>Отчёт на '+esc(report.date || "дату без указания")+'</p><label>Торговый агент<select id="debtAgent" onchange="selectDebtAgent(this.value)"><option value="">Выберите фамилию</option>'+
@@ -540,7 +541,7 @@ function debtUI() {
     groups.get(row.shop).push(row);planned+=row.planned;late+=row.overdue;count++;
   }
   html+='<p><b>Всего '+fmt(planned+late)+' ₸</b><br>Плановая оплата '+fmt(planned)+' ₸ · Просрочено '+fmt(late)+' ₸</p><small>Точек '+groups.size+' · Накладных '+count+'</small>';
-  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">'+esc(s.clients.find(c=>c.localId===s.debtOutletLinks?.[debtInvoiceKey(r)])?.a||'Привязать к ТТ')+'</button></span><label>Обещанная оплата<input type="date" value="'+esc(s.debtPromises?.[debtInvoiceKey(r)]||'')+'" onchange="setDebtPromise('+report.items.indexOf(r)+',this.value)"></label></p>').join("")+'</details>';
+  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">'+esc(s.clients.find(c=>c.localId===s.debtOutletLinks?.[debtInvoiceKey(r)])?.a||'Привязать к ТТ')+'</button></span><label>Обещанная оплата<input type="date" value="'+esc(s.debtPromises?.[debtInvoiceKey(r)]||'')+'" onchange="setDebtPromise('+report.items.indexOf(r)+',this.value)"></label>'+ (s.debtPromises?.[debtInvoiceKey(r)]?'<button onclick="setDebtPromise('+report.items.indexOf(r)+',\'\')">Удалить дату</button>':'')+' </p>').join("")+'</details>';
   return html+'</section>';
 }
 
@@ -3256,8 +3257,16 @@ function salesVolume(report,cat,promoOnly=false) {
   return (report?.rows||[]).reduce((n,row)=>n+(row.cat===cat && (!promoOnly||row.promo)?row.lit:0),0);
 }
 
+function allMonthlyOrders(state) {
+  const reports={};
+  for(const archive of Object.values(state.monthArchives||{}))Object.assign(reports,archive.monolit||{});
+  return {...reports,...state.monolit};
+}
 function monthlyOrders(state,month) {
-  return {...state.monthArchives?.[month]?.monolit,...Object.fromEntries(Object.entries(state.monolit||{}).filter(([day])=>day.startsWith(month+'-')))};
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>day.startsWith(month+'-')));
+}
+function ordersByDispatchMonth(state,month) {
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month)));
 }
 
 function kpiProjection(state,today,route,horizon) {
@@ -3527,7 +3536,7 @@ async function monoLoad(html) {
       if(year===null) return salesImportFeedback('Импорт Monolit отменён');
     }
     const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
-    const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
+    const previous=allMonthlyOrders(s)[day];
     const fingerprint=await sha256(JSON.stringify([day,report.rows,report.total]));
     const sameRows=(a,b)=>a.length===b.length && a.every((r,i)=>['id','name','qty','money','lit','cat','promo'].every(k=>r[k]===b[i][k]));
     if(previous && (previous.receipts?.includes(fingerprint)||sameRows(previous.rows,report.rows))) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
@@ -3546,13 +3555,13 @@ async function monoLoad(html) {
     report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
     report.review=!!previous && (previous.review || previous.accounted || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
     const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
-    const archive=s.monthArchives?.[month];
+    const dispatchMonth=shipmentDay(s.workCalendar,day,s.forecastPrefs?.ship??1).slice(0,7),archive=s.monthArchives?.[dispatchMonth];
     if(archive) keys.push('monthArchives');
     const lastImport=await stashImportUndo(importUndoState(keys));
     const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
       monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length,'Monolit HTML',delta,report.rows.filter(r=>r.volumeWarning).length)};
-    if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
+    if(archive) next.monthArchives={...s.monthArchives,[dispatchMonth]:{...archive,monolit:{...archive.monolit,[day]:report}}};
     if(!commitState(next)) throw Error('Отчёт не сохранён');
     render();
     return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length+' · сохранён · ошибок 0 · расхождений объёма '+report.rows.filter(r=>r.volumeWarning).length);
@@ -3659,8 +3668,7 @@ function setMonoIncluded(day, value) {
 }
 
 // morning.js
-function historicalOutletCapacity(state,id,day) {
-  const dates=new Map();
+function latestSalesReports(state,day) {
   // Each detail replaces the preceding cumulative report for its own month.
   const reports=new Map();
   for(const detail of [...Object.values(state.monthArchives||{}).map(a=>a.detail),...(state.detailHistory||[]),state.detailPrevious,state.detail]){
@@ -3668,9 +3676,13 @@ function historicalOutletCapacity(state,id,day) {
     const month=periodMonth(detail.period),prev=reports.get(month);
     if(!prev||detail.dataAsOf>=prev.dataAsOf)reports.set(month,detail);
   }
-  for(const [month,report] of reports){
+  return reports;
+}
+function historicalOutletCapacity(state,id,day) {
+  const dates=new Map();
+  for(const [month,report] of latestSalesReports(state,day)){
     for(const row of indexedShopSales(report).get(normalizeId(id))||[]){
-      if(!validDate(row.date)||!row.date.startsWith(month+'-')||row.date>day)continue;
+      if(!validDate(row.date)||!row.date.startsWith(month+'-')||row.date>report.dataAsOf)continue;
       if(!dates.has(row.date))dates.set(row.date,[]);
       dates.get(row.date).push(row);
     }
@@ -3702,7 +3714,7 @@ function allocateMorning(rows,items) {
 function freezeMorning(next,day) {
   if(next.morningPlans?.[day] || next.activeMonth!==day.slice(0,7) || !calendarFraction(next.workCalendar,day))return;
   let previous=monoDay(day,-1);
-  while(!calendarFraction(next.workCalendar,previous))previous=monoDay(previous,-1);
+  for(let i=0;i<366 && !calendarFraction(next.workCalendar,previous);i++)previous=monoDay(previous,-1);
   if(!validDate(next.detail?.dataAsOf)||next.detail.dataAsOf<previous||next.detail.dataAsOf>day)return;
   const projection=kpiProjection(next,day,routeRows);
   if(!projection)return;
@@ -3719,12 +3731,12 @@ function freezeMorning(next,day) {
 function morningCard(row,fit,day) {
   const key=routeKey(row),plan=s.morningPlans?.[day],values=plan?.volumes[key]||{};
   const history=fit.id?datedOutletSales(s,fit.id):[],priority=priorityForOutlet(row,fit,history);
-  const sales=[s.detail,...(s.detailHistory||[]),...Object.values(s.monthArchives||{}).map(a=>a.detail)].flatMap(report=>indexedShopSales(report).get(normalizeId(fit.id))||[]);
+  const sales=[...latestSalesReports(s,day).values()].flatMap(report=>(indexedShopSales(report).get(normalizeId(fit.id))||[]).filter(v=>v.date<=report.dataAsOf));
   const dates=sales.filter(v=>v.value>0 && validDate(v.date)).map(v=>v.date).sort();
   return '<div class="morning-card">'+priority.reasons.slice(0,3).map(x=>'<p>'+esc(x)+'</p>').join('')+
     '<b>Утренний план</b><div class="morning-litres">'+['BEER','CSD','Flash','Lipton'].map(cat=>'<span>'+cat+' <strong>'+ (Number.isFinite(values[cat])?forecastLit(values[cat]):'—')+'</strong></span>').join('')+'</div>'+
     (!plan?'<small>Ожидается актуальная детализация рабочего дня.</small>':Object.keys(values).length<4||Object.keys(plan.missing).length?'<small>Недостаточно подтверждённого потенциала для полного распределения.</small>':'')+
-    '<p>Последняя закупка · '+esc(dates.at(-1)||'дата не подтверждена')+'</p>'+debtReminderUI(pointClient(row)?.localId)+'</div>';
+    (priority.overdue>0?'<p class="warning">Просроченная ДЗ · '+fmt(priority.overdue)+' ₸</p>':'')+'<p>Последняя закупка · '+esc(dates.at(-1)||'дата не подтверждена')+'</p>'+debtReminderUI(pointClient(row)?.localId)+'</div>';
 }
 
 // navigation.js
@@ -6894,11 +6906,7 @@ function monthSnapshot(month, state = s) {
     finance: structuredClone(state.finance?.[month] || null),
     sales: structuredClone(state.sales || []),
     forecastDate: state.forecastDate || "",
-    monolit: Object.fromEntries(
-      Object.entries(state.monolit || {}).filter(([day]) =>
-        shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month),
-      ),
-    ),
+    monolit: ordersByDispatchMonth(state,month),
     visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
     travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
   };
@@ -7223,7 +7231,7 @@ function monthArchiveUI() {
                 " л</p>",
             )
             .join("") +
-          "<p>Отчётов Monolit: " + Object.keys(a.monolit || {}).length + "</p>" +
+          "<p>Отчётов Monolit: " + Object.keys(ordersByDispatchMonth(s,m)).length + "</p>" +
           (a.detail
             ? "<details><summary>Детализация " +
               esc(a.detail.period) +
@@ -7514,7 +7522,7 @@ function stockChanges() {
           '<div class="task">' +
           esc(r.name) +
           "<br><small>" +
-          esc(t) + esc(stockRiskHint(r,b.get(key(r)),current)) +
+          esc(t) + esc(stockRiskHint(r,b.get(key(r))||(current.complete?{...r,qty:0}:null),current)) +
           "</small></div>",
       )
       .join("") +

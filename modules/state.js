@@ -367,11 +367,7 @@ function monthSnapshot(month, state = s) {
     finance: structuredClone(state.finance?.[month] || null),
     sales: structuredClone(state.sales || []),
     forecastDate: state.forecastDate || "",
-    monolit: Object.fromEntries(
-      Object.entries(state.monolit || {}).filter(([day]) =>
-        shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month),
-      ),
-    ),
+    monolit: ordersByDispatchMonth(state,month),
     visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
     travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
   };
@@ -696,7 +692,7 @@ function monthArchiveUI() {
                 " л</p>",
             )
             .join("") +
-          "<p>Отчётов Monolit: " + Object.keys(a.monolit || {}).length + "</p>" +
+          "<p>Отчётов Monolit: " + Object.keys(ordersByDispatchMonth(s,m)).length + "</p>" +
           (a.detail
             ? "<details><summary>Детализация " +
               esc(a.detail.period) +

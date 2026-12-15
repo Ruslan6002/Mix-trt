@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {createHarness} = require('./harness.cjs');
 async function main() {
   const h=createHarness();
-  h.run("s.clients=[{a:'Магазин',b:'Адрес'}];s.tasks=[{name:'Проверка'}];s.fitGuidePhotos={};save()");
+  h.run("s.clients=[{a:'Магазин',b:'Адрес'}];s.tasks=[{name:'Проверка'}];s.fitGuidePhotos={};s.stockThresholds={all:100,BEER:25};s.debtPromises={'invoice':'2026-11-28'};s.debtOutletLinks={'invoice':'local-test'};s.morningPlans={'2026-11-27':{source:'hash',asOf:'2026-11-27',missing:{BEER:15},volumes:{'local-test':{BEER:10}}}};save()");
   for (const compact of [true,false]) {
     const file=await h.run('backupFile('+compact+')');
     const payload=JSON.parse(await file.text());
@@ -12,6 +12,8 @@ async function main() {
     await restore.run('restoreMix(file)');
     assert.equal(restore.state().clients[0].a,'Магазин');
     assert.equal(restore.state().tasks[0].name,'Проверка');
+    for(const key of ['stockThresholds','debtPromises','debtOutletLinks','morningPlans'])assert.deepEqual(restore.state()[key],payload[key]);
+    assert.equal(Object.hasOwn(payload,'photoOrder'),false);
     payload.tasks=[];
     restore.context.file=new File([JSON.stringify(payload)],file.name);
     await restore.run('restoreMix(file)');

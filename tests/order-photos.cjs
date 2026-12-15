@@ -19,14 +19,32 @@ const server=http.createServer((req,res)=>{
       const ctx=await browser.newContext({viewport:{width:390,height:844}}),p=await ctx.newPage();
       p.on('dialog',d=>d.accept());await p.goto('http://127.0.0.1:'+server.address().port);
       await p.waitForFunction(()=>navigator.serviceWorker.controller);
+      // Synthetic prices for the photographed products: real user price lists remain local.
+      const products=[
+        ['Zatecky Gus New Year LE бан.',.43],['Жатецкий Гусь (v3) экспортное бан.',.43],['Хольстен Light бут.',.5],
+        ['Хольстен Light бан.',.43],['Жатецкий Гусь (v3) мягкое бан.',.43],['Somersby Blackberry бан.',.43],
+        ['Хольстен Пилзнер бут.',.5],['Большая Кружка Мягкое бут.',.64],['Большая Кружка Крепкое бут.',.64],
+        ['Flash Up Energy бан.',.43],['PEPSI zero бан. (IM)',.45],['PEPSI pet',2.5]
+      ].map(([name,volume],i)=>({name,volume,price:300+i*10,pack:1}));
+      await p.evaluate(rows=>{s.priceBook={name:'Тестовый прайс',rows};save()},products);
       disconnected=true;server.closeAllConnections();if(engine==='chromium')await ctx.setOffline(true);await p.reload();
       await p.evaluate(()=>go(11));
+      const before=await p.evaluate(()=>JSON.stringify(s));
       await p.locator('#photoOrder input[multiple]').setInputFiles([beer,soft,soft]);
       await p.waitForFunction(()=>!photoOrder.busy && photoOrder.rows.length>0,null,{timeout:120000});
       const v=await p.evaluate(()=>({qty:photoOrder.rows.map(r=>r.qty),refs:photoOrder.receipts,hashes:photoOrder.hashes.size,names:photoOrder.rows.map(r=>r.name)}));
       assert.deepEqual(v.qty,[24,48,40,48,24,12,20,20,20,12,24,12]);
       assert.equal(v.hashes,2);assert.deepEqual(v.refs[0],{cost:128160.8,dal:12.27});assert.equal(v.refs[1].cost,23820);
-      assert.ok(v.names.every(Boolean));await p.getByRole('button',{name:'Завершить и удалить фото'}).click();
+      assert.ok(v.names.every(Boolean));
+      // Verify the chosen price rows, manual confirmation and the exact litre calculation.
+      await p.evaluate(()=>{for(let i=0;i<photoOrder.rows.length;i++)setPhotoItem(i,i)});
+      const totals=await p.evaluate(()=>photoTotals());
+      assert.equal(totals.complete,true);
+      assert.ok(Math.abs(totals.litres-168.64)<1e-8);
+      assert.equal(totals.cost,products.reduce((n,r,i)=>n+r.price*v.qty[i],0));
+      assert.equal(totals.refCost,151980.8);
+      assert.equal(await p.evaluate(()=>JSON.stringify(s)),before);
+      await p.getByRole('button',{name:'Завершить и удалить фото'}).click();
       assert.equal(await p.evaluate(()=>photoOrder.hashes.size+photoOrder.rows.length+photoOrder.last.length),0);
       console.log('PASS '+engine+' offline photo input: 12 quantities, receipt totals, duplicate and cleanup');
     }finally{await browser.close()}

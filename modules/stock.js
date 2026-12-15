@@ -257,7 +257,7 @@ function stockChanges() {
           '<div class="task">' +
           esc(r.name) +
           "<br><small>" +
-          esc(t) + esc(stockRiskHint(r,b.get(key(r)),current)) +
+          esc(t) + esc(stockRiskHint(r,b.get(key(r))||(current.complete?{...r,qty:0}:null),current)) +
           "</small></div>",
       )
       .join("") +

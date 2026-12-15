@@ -89,7 +89,7 @@ async function monoLoad(html) {
       if(year===null) return salesImportFeedback('Импорт Monolit отменён');
     }
     const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
-    const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
+    const previous=allMonthlyOrders(s)[day];
     const fingerprint=await sha256(JSON.stringify([day,report.rows,report.total]));
     const sameRows=(a,b)=>a.length===b.length && a.every((r,i)=>['id','name','qty','money','lit','cat','promo'].every(k=>r[k]===b[i][k]));
     if(previous && (previous.receipts?.includes(fingerprint)||sameRows(previous.rows,report.rows))) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
@@ -108,13 +108,13 @@ async function monoLoad(html) {
     report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
     report.review=!!previous && (previous.review || previous.accounted || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
     const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
-    const archive=s.monthArchives?.[month];
+    const dispatchMonth=shipmentDay(s.workCalendar,day,s.forecastPrefs?.ship??1).slice(0,7),archive=s.monthArchives?.[dispatchMonth];
     if(archive) keys.push('monthArchives');
     const lastImport=await stashImportUndo(importUndoState(keys));
     const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
       monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length,'Monolit HTML',delta,report.rows.filter(r=>r.volumeWarning).length)};
-    if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
+    if(archive) next.monthArchives={...s.monthArchives,[dispatchMonth]:{...archive,monolit:{...archive.monolit,[day]:report}}};
     if(!commitState(next)) throw Error('Отчёт не сохранён');
     render();
     return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length+' · сохранён · ошибок 0 · расхождений объёма '+report.rows.filter(r=>r.volumeWarning).length);

@@ -56,7 +56,8 @@ async function importDebtBase64(fromClipboard) {
 function debtUI() {
   const report=s.debtReport;
   let html='<section><h2>Выписка ДЗ</h2><button class="import-confirm" onclick="importDebtBase64(true)">Вставить ДЗ из буфера</button><details id="debtManual"><summary>Вставить Base64 вручную</summary><label>Base64 отчёта<textarea id="debtPaste" rows="2" spellcheck="false" autocapitalize="off"></textarea></label><button onclick="importDebtBase64(false)">Обработать</button></details><label>Загрузить отчёт по накладным<input type="file" accept=".xls,.xlsx" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"></label><p role="status" id="salesImportStatus"></p>';
-  if (!report?.items?.length) return html+'</section>';
+  if (!report) return html+'</section>';
+  if(!report.items?.length)return html+'<p>Отчёт на '+esc(report.date||'дату без указания')+' · задолженности нет.</p></section>';
   const agents=[...new Set(report.items.map(row=>row.agent))].sort((a,b)=>a.localeCompare(b,"ru"));
   const selected=agents.indexOf(s.debtAgent);
   html+='<p>Отчёт на '+esc(report.date || "дату без указания")+'</p><label>Торговый агент<select id="debtAgent" onchange="selectDebtAgent(this.value)"><option value="">Выберите фамилию</option>'+
@@ -69,7 +70,7 @@ function debtUI() {
     groups.get(row.shop).push(row);planned+=row.planned;late+=row.overdue;count++;
   }
   html+='<p><b>Всего '+fmt(planned+late)+' ₸</b><br>Плановая оплата '+fmt(planned)+' ₸ · Просрочено '+fmt(late)+' ₸</p><small>Точек '+groups.size+' · Накладных '+count+'</small>';
-  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">'+esc(s.clients.find(c=>c.localId===s.debtOutletLinks?.[debtInvoiceKey(r)])?.a||'Привязать к ТТ')+'</button></span><label>Обещанная оплата<input type="date" value="'+esc(s.debtPromises?.[debtInvoiceKey(r)]||'')+'" onchange="setDebtPromise('+report.items.indexOf(r)+',this.value)"></label></p>').join("")+'</details>';
+  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">'+esc(s.clients.find(c=>c.localId===s.debtOutletLinks?.[debtInvoiceKey(r)])?.a||'Привязать к ТТ')+'</button></span><label>Обещанная оплата<input type="date" value="'+esc(s.debtPromises?.[debtInvoiceKey(r)]||'')+'" onchange="setDebtPromise('+report.items.indexOf(r)+',this.value)"></label>'+ (s.debtPromises?.[debtInvoiceKey(r)]?'<button onclick="setDebtPromise('+report.items.indexOf(r)+',\'\')">Удалить дату</button>':'')+' </p>').join("")+'</details>';
   return html+'</section>';
 }
 

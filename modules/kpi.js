@@ -68,8 +68,16 @@ function salesVolume(report,cat,promoOnly=false) {
   return (report?.rows||[]).reduce((n,row)=>n+(row.cat===cat && (!promoOnly||row.promo)?row.lit:0),0);
 }
 
+function allMonthlyOrders(state) {
+  const reports={};
+  for(const archive of Object.values(state.monthArchives||{}))Object.assign(reports,archive.monolit||{});
+  return {...reports,...state.monolit};
+}
 function monthlyOrders(state,month) {
-  return {...state.monthArchives?.[month]?.monolit,...Object.fromEntries(Object.entries(state.monolit||{}).filter(([day])=>day.startsWith(month+'-')))};
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>day.startsWith(month+'-')));
+}
+function ordersByDispatchMonth(state,month) {
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month)));
 }
 
 function kpiProjection(state,today,route,horizon) {

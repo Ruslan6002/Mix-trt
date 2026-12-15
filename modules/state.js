@@ -210,6 +210,10 @@ function validateMix(v) {
       ))
   )
     fail();
+  if(v.stockThresholds && (!object(v.stockThresholds)||Object.values(v.stockThresholds).some(n=>!Number.isSafeInteger(n)||n<0)))fail();
+  if(v.debtPromises && (!object(v.debtPromises)||Object.values(v.debtPromises).some(d=>!validDate(d))))fail();
+  if(v.morningPlans && (!object(v.morningPlans)||Object.entries(v.morningPlans).some(([day,p])=>
+    !validDate(day)||!object(p)||!object(p.missing)||!object(p.volumes)||Object.values(p.volumes).some(row=>!object(row)||Object.values(row).some(n=>!Number.isFinite(n)||n<0)))))fail();
   validatePilotState(v, fail);
   validateAuditState(v, fail);
   validateModernState(v, fail);
@@ -363,11 +367,7 @@ function monthSnapshot(month, state = s) {
     finance: structuredClone(state.finance?.[month] || null),
     sales: structuredClone(state.sales || []),
     forecastDate: state.forecastDate || "",
-    monolit: Object.fromEntries(
-      Object.entries(state.monolit || {}).filter(([day]) =>
-        day.startsWith(month),
-      ),
-    ),
+    monolit: ordersByDispatchMonth(state,month),
     visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
     travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
   };
@@ -633,12 +633,22 @@ function validateModernState(v, fail) {
 }
 
 function closeMonthUI() {
-  return '<section><details><summary>Закрытие месяца</summary><p>Сохранить текущие показатели за '+esc(s.activeMonth)+' в архив. Исправленные отчёты можно загрузить позже.</p><button onclick="archiveCurrentMonth()">Сохранить итог месяца</button></details></section>';
+  const rows=Object.entries(s.monthArchives||{}).filter(([month])=>month<s.activeMonth).sort().reverse();
+  return '<section><details><summary>Закрытие месяца</summary>'+ (rows.map(([month,archive])=>{
+    const ready=finalMonthDetail(month,archive.detail);
+    return '<p>'+esc(month)+' · '+(archive.closedAt?'Закрыт':ready?'Получена итоговая детализация':'Ожидается итоговая детализация')+
+      (ready&&!archive.closedAt?'<button data-month="'+esc(month)+'" onclick="archiveCurrentMonth(this.dataset.month)">Подтвердить закрытие</button>':'')+'</p>';
+  }).join('')||'Нет предыдущих месяцев')+'</details></section>';
 }
 
-function archiveCurrentMonth() {
-  if(!confirm("Сохранить текущий итог месяца в архив?")) return;
-  if(commitState({...s,monthArchives:{...s.monthArchives,[s.activeMonth]:monthSnapshot(s.activeMonth)}})) render();
+function finalMonthDetail(month,detail) {
+  return !!detail && periodMonth(detail.period)===month && detail.dataAsOf===monoDay(month+'-01',new Date(+month.slice(0,4),+month.slice(5),0).getDate()-1);
+}
+
+function archiveCurrentMonth(month) {
+  const archive=s.monthArchives?.[month];
+  if(!archive || month>=s.activeMonth || archive.closedAt || !finalMonthDetail(month,archive.detail) || !confirm('Закрыть '+month+' по итоговой детализации?'))return;
+  if(commitState({...s,monthArchives:{...s.monthArchives,[month]:{...archive,closedAt:new Date().toISOString()}}}))render();
 }
 
 function validDate(value) {
@@ -682,7 +692,7 @@ function monthArchiveUI() {
                 " л</p>",
             )
             .join("") +
-          "<p>Отчётов Monolit: " + Object.keys(a.monolit || {}).length + "</p>" +
+          "<p>Отчётов Monolit: " + Object.keys(ordersByDispatchMonth(s,m)).length + "</p>" +
           (a.detail
             ? "<details><summary>Детализация " +
               esc(a.detail.period) +

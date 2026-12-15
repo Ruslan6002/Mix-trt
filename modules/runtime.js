@@ -501,7 +501,7 @@ function parseDebt(rows) {
     items.push({shop,agent:String(row[agent] || "").trim().replace(/\s+/g," "),number:match[1],date:match[2],
       planned:money(row[plan]),overdue:money(row[overdue]),days:String(row[days] ?? "").trim()});
   }
-  if (!items.length) throw Error("В отчёте ДЗ нет накладных");
+  if (!items.length && !rows.slice(head+2).some(row=>/^итого/i.test(String(row[label]).trim()) && [plan,overdue].every(i=>row[i]!=null && String(row[i]).trim()!=="" && money(row[i])===0))) throw Error("В отчёте ДЗ нет накладных");
   return {date:String(title).match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || "",items};
 }
 
@@ -527,19 +527,21 @@ async function importDebtBase64(fromClipboard) {
 function debtUI() {
   const report=s.debtReport;
   let html='<section><h2>Выписка ДЗ</h2><button class="import-confirm" onclick="importDebtBase64(true)">Вставить ДЗ из буфера</button><details id="debtManual"><summary>Вставить Base64 вручную</summary><label>Base64 отчёта<textarea id="debtPaste" rows="2" spellcheck="false" autocapitalize="off"></textarea></label><button onclick="importDebtBase64(false)">Обработать</button></details><label>Загрузить отчёт по накладным<input type="file" accept=".xls,.xlsx" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"></label><p role="status" id="salesImportStatus"></p>';
-  if (!report?.items?.length) return html+'</section>';
+  if (!report) return html+'</section>';
+  if(!report.items?.length)return html+'<p>Отчёт на '+esc(report.date||'дату без указания')+' · задолженности нет.</p></section>';
   const agents=[...new Set(report.items.map(row=>row.agent))].sort((a,b)=>a.localeCompare(b,"ru"));
   const selected=agents.indexOf(s.debtAgent);
   html+='<p>Отчёт на '+esc(report.date || "дату без указания")+'</p><label>Торговый агент<select id="debtAgent" onchange="selectDebtAgent(this.value)"><option value="">Выберите фамилию</option>'+
     agents.map((a,i)=>'<option value="'+i+'" '+(selected===i?'selected':'')+'>'+esc(a || "Агент не указан")+'</option>').join("")+'</select></label>';
   if (selected<0) return html+'</section>';
+  html+='<label>Показать<select onchange="debtView=this.value;render()">'+Object.entries(debtViews).map(([k,v])=>'<option value="'+k+'" '+(debtView===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
   const groups=new Map();let planned=0,late=0,count=0;
-  for (const row of report.items.filter(r=>r.agent===s.debtAgent)) {
+  for (const row of report.items.filter(r=>r.agent===s.debtAgent && debtMatches(r,debtView))) {
     if (!groups.has(row.shop)) groups.set(row.shop,[]);
     groups.get(row.shop).push(row);planned+=row.planned;late+=row.overdue;count++;
   }
   html+='<p><b>Всего '+fmt(planned+late)+' ₸</b><br>Плановая оплата '+fmt(planned)+' ₸ · Просрочено '+fmt(late)+' ₸</p><small>Точек '+groups.size+' · Накладных '+count+'</small>';
-  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">Привязка ТТ</button></span></p>').join("")+'</details>';
+  for (const [shop,items] of groups) html+='<details open><summary>'+esc(shop)+'</summary>'+items.map(r=>'<p><b>№ '+esc(r.number)+'</b> от '+esc(r.date)+'<br>'+fmt(r.planned+r.overdue)+' ₸'+(r.overdue?' · Просрочено '+fmt(r.overdue)+' ₸'+(r.days?' · '+esc(r.days)+' дн.':''):'')+' <span id="debtOutlet'+report.items.indexOf(r)+'"><button onclick="chooseDebtOutlet('+report.items.indexOf(r)+')">'+esc(s.clients.find(c=>c.localId===s.debtOutletLinks?.[debtInvoiceKey(r)])?.a||'Привязать к ТТ')+'</button></span><label>Обещанная оплата<input type="date" value="'+esc(s.debtPromises?.[debtInvoiceKey(r)]||'')+'" onchange="setDebtPromise('+report.items.indexOf(r)+',this.value)"></label>'+ (s.debtPromises?.[debtInvoiceKey(r)]?'<button onclick="setDebtPromise('+report.items.indexOf(r)+',\'\')">Удалить дату</button>':'')+' </p>').join("")+'</details>';
   return html+'</section>';
 }
 
@@ -551,9 +553,36 @@ function chooseDebtOutlet(index) {
   const row=s.debtReport?.items?.[index];
   if(!row)return;
   const el=$('debtOutlet'+index);
-  el.innerHTML='<select aria-label="Торговая точка"><option value="">Без привязки</option>'+
-    s.clients.map(c=>'<option value="'+esc(c.localId)+'" '+(s.debtOutletLinks?.[debtInvoiceKey(row)]===c.localId?'selected':'')+'>'+esc(c.a+' · '+c.b)+'</option>').join('')+
-    '</select><button onclick="saveDebtOutlet('+index+',this.previousElementSibling.value)">Сохранить привязку</button>';
+  el.innerHTML='<input type="search" aria-label="Поиск ТТ" placeholder="Название, адрес или ID" oninput="debtChoices('+index+',this.value)"><select aria-label="Торговая точка"></select><button onclick="saveDebtOutlet('+index+',this.previousElementSibling.value)">Сохранить привязку</button>';
+  debtChoices(index,'');el.firstElementChild.focus();
+}
+function debtChoices(index,query) {
+  const selected=s.debtOutletLinks?.[debtInvoiceKey(s.debtReport.items[index])];
+  const clients=s.clients.filter(c=>[c.a,c.b,c.localId,c.kpiId,c.monolitId,c.id].some(v=>String(v??'').toLowerCase().includes(query.trim().toLowerCase())));
+  $('debtOutlet'+index).querySelector('select').innerHTML='<option value="">Без привязки</option>'+clients.map(c=>'<option value="'+esc(c.localId)+'" '+(selected===c.localId?'selected':'')+'>'+esc(c.a+' · '+c.b+' · '+(c.kpiId||c.localId))+'</option>').join('');
+}
+let debtView='all';
+const debtViews={all:'Все',unlinked:'Непривязанные',today:'Оплата сегодня',late:'Просроченные обещания',future:'Предстоящие'};
+function debtMatches(row,filter,day=new Date().toLocaleDateString('sv-SE')) {
+  const key=debtInvoiceKey(row),date=s.debtPromises?.[key];
+  if(filter==='all')return true;
+  if(filter==='unlinked')return !s.debtOutletLinks?.[key];
+  return !!date && row.planned+row.overdue>0 && (filter==='today'?date===day:filter==='late'?date<day:date>day);
+}
+function renderDebtPosition() {
+  const y=window.scrollY;render();requestAnimationFrame(()=>window.scrollTo(0,y));
+}
+function setDebtPromise(index,date) {
+  const row=s.debtReport?.items?.[index];if(!row || date && !validDate(date))return;
+  const promises={...s.debtPromises},key=debtInvoiceKey(row);
+  if(date)promises[key]=date;else delete promises[key];
+  if(commitState({...s,debtPromises:promises}))renderDebtPosition();
+}
+function debtReminderUI(clientId,home=false) {
+  const rows=(s.debtReport?.items||[]).filter(r=>r.planned+r.overdue>0 && (home || clientId && s.debtOutletLinks?.[debtInvoiceKey(r)]===clientId));
+  const promises=rows.filter(r=>s.debtPromises?.[debtInvoiceKey(r)] && (!home || debtMatches(r,'today') || debtMatches(r,'late')));
+  return (home?'':'<p>ДЗ · '+(rows.length?fmt(rows.reduce((n,r)=>n+r.planned+r.overdue,0))+' ₸':'нет привязанных накладных')+'</p>')+
+    promises.map(r=>'<p><b>Обещанная оплата '+esc(s.debtPromises[debtInvoiceKey(r)])+'</b> · '+esc(r.shop)+' № '+esc(r.number)+' · '+fmt(r.planned+r.overdue)+' ₸</p>').join('');
 }
 
 function saveDebtOutlet(index,id) {
@@ -561,7 +590,7 @@ function saveDebtOutlet(index,id) {
   if(!row || (id && !s.clients.some(c=>c.localId===id)))return;
   const links={...s.debtOutletLinks};
   if(id)links[debtInvoiceKey(row)]=id;else delete links[debtInvoiceKey(row)];
-  if(commitState({...s,debtOutletLinks:links}))render();
+  if(commitState({...s,debtOutletLinks:links}))renderDebtPosition();
 }
 
 function selectDebtAgent(value) {
@@ -2544,7 +2573,9 @@ async function acceptDetail(report) {
   }
   if (duplicate) {
     ledger[month] = entry;
-    if (!commitState({ ...s, reportMonths: ledger }))
+    const next={...s,reportMonths:ledger};
+    if(month===s.activeMonth && previous?.dataHash===report.dataHash)freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
+    if (!commitState(next))
       throw Error("История не сохранена");
     detailMessage(
       "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
@@ -2600,6 +2631,7 @@ async function acceptDetail(report) {
     next.detail = report;
     next.kpi = report.kpi;
     next.forecastDate = report.dataAsOf;
+    freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
   }
   if (!commitState(next))
     throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
@@ -2612,7 +2644,7 @@ async function acceptDetail(report) {
   );
 }
 
-function importUndoState(keys = ['detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
+function importUndoState(keys = ['morningPlans','detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
 
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 
@@ -3225,8 +3257,16 @@ function salesVolume(report,cat,promoOnly=false) {
   return (report?.rows||[]).reduce((n,row)=>n+(row.cat===cat && (!promoOnly||row.promo)?row.lit:0),0);
 }
 
+function allMonthlyOrders(state) {
+  const reports={};
+  for(const archive of Object.values(state.monthArchives||{}))Object.assign(reports,archive.monolit||{});
+  return {...reports,...state.monolit};
+}
 function monthlyOrders(state,month) {
-  return {...state.monthArchives?.[month]?.monolit,...Object.fromEntries(Object.entries(state.monolit||{}).filter(([day])=>day.startsWith(month+'-')))};
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>day.startsWith(month+'-')));
+}
+function ordersByDispatchMonth(state,month) {
+  return Object.fromEntries(Object.entries(allMonthlyOrders(state)).filter(([day])=>shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month)));
 }
 
 function kpiProjection(state,today,route,horizon) {
@@ -3496,7 +3536,7 @@ async function monoLoad(html) {
       if(year===null) return salesImportFeedback('Импорт Monolit отменён');
     }
     const report=monoParse(html,year),day=report.date,month=day.slice(0,7);
-    const previous=s.monolit?.[day]||s.monthArchives?.[month]?.monolit?.[day];
+    const previous=allMonthlyOrders(s)[day];
     const fingerprint=await sha256(JSON.stringify([day,report.rows,report.total]));
     const sameRows=(a,b)=>a.length===b.length && a.every((r,i)=>['id','name','qty','money','lit','cat','promo'].every(k=>r[k]===b[i][k]));
     if(previous && (previous.receipts?.includes(fingerprint)||sameRows(previous.rows,report.rows))) return salesImportFeedback('Monolit · '+day+' · повторный отчёт, строки уже учтены');
@@ -3515,13 +3555,13 @@ async function monoLoad(html) {
     report.versions=[...(previous?.versions||[]),{at:receivedAt,stage:report.stage,rows:report.rows.length,total:report.total,volumes,delta}];
     report.review=!!previous && (previous.review || previous.accounted || s.monoIncluded?.[day] || ['notIncluded','shippedNotIncluded','cancelled'].includes(s.shipmentStatus?.[day])) && categories.some(k=>Math.abs(delta[k])>(s.reconciliationTolerance??1));
     const keys=['monolit','monoIncluded','shipmentStatus','salesImportLog'];
-    const archive=s.monthArchives?.[month];
+    const dispatchMonth=shipmentDay(s.workCalendar,day,s.forecastPrefs?.ship??1).slice(0,7),archive=s.monthArchives?.[dispatchMonth];
     if(archive) keys.push('monthArchives');
     const lastImport=await stashImportUndo(importUndoState(keys));
     const next={...s,lastImport,monolit:{...s.monolit,[day]:report},
       monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length,'Monolit HTML',delta,report.rows.filter(r=>r.volumeWarning).length)};
-    if(archive) next.monthArchives={...s.monthArchives,[month]:{...archive,monolit:{...archive.monolit,[day]:report}}};
+    if(archive) next.monthArchives={...s.monthArchives,[dispatchMonth]:{...archive,monolit:{...archive.monolit,[day]:report}}};
     if(!commitState(next)) throw Error('Отчёт не сохранён');
     render();
     return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length+' · сохранён · ошибок 0 · расхождений объёма '+report.rows.filter(r=>r.volumeWarning).length);
@@ -3627,6 +3667,78 @@ function setMonoIncluded(day, value) {
     render();
 }
 
+// morning.js
+function latestSalesReports(state,day) {
+  // Each detail replaces the preceding cumulative report for its own month.
+  const reports=new Map();
+  for(const detail of [...Object.values(state.monthArchives||{}).map(a=>a.detail),...(state.detailHistory||[]),state.detailPrevious,state.detail]){
+    if(!detail || !validDate(detail.dataAsOf) || detail.dataAsOf>day)continue;
+    const month=periodMonth(detail.period),prev=reports.get(month);
+    if(!prev||detail.dataAsOf>=prev.dataAsOf)reports.set(month,detail);
+  }
+  return reports;
+}
+function historicalOutletCapacity(state,id,day) {
+  const dates=new Map();
+  for(const [month,report] of latestSalesReports(state,day)){
+    for(const row of indexedShopSales(report).get(normalizeId(id))||[]){
+      if(!validDate(row.date)||!row.date.startsWith(month+'-')||row.date>report.dataAsOf)continue;
+      if(!dates.has(row.date))dates.set(row.date,[]);
+      dates.get(row.date).push(row);
+    }
+  }
+  const sums={},counts={};
+  for(const rows of dates.values())for(const [cat,n] of Object.entries(measuredSales(rows).totals)){
+    if(n>0){sums[cat]=(sums[cat]||0)+n;counts[cat]=(counts[cat]||0)+1}
+  }
+  return Object.fromEntries(Object.entries(sums).map(([cat,n])=>[cat,n/counts[cat]]));
+}
+function allocateMorning(rows,items) {
+  const volumes={},missing={};
+  for(const row of rows)volumes[row.key]={};
+  for(const {cat,need} of items){
+    if(!Number.isFinite(need))continue;
+    const eligible=rows.filter(row=>row.capacity[cat]>0);
+    const total=eligible.reduce((n,row)=>n+row.capacity[cat],0);
+    const target=Math.min(Math.max(0,need),total);
+    let used=0,weight=0;
+    for(const row of eligible){
+      weight+=row.capacity[cat];
+      const cumulative=Math.round(100*target*weight/total);
+      volumes[row.key][cat]=(cumulative-used)/100;used=cumulative;
+    }
+    if(need-target>0.005)missing[cat]=need-target;
+  }
+  return {volumes,missing};
+}
+function freezeMorning(next,day) {
+  if(next.morningPlans?.[day] || next.activeMonth!==day.slice(0,7) || !calendarFraction(next.workCalendar,day))return;
+  let previous=monoDay(day,-1);
+  for(let i=0;i<366 && !calendarFraction(next.workCalendar,previous);i++)previous=monoDay(previous,-1);
+  if(!validDate(next.detail?.dataAsOf)||next.detail.dataAsOf<previous||next.detail.dataAsOf>day)return;
+  const projection=kpiProjection(next,day,routeRows);
+  if(!projection)return;
+  const rows=new Map(),ids=new Map();
+  for(const row of routeRows(day)){
+    const key=routeKey(row),id=reportFitId(row);
+    if(rows.has(key))continue;
+    rows.set(key,{key,id,capacity:{}});
+    if(id)ids.set(id,1+(ids.get(id)||0));
+  }
+  for(const row of rows.values())if(ids.get(row.id)===1)row.capacity=historicalOutletCapacity(next,row.id,day);
+  next.morningPlans={...next.morningPlans,[day]:{source:next.detail.dataHash,asOf:next.detail.dataAsOf,...allocateMorning([...rows.values()],projection.items)}};
+}
+function morningCard(row,fit,day) {
+  const key=routeKey(row),plan=s.morningPlans?.[day],values=plan?.volumes[key]||{};
+  const history=fit.id?datedOutletSales(s,fit.id):[],priority=priorityForOutlet(row,fit,history);
+  const sales=[...latestSalesReports(s,day).values()].flatMap(report=>(indexedShopSales(report).get(normalizeId(fit.id))||[]).filter(v=>v.date<=report.dataAsOf));
+  const dates=sales.filter(v=>v.value>0 && validDate(v.date)).map(v=>v.date).sort();
+  return '<div class="morning-card">'+priority.reasons.slice(0,3).map(x=>'<p>'+esc(x)+'</p>').join('')+
+    '<b>Утренний план</b><div class="morning-litres">'+['BEER','CSD','Flash','Lipton'].map(cat=>'<span>'+cat+' <strong>'+ (Number.isFinite(values[cat])?forecastLit(values[cat]):'—')+'</strong></span>').join('')+'</div>'+
+    (!plan?'<small>Ожидается актуальная детализация рабочего дня.</small>':Object.keys(values).length<4||Object.keys(plan.missing).length?'<small>Недостаточно подтверждённого потенциала для полного распределения.</small>':'')+
+    (priority.overdue>0?'<p class="warning">Просроченная ДЗ · '+fmt(priority.overdue)+' ₸</p>':'')+'<p>Последняя закупка · '+esc(dates.at(-1)||'дата не подтверждена')+'</p>'+debtReminderUI(pointClient(row)?.localId)+'</div>';
+}
+
 // navigation.js
 
 function go(i) {
@@ -3678,7 +3790,7 @@ function compactHomeUI() {
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button>'+debtReminderUI(null,true)+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
 function render() {
@@ -3709,7 +3821,7 @@ function render() {
   } else if (tab === 2) {
     h = monoUI();
   } else if (tab === 11) {
-    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+priceCalcUI();
+    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+photoOrderUI()+priceCalcUI();
   } else if (tab === 12) {
     h = '<div class="pagehead">FIT</div><button onclick="go(9)">← Инструменты</button>'+salesFitGuideUI();
   } else if (tab === 9) {
@@ -4322,6 +4434,225 @@ function resolveShop(r) {
   return { t, fm };
 }
 
+// price-ocr.js
+// All images and order lines live in memory until confirmation or page reload.
+let photoPriceRows;
+let photoOrder={rows:[],hashes:new Set(),last:[],receipts:[],busy:false,message:''};
+function photoCanvas(width,height) {
+  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width));canvas.height=Math.max(1,Math.round(height));return canvas;
+}
+function photoSlice(src,x,y,w,h,scale=1) {
+  const out=photoCanvas(w*scale,h*scale);
+  out.getContext('2d').drawImage(src,x,y,w,h,0,0,out.width,out.height);
+  return out;
+}
+function imageRuns(flags,gap=0) {
+  const runs=[];
+  for(let i=0;i<flags.length;i++)if(flags[i]){
+    const last=runs.at(-1);
+    if(last && i-last[1]<=gap+1)last[1]=i;
+    else runs.push([i,i]);
+  }
+  return runs;
+}
+function orderImageGeometry(src) {
+  const w=src.width,h=src.height,p=src.getContext('2d').getImageData(0,0,w,h).data;
+  const green=(x,y)=>{const i=4*(y*w+x);return p[i+1]>p[i]+30 && p[i+1]>p[i+2]+23};
+  const columns=new Uint32Array(w);
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x++)if(green(x,y))columns[x]++;
+  const axis=columns.indexOf(Math.max(...columns));
+  const runs=imageRuns(Array.from({length:h},(_,y)=>green(axis,y)),Math.ceil(h*.009));
+  const band=runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+  if(!band||band[1]-band[0]<h*.025)throw Error('Не найдена зелёная колонка строк заказа');
+  function edges(y){
+    let left=axis;
+    for(let x=axis;x<w && x<axis+w*.12;x++)if(green(x,y))left=x;
+    let right=w-1;
+    while(right>left && p[4*(y*w+right)+1]<75)right--;
+    return [left+2,right];
+  }
+  const [top,bottom]=band,height=bottom-top+1;
+  const limits=[.08,.92].map(f=>{
+    const points=Array.from({length:9},(_,i)=>edges(Math.min(bottom,Math.max(top,Math.round(top+height*f)+i-4))));
+    return [0,1].map(k=>points.map(v=>v[k]).sort((a,b)=>a-b)[4]);
+  });
+  const bounds=t=>limits[0].map((n,i)=>n+(limits[1][i]-n)*(t-.08)/.84);
+  const width=Math.round(limits[0][1]-limits[0][0]);
+  if(width<w*.15)throw Error('Границы экрана не распознаны');
+  const table=photoCanvas(width,height),ctx=table.getContext('2d');
+  for(let y=0;y<height;y++){
+    const [l,r]=bounds(y/height);ctx.drawImage(src,l,top+y,r-l,1,0,y,width,1);
+  }
+  // The lower edge of the blue tab bar provides a second axis on tilted screens.
+  // Resample the quadrilateral when that edge is measurably inclined.
+  const [tl,tr]=bounds(0);
+  function tabEdge(fraction){
+    const x=Math.round(tl+(tr-tl)*fraction),range=Math.round(width*.10);
+    if(x<0||x>=w)return null;
+    for(let y=Math.max(5,top-range);y<Math.min(h-5,top+range);y++){
+      const a=4*((y-4)*w+x),b=4*((y+4)*w+x);
+      if(p[a+2]-p[a]>60 && p[a]<115 && p[b]>140 && p[b+1]>150 && p[b]-p[a]>55)return y;
+    }
+    return null;
+  }
+  const samples=[.12,.26,.4,.54,.68,.82].map(x=>[x,tabEdge(x)]).filter(([,y])=>y!==null);
+  const slopes=[];
+  for(const [x,y] of samples)for(const [xx,yy] of samples)if(xx-x>.25)slopes.push((yy-y)/((xx-x)*width));
+  slopes.sort((a,b)=>a-b);
+  const tilt=slopes.length>=3?slopes[Math.floor(slopes.length/2)]:0;
+  if(Math.abs(tilt)>.018 && Math.abs(tilt)<.22){
+    const corrected=ctx.createImageData(width,height);
+    for(let y=0;y<height;y++){
+      const [l,r]=bounds(y/height);
+      for(let x=0;x<width;x++){
+        const sx=Math.max(0,Math.min(w-1,Math.round(l+x*(r-l)/width)));
+        const sy=Math.max(0,Math.min(h-1,Math.round(top+y+tilt*(sx-axis))));
+        const i=4*(sy*w+sx),j=4*(y*width+x);
+        for(let c=0;c<4;c++)corrected.data[j+c]=p[i+c];
+      }
+    }
+    ctx.putImageData(corrected,0,0);
+  }
+  const pixels=ctx.getImageData(0,0,width,height).data;
+  const ink=Array.from({length:height},(_,y)=>{
+    let dark=0;
+    for(let x=Math.floor(width*.81);x<width*.89;x++){
+      const i=4*(width*y+x), bg=pixels[4*(width*y+Math.floor(width*.78))+1];
+      if(pixels[i+1]<bg-33)dark++;
+    }
+    return dark>=Math.max(2,width*.004);
+  });
+  const marks=imageRuns(ink,2).filter(([a,b])=>b-a>=width*.009);
+  if(!marks.length)throw Error('Не найдены количества справа');
+  const lead=marks[0][0];
+  const starts=marks.map(([a])=>Math.max(0,a-lead));
+  return {table,rows:starts.map((y,i)=>photoSlice(table,0,y,width,(starts[i+1]??height)-y)),
+    footer:photoSlice(src,Math.max(0,limits[1][0]+width*.77),bottom+1,Math.min(width*.30,w-limits[1][0]-width*.77),Math.max(1,h-bottom-1))};
+}
+function contrastImage(src) {
+  const out=photoSlice(src,0,0,src.width,src.height,2);
+  const ctx=out.getContext('2d'),img=ctx.getImageData(0,0,out.width,out.height),p=img.data;
+  const hist=new Uint32Array(256);
+  for(let i=1;i<p.length;i+=4)hist[p[i]]++;
+  const percentile=q=>{let n=0;for(let i=0;i<256;i++){n+=hist[i];if(n>=q*out.width*out.height)return i;}return 255};
+  const low=percentile(.025),high=percentile(.72);
+  for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=(p[i+1]-low)*255/Math.max(1,high-low);
+  ctx.putImageData(img,0,0);return out;
+}
+async function orderWorker(){
+  if(!window.Tesseract)await new Promise((ok,fail)=>{const js=document.createElement('script');js.src='./vendor/ocr/tesseract.min.js';js.onload=ok;js.onerror=()=>fail(Error('OCR недоступен'));document.head.appendChild(js)});
+  const base=new URL('./vendor/ocr/',location.href).href;
+  return Tesseract.createWorker('rus+eng',1,{workerPath:base+'worker.min.js',corePath:base,langPath:base,workerBlobURL:false});
+}
+function orderMatch(name,prices){
+  const norm=v=>priceSearchText(v).toLowerCase()
+    .replace(/6ah|6aн|6ан/gi,'бан').replace(/(\d)[nлl]\b/gi,'$1')
+    .replace(/[^a-zа-яё0-9.]+/gi,' ').trim();
+  const source=productInfo(norm(name));
+  const volume=priceSearchText(name).match(/(?:^|[^0-9])([0-9]+\.[0-9]+)(?![0-9])/);
+  const ranked=prices.map((p,index)=>({index,score:fuzzySimilarity(norm(name),norm(p.name+' '+(p.volume??'')))})).filter(r=>{
+    const p=prices[r.index],info=productInfo(p.name);
+    return (!volume || p.volume===Number(volume[1])) &&
+      (!source.container || !info.container || source.container===info.container) && !p.multi;
+  }).sort((a,b)=>b.score-a.score);
+  const top=ranked[0];return top && top.score>.40?{index:top.index,review:top.score<.86||top.score-(ranked[1]?.score||0)<.10}:{index:-1,review:true};
+}
+async function recognizeOrderPhoto(file,worker) {
+  if(file.size>15*1024*1024)throw Error('Фото больше 15 МБ');
+  const img=new Image(),url=URL.createObjectURL(file);
+  try{img.src=url;await img.decode();
+    if(img.width*img.height>60000000)throw Error('Слишком большое разрешение фото');
+    const scale=Math.min(1,1800/Math.max(img.width,img.height)),src=photoCanvas(img.width*scale,img.height*scale);
+    src.getContext('2d').drawImage(img,0,0,src.width,src.height);
+    const {rows,footer}=orderImageGeometry(src),result=[];
+    for(const row of rows){
+      const w=row.width,h=row.height;
+      await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
+      const name=(await worker.recognize(contrastImage(photoSlice(row,0,0,w*.81,h)))).data.text.replace(/(?:^|\s)(?:шт|ш[ит]|w[tr]|wr)[.,:]?\s*$/i,'').trim().replace(/\s+/g,' ');
+      await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});
+      const number=contrastImage(photoSlice(row,w*.81,0,w*.09,h*.72));
+      let raw=(await worker.recognize(number)).data.text.trim();
+      if(!/^\d+$/.test(raw)){await worker.setParameters({tessedit_pageseg_mode:'8'});raw=(await worker.recognize(number)).data.text.trim()}
+      const qty=/^\d+$/.test(raw)?Number(raw):null;
+      result.push({name,qty,...orderMatch(name,s.priceBook?.rows||[]),image:row.toDataURL('image/jpeg',.8)});
+    }
+    await worker.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''});
+    const ctx=footer.getContext('2d'),imgData=ctx.getImageData(0,0,footer.width,footer.height),pixels=imgData.data;
+    // Isolate footer text from the black bezel and the bottom navigation bar.
+    for(let y=0;y<footer.height;y++){
+      const offset=y*footer.width*4,bg=pixels[offset+1];
+      for(let x=0;x<footer.width;x++){const i=offset+4*x,g=pixels[i+1];
+        pixels[i]=pixels[i+1]=pixels[i+2]=bg>95 && g>47 && g<bg-20?0:255;
+      }
+    }
+    ctx.putImageData(imgData,0,0);
+    const receipt=(await worker.recognize(photoSlice(footer,0,0,footer.width,footer.height,3))).data.text;
+
+    const numbers=receipt.replace(/(\d)[ \t]+(?=\d)/g,'$1').match(/\d+[.,]\d{2}\b/g)||[];
+    return {rows:result,cost:numbers.length && (numbers.length>=2 || Number(numbers[0].replace(',','.'))>999)?Number(numbers[0].replace(',','.')):null,dal:numbers.length>=2?Number(numbers.at(-1).replace(',','.')):null};
+  }finally{URL.revokeObjectURL(url)}
+}
+function orderOverlap(previous,rows){
+  const same=(a,b)=>a.name && a.name===b.name && a.qty!=null && a.qty===b.qty;
+  for(let n=Math.min(previous.length,rows.length);n>0;n--)if(rows.slice(0,n).every((r,i)=>same(previous[previous.length-n+i],r)))return n;
+  return 0;
+}
+async function readOrderPhotos(input){
+  if(photoOrder.busy)return;
+  if(!s.priceBook?.rows?.length)photoOrder.message='Прайс не загружен: после распознавания загрузите прайс и выберите товары.';
+  const files=Array.from(input.files);input.value='';
+  photoOrder.busy=true;let worker;
+  try{
+    for(const file of files){
+      const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer()),key=Array.from(new Uint8Array(hash)).join('.');
+      if(photoOrder.hashes.has(key))continue;
+      photoOrder.message='Распознавание '+file.name;refreshPhotoOrder();
+      worker??=await orderWorker();
+      const receipt=await recognizeOrderPhoto(file,worker),rows=receipt.rows;
+      const overlap=orderOverlap(photoOrder.last,rows);
+      if(overlap && confirm('Начало снимка совпадает с концом предыдущего ('+overlap+' строк). Это продолжение того же заказа?')){
+        photoOrder.rows.push(...rows.slice(overlap));photoOrder.receipts.pop();
+      }else photoOrder.rows.push(...rows);
+      photoOrder.last=rows;photoOrder.receipts.push({cost:receipt.cost,dal:receipt.dal});
+      photoOrder.hashes.add(key);
+    }
+    photoOrder.message='Проверьте позиции и контрольные итоги. Пустые итоги Monolit можно ввести вручную.';
+  }catch(e){photoOrder.message=e.message}
+  finally{if(worker)await worker.terminate();photoOrder.busy=false;refreshPhotoOrder()}
+}
+function photoTotals(){
+  const prices=s.priceBook?.rows||[];
+  let cost=0,litres=0,complete=photoOrder.rows.length>0;
+  for(const r of photoOrder.rows){
+    const p=prices[r.index];
+    if(!p||r.review||!Number.isSafeInteger(r.qty)||r.qty<=0||!Number.isFinite(p.price)||!(p.volume>0)){complete=false;continue}
+    cost+=Math.round(p.price*r.qty*100)/100;litres+=p.volume*r.qty;
+  }
+  const reference=k=>photoOrder.receipts.length && photoOrder.receipts.every(r=>Number.isFinite(r[k]))?photoOrder.receipts.reduce((n,r)=>n+r[k],0):null;
+  return {cost,litres,complete,dal:reference('dal'),refCost:reference('cost')};
+}
+function photoOrderUI(){
+  const prices=s.priceBook?.rows||[];
+  if(photoPriceRows && photoPriceRows!==s.priceBook?.rows){
+    for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,prices));row.review=true;}
+  }
+  photoPriceRows=s.priceBook?.rows;
+  const snap=photoOrder,t=photoTotals();
+  return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><label>Камера<input type="file" accept="image/*" capture="environment" onchange="readOrderPhotos(this)"></label><label>Выбрать снимки<input type="file" accept="image/*" multiple onchange="readOrderPhotos(this)"></label><p role="status">'+esc(snap.message)+'</p>'+
+    (!prices.length?'<p>Загрузите актуальный прайс для расчёта.</p>':'')+snap.rows.map((r,i)=>'<article><b>'+esc(r.name||'Название не распознано')+'</b><p>'+(r.review?'Проверьте совпадение':'По прайсу')+'</p><select aria-label="Товар" onchange="setPhotoItem('+i+',this.value)"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>'+
+    (r.review && r.index>=0?'<button onclick="setPhotoItem('+i+','+r.index+')">Подтвердить товар</button>':'')+
+    '<label>Количество<input type="number" min="1" step="1" value="'+(r.qty??'')+'" onchange="photoOrder.rows['+i+'].qty=Number(this.value);refreshPhotoOrder()"></label><p>'+ (prices[r.index]?fmt(prices[r.index].price)+' ₸ × '+(r.qty??'—')+' = '+fmt(prices[r.index].price*(r.qty||0))+' ₸':'Цена неизвестна')+'</p><details><summary>Фрагмент фото</summary><img style="width:100%" src="'+r.image+'"></details><button onclick="photoOrder.rows.splice('+i+',1);refreshPhotoOrder()">Удалить строку</button></article>').join('')+
+    '<button onclick="photoOrder.rows.push({name:\'Добавленная позиция\',qty:null,index:-1,review:true,image:\'\'});refreshPhotoOrder()" '+(snap.busy?'disabled':'')+'>+ Добавить пропущенную позицию</button>'+snap.receipts.map((r,i)=>['cost','dal'].map(k=>'<label>Снимок '+(i+1)+' · итог Monolit, '+(k==='cost'?'₸':'дал')+'<input type="number" step=".01" value="'+(r[k]??'')+'" onchange="photoOrder.receipts['+i+'].'+k+'=this.value===\'\'?null:Number(this.value);refreshPhotoOrder()"></label>').join('')).join('')+
+    (snap.rows.length||snap.hashes.size?'<footer class="order-total"><strong>'+(t.complete?'Итого':'Проверенные строки')+' '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)+'</strong>'+
+    (t.complete&&t.dal!=null?' · '+(Math.abs(t.litres/10-t.dal)<=(snap.rows.length+snap.receipts.length)*.005+1e-8?'Литраж совпадает':'Разница '+fmt(t.litres-10*t.dal)+' л'):'')+
+    (t.complete&&t.refCost!=null?' · Разница стоимости '+fmt(t.cost-t.refCost)+' ₸':'')+
+    '<button onclick="copyPhotoOrder()" '+(!t.complete?'disabled':'')+'>Копировать</button><button onclick="finishPhotoOrder()" '+(snap.busy?'disabled':'')+'>Завершить и удалить фото</button></footer>':'')+'</section>';
+}
+function setPhotoItem(i,value){photoOrder.rows[i].index=Number(value);photoOrder.rows[i].review=Number(value)<0;refreshPhotoOrder()}
+function refreshPhotoOrder(){const el=$('photoOrder');if(el)el.outerHTML=photoOrderUI()}
+async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(photoOrder.rows.map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
+function finishPhotoOrder(){if(!photoOrder.busy&&confirm('Завершить расчёт и удалить фотографии?')){photoOrder={rows:[],last:[],hashes:new Set(),receipts:[],message:'Расчёт очищен',busy:false};refreshPhotoOrder()}}
+
 // prices.js
 
 async function pricePdfLines(data){
@@ -4411,6 +4742,7 @@ async function savePriceRows(rows,name) {
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
   if (!commitState({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
       salesImportLog:appendImportLog("Прайс","",rows.length,name)})) throw Error("Прайс не сохранён");
+  for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,rows));row.review=true}
   render();
   return salesImportFeedback("Прайс · " + rows.length + " позиций");
 }
@@ -5636,11 +5968,12 @@ function pointCardUI(r,i) {
   return '<section class="sales-client-card"'+rowData+'><button class="route-back" onclick="'+(i === null?'clientEditIndex=null;render()':'closeRoutePoint()')+'">← '+(i===null?'Клиенты':'Маршрут')+'</button><h2>'+esc(r.name)+'</h2><p>'+esc(pointAddress(r)||"Адрес не указан")+'</p>'+
     '<small>ID KPI · '+esc(fit.id || "Нет данных")+(monoId?' · ID Monolit '+esc(monoId):'')+'</small>'+
     (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
-    pointFitUI(fit)+noteEditorUI(r,i,note)+routeNavLinks(r)+
+    morningCard(r,fit,day)+pointFitUI(fit)+routeNavLinks(r)+
+    '<details><summary>Заметки</summary>'+noteEditorUI(r,i,note)+'</details>'+
     (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
     (fit.id?outletSummaryUI(fit.id,fit,r)+clientQuantitiesUI(fit.id):'<small>Потенциал · недостаточно данных</small>')+
     (i!==null?'<details><summary>Координаты точки</summary><p>'+esc(validCoords(coords)?coords.join(", "):"Нет данных")+'</p><button onclick="capturePoint('+i+')">'+(coords?'Обновить GPS':'Сохранить текущее местоположение')+'</button></details>'+fitLinkControlUI(r,i):'')+
-    (visitTasks(r)?'<details open><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
+    (visitTasks(r)?'<details><summary>Задачи</summary>'+visitTasks(r)+'</details>':'')+
     '<details><summary>Обещания и фотографии</summary><label>Обещание клиенту<textarea id="cardPromise">'+esc(profile.promise || "")+'</textarea></label>'+
     '<button data-key="'+esc(key)+'" onclick="saveClientPromise(this.dataset.key)">Сохранить обещание</button><label>Фото полок<input type="file" accept="image/*" multiple data-key="'+esc(key)+'" onchange="saveShelfPhotos(this.dataset.key,this.files)"></label>'+
     '<button data-key="'+esc(key)+'" onclick="showShelfPhotos(this.dataset.key)">Показать фото</button><div id="shelfPhotos"></div></details>'+pointHistoryUI(r)+'</section>';
@@ -6416,6 +6749,10 @@ function validateMix(v) {
       ))
   )
     fail();
+  if(v.stockThresholds && (!object(v.stockThresholds)||Object.values(v.stockThresholds).some(n=>!Number.isSafeInteger(n)||n<0)))fail();
+  if(v.debtPromises && (!object(v.debtPromises)||Object.values(v.debtPromises).some(d=>!validDate(d))))fail();
+  if(v.morningPlans && (!object(v.morningPlans)||Object.entries(v.morningPlans).some(([day,p])=>
+    !validDate(day)||!object(p)||!object(p.missing)||!object(p.volumes)||Object.values(p.volumes).some(row=>!object(row)||Object.values(row).some(n=>!Number.isFinite(n)||n<0)))))fail();
   validatePilotState(v, fail);
   validateAuditState(v, fail);
   validateModernState(v, fail);
@@ -6569,11 +6906,7 @@ function monthSnapshot(month, state = s) {
     finance: structuredClone(state.finance?.[month] || null),
     sales: structuredClone(state.sales || []),
     forecastDate: state.forecastDate || "",
-    monolit: Object.fromEntries(
-      Object.entries(state.monolit || {}).filter(([day]) =>
-        day.startsWith(month),
-      ),
-    ),
+    monolit: ordersByDispatchMonth(state,month),
     visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),
     travels: (state.travelHistory || []).filter((x) => x.day.startsWith(month)),
   };
@@ -6839,12 +7172,22 @@ function validateModernState(v, fail) {
 }
 
 function closeMonthUI() {
-  return '<section><details><summary>Закрытие месяца</summary><p>Сохранить текущие показатели за '+esc(s.activeMonth)+' в архив. Исправленные отчёты можно загрузить позже.</p><button onclick="archiveCurrentMonth()">Сохранить итог месяца</button></details></section>';
+  const rows=Object.entries(s.monthArchives||{}).filter(([month])=>month<s.activeMonth).sort().reverse();
+  return '<section><details><summary>Закрытие месяца</summary>'+ (rows.map(([month,archive])=>{
+    const ready=finalMonthDetail(month,archive.detail);
+    return '<p>'+esc(month)+' · '+(archive.closedAt?'Закрыт':ready?'Получена итоговая детализация':'Ожидается итоговая детализация')+
+      (ready&&!archive.closedAt?'<button data-month="'+esc(month)+'" onclick="archiveCurrentMonth(this.dataset.month)">Подтвердить закрытие</button>':'')+'</p>';
+  }).join('')||'Нет предыдущих месяцев')+'</details></section>';
 }
 
-function archiveCurrentMonth() {
-  if(!confirm("Сохранить текущий итог месяца в архив?")) return;
-  if(commitState({...s,monthArchives:{...s.monthArchives,[s.activeMonth]:monthSnapshot(s.activeMonth)}})) render();
+function finalMonthDetail(month,detail) {
+  return !!detail && periodMonth(detail.period)===month && detail.dataAsOf===monoDay(month+'-01',new Date(+month.slice(0,4),+month.slice(5),0).getDate()-1);
+}
+
+function archiveCurrentMonth(month) {
+  const archive=s.monthArchives?.[month];
+  if(!archive || month>=s.activeMonth || archive.closedAt || !finalMonthDetail(month,archive.detail) || !confirm('Закрыть '+month+' по итоговой детализации?'))return;
+  if(commitState({...s,monthArchives:{...s.monthArchives,[month]:{...archive,closedAt:new Date().toISOString()}}}))render();
 }
 
 function validDate(value) {
@@ -6888,7 +7231,7 @@ function monthArchiveUI() {
                 " л</p>",
             )
             .join("") +
-          "<p>Отчётов Monolit: " + Object.keys(a.monolit || {}).length + "</p>" +
+          "<p>Отчётов Monolit: " + Object.keys(ordersByDispatchMonth(s,m)).length + "</p>" +
           (a.detail
             ? "<details><summary>Детализация " +
               esc(a.detail.period) +
@@ -7013,7 +7356,7 @@ function stockUI() {
     "<details " +
     (report ? "" : "open") +
     '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
+    stockSettingsUI() + stockSummary() +
     stockExclusionEditor() +
     excludedStockUI() +
     stockChanges() +
@@ -7140,7 +7483,7 @@ function stockChanges() {
       const d = r.qty - p.qty;
       changes.push([
         r,
-        (d > 0 ? "+" : "") +
+        (p.qty===0 && r.qty>0?"Снова в наличии · ":"") + (d > 0 ? "+" : "") +
           fmt(d) +
           " шт. · " +
           (d > 0 ? "+" : "−") +
@@ -7153,7 +7496,7 @@ function stockChanges() {
   }
   for (const [k, r] of a)
     if (!b.has(k))
-      changes.push([r, "Нет строки в новом отчёте · остаток неизвестен"]);
+      changes.push([r, current.complete ? "Отсутствует в подтверждённом полном отчёте" : "Нет строки в новом отчёте · остаток неизвестен"]);
   return (
     '<section><h3>История остатков</h3><label>Сравнить с отчётом</label><select onchange="stockCompareIndex=+this.value;refreshStock()">' +
     reports
@@ -7179,7 +7522,7 @@ function stockChanges() {
           '<div class="task">' +
           esc(r.name) +
           "<br><small>" +
-          esc(t) +
+          esc(t) + esc(stockRiskHint(r,b.get(key(r))||(current.complete?{...r,qty:0}:null),current)) +
           "</small></div>",
       )
       .join("") +
@@ -7297,7 +7640,7 @@ function stockResults() {
               : "В наличии") +
           "</small></div><b>" +
           esc(r.name) +
-          '</b><button onclick="excludeStock(' +
+          '</b><small>'+esc(stockRiskHint(r,r,s.stockReport))+'</small><button onclick="excludeStock(' +
           s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
           ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
           fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
@@ -7417,12 +7760,14 @@ function currentStock() {
 }
 
 function stockLevel(r) {
+  const threshold=s.stockThresholds?.[r.cat] ?? s.stockThresholds?.all;
+  if(Number.isInteger(threshold)) return r.qty===0?"zero":r.qty>threshold?"sufficient":r.qty<r.pack?"critical":"low";
   const packs = Math.floor(r.qty / r.pack);
   return r.qty === 0
     ? "zero"
     : packs === 0
       ? "critical"
-      : packs <= 30
+      : packs <= stockPrefs().limit
         ? "low"
         : "sufficient";
 }
@@ -7459,7 +7804,7 @@ function refreshStock() {
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
   $("stocksummary").innerHTML =
-    stockSummary() +
+    stockSettingsUI() + stockSummary() +
     stockExclusionEditor() +
     excludedStockUI() +
     stockChanges();
@@ -7609,6 +7954,46 @@ function excludedStockUI() {
       .join("") +
     "</details>"
   );
+}
+
+function stockSettingsUI() {
+  return (s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
+    ['all','FLASH','BEER','CSD','LIPTON','KEG','BIB'].map(cat=>'<label>'+ (cat==='all'?'Общий':cat)+'<input type="number" min="0" step="1" data-cat="'+cat+'" value="'+(s.stockThresholds?.[cat]??'')+'" onchange="saveStockThreshold(this)"></label>').join('')+'</details>';
+}
+function saveStockThreshold(input) {
+  const thresholds={...s.stockThresholds};
+  if(input.value==='')delete thresholds[input.dataset.cat];
+  else if(Number.isSafeInteger(+input.value)&&+input.value>=0)thresholds[input.dataset.cat]=+input.value;
+  else return alert('Введите целое число от нуля');
+  if(commitState({...s,stockThresholds:thresholds}))render();
+}
+function stockRiskHint(before,row,report) {
+  if(!row || stockLevel(row)==='sufficient')return '';
+  if(stockAlternatives?.state!==s){
+    const groups=new Map();
+    for(const r of effectiveStock())if(stockLevel(r)==='sufficient'&&!productInfo(r.name).discontinued){
+      if(!groups.has(r.cat))groups.set(r.cat,[]);
+      groups.get(r.cat).push(r);
+    }
+    stockAlternatives={state:s,groups};
+  }
+  const alternatives=(stockAlternatives.groups.get(row.cat)||[]).slice(0,3);
+  const demand=stockDemandIndex(s.detail).get(stockKey({name:row.name}));
+  return (demand?' · Подтверждённые продажи: '+fmt(demand)+' шт. за период':'')+' · Риск для ассортимента FIT и объёма '+row.cat+' · По отчёту '+(report.sourceDate||'без даты')+
+    (alternatives.length?' · В наличии по категории: '+alternatives.map(x=>x.name).join(', '):' · Нет подтверждённой альтернативы');
+}
+
+let stockAlternatives;
+const stockDemandCache=new WeakMap();
+function stockDemandIndex(report) {
+  if(!Array.isArray(report?.shopSales))return new Map();
+  if(stockDemandCache.has(report))return stockDemandCache.get(report);
+  const result=new Map();
+  for(const line of report.shopSales)if(/^шт\.?$/i.test(line.unit)&&Number.isFinite(line.value)){
+    const key=stockKey({name:line.sku.replace(/\s*[(\[,]\s*шт\.?[)\]]?$/i,'')});
+    result.set(key,(result.get(key)||0)+line.value);
+  }
+  stockDemandCache.set(report,result);return result;
 }
 
 // storage.js

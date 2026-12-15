@@ -498,7 +498,9 @@ async function acceptDetail(report) {
   }
   if (duplicate) {
     ledger[month] = entry;
-    if (!commitState({ ...s, reportMonths: ledger }))
+    const next={...s,reportMonths:ledger};
+    if(month===s.activeMonth && previous?.dataHash===report.dataHash)freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
+    if (!commitState(next))
       throw Error("История не сохранена");
     detailMessage(
       "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
@@ -554,6 +556,7 @@ async function acceptDetail(report) {
     next.detail = report;
     next.kpi = report.kpi;
     next.forecastDate = report.dataAsOf;
+    freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
   }
   if (!commitState(next))
     throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
@@ -566,7 +569,7 @@ async function acceptDetail(report) {
   );
 }
 
-function importUndoState(keys = ['detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
+function importUndoState(keys = ['morningPlans','detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
 
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 

@@ -15,7 +15,8 @@ run('invoice.overdue=0');assert.equal(run("debtMatches(invoice,'today')"),false)
 assert.equal(run("orderOverlap([{name:'A',qty:1},{name:'B',qty:2}],[{name:'B',qty:2},{name:'B',qty:1}])"),1);
 assert.equal(run("orderMatch('Flash Ultra 0.25',[{name:'Flash Ultra',volume:.43}]).index"),-1);
 run("s.priceBook={rows:[{name:'A',price:486,volume:.43}]};photoOrder.rows=[{index:0,qty:12,review:false}];photoOrder.receipts=[{cost:5800,dal:.52}]");
-assert.deepEqual(json('photoTotals()'),{cost:5832,litres:5.16,complete:true,dal:.52,refCost:5800});
+assert.deepEqual(json('photoTotals()'),{cost:5832,confirmed:5832,litres:5.16,complete:true,dal:.52,refCost:5800,unknown:0,review:0,recognized:1,discrepancy:false});
+run('photoOrder.rows[0].review=true');assert.equal(run('photoTotals().cost'),5832);assert.equal(run('photoTotals().confirmed'),0);assert.equal(run('photoTotals().complete'),false);
 run('finishPhotoOrder()');assert.equal(run('photoOrder.rows.length'),0);
 console.log('PASS month end, unit thresholds, allocation, promises, overlap, SKU volume and price calculation');
 run(`s.activeMonth='2026-11';s.weekRoute={5:[{name:'Точка',id:'A'}]};

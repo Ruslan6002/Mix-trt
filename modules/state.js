@@ -210,6 +210,10 @@ function validateMix(v) {
       ))
   )
     fail();
+  if(v.stockThresholds && (!object(v.stockThresholds)||Object.values(v.stockThresholds).some(n=>!Number.isSafeInteger(n)||n<0)))fail();
+  if(v.debtPromises && (!object(v.debtPromises)||Object.values(v.debtPromises).some(d=>!validDate(d))))fail();
+  if(v.morningPlans && (!object(v.morningPlans)||Object.entries(v.morningPlans).some(([day,p])=>
+    !validDate(day)||!object(p)||!object(p.missing)||!object(p.volumes)||Object.values(p.volumes).some(row=>!object(row)||Object.values(row).some(n=>!Number.isFinite(n)||n<0)))))fail();
   validatePilotState(v, fail);
   validateAuditState(v, fail);
   validateModernState(v, fail);
@@ -365,7 +369,7 @@ function monthSnapshot(month, state = s) {
     forecastDate: state.forecastDate || "",
     monolit: Object.fromEntries(
       Object.entries(state.monolit || {}).filter(([day]) =>
-        day.startsWith(month),
+        shipmentDay(state.workCalendar,day,state.forecastPrefs?.ship??1).startsWith(month),
       ),
     ),
     visits: (state.visitHistory || []).filter((x) => x.day.startsWith(month)),

@@ -498,7 +498,9 @@ async function acceptDetail(report) {
   }
   if (duplicate) {
     ledger[month] = entry;
-    if (!commitState({ ...s, reportMonths: ledger }))
+    const next={...s,reportMonths:ledger};
+    if(month===s.activeMonth && previous?.dataHash===report.dataHash)freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
+    if (!commitState(next))
       throw Error("История не сохранена");
     detailMessage(
       "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",

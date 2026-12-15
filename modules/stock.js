@@ -231,7 +231,7 @@ function stockChanges() {
   }
   for (const [k, r] of a)
     if (!b.has(k))
-      changes.push([r, "Нет строки в новом отчёте · остаток неизвестен"]);
+      changes.push([r, current.complete ? "Отсутствует в подтверждённом полном отчёте" : "Нет строки в новом отчёте · остаток неизвестен"]);
   return (
     '<section><h3>История остатков</h3><label>Сравнить с отчётом</label><select onchange="stockCompareIndex=+this.value;refreshStock()">' +
     reports
@@ -375,7 +375,7 @@ function stockResults() {
               : "В наличии") +
           "</small></div><b>" +
           esc(r.name) +
-          '</b><button onclick="excludeStock(' +
+          '</b><small>'+esc(stockRiskHint(r,r,s.stockReport))+'</small><button onclick="excludeStock(' +
           s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
           ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
           fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
@@ -502,7 +502,7 @@ function stockLevel(r) {
     ? "zero"
     : packs === 0
       ? "critical"
-      : packs <= 30
+      : packs <= stockPrefs().limit
         ? "low"
         : "sufficient";
 }
@@ -539,7 +539,7 @@ function refreshStock() {
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
   $("stocksummary").innerHTML =
-    stockSummary() +
+    stockSettingsUI() + stockSummary() +
     stockExclusionEditor() +
     excludedStockUI() +
     stockChanges();
@@ -692,7 +692,7 @@ function excludedStockUI() {
 }
 
 function stockSettingsUI() {
-  return '<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
+  return (s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
     ['all','FLASH','BEER','CSD','LIPTON','KEG','BIB'].map(cat=>'<label>'+ (cat==='all'?'Общий':cat)+'<input type="number" min="0" step="1" data-cat="'+cat+'" value="'+(s.stockThresholds?.[cat]??'')+'" onchange="saveStockThreshold(this)"></label>').join('')+'</details>';
 }
 function saveStockThreshold(input) {
@@ -704,7 +704,29 @@ function saveStockThreshold(input) {
 }
 function stockRiskHint(before,row,report) {
   if(!row || stockLevel(row)==='sufficient')return '';
-  const alternatives=report.rows.filter(r=>r.cat===row.cat && stockKey(r)!==stockKey(row) && stockLevel(r)==='sufficient' && !productInfo(r.name).discontinued).slice(0,3);
-  return ' · Риск для ассортимента FIT и объёма '+row.cat+' · По отчёту '+(report.sourceDate||'без даты')+
+  if(stockAlternatives?.state!==s){
+    const groups=new Map();
+    for(const r of effectiveStock())if(stockLevel(r)==='sufficient'&&!productInfo(r.name).discontinued){
+      if(!groups.has(r.cat))groups.set(r.cat,[]);
+      groups.get(r.cat).push(r);
+    }
+    stockAlternatives={state:s,groups};
+  }
+  const alternatives=(stockAlternatives.groups.get(row.cat)||[]).slice(0,3);
+  const demand=stockDemandIndex(s.detail).get(stockKey({name:row.name}));
+  return (demand?' · Подтверждённые продажи: '+fmt(demand)+' шт. за период':'')+' · Риск для ассортимента FIT и объёма '+row.cat+' · По отчёту '+(report.sourceDate||'без даты')+
     (alternatives.length?' · В наличии по категории: '+alternatives.map(x=>x.name).join(', '):' · Нет подтверждённой альтернативы');
+}
+
+let stockAlternatives;
+const stockDemandCache=new WeakMap();
+function stockDemandIndex(report) {
+  if(!Array.isArray(report?.shopSales))return new Map();
+  if(stockDemandCache.has(report))return stockDemandCache.get(report);
+  const result=new Map();
+  for(const line of report.shopSales)if(/^шт\.?$/i.test(line.unit)&&Number.isFinite(line.value)){
+    const key=stockKey({name:line.sku.replace(/\s*[(\[,]\s*шт\.?[)\]]?$/i,'')});
+    result.set(key,(result.get(key)||0)+line.value);
+  }
+  stockDemandCache.set(report,result);return result;
 }

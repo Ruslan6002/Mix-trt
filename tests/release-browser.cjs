@@ -3,13 +3,13 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior="b02984ab3bf48288a68879424a81969e4764f37c";
+const prior="3a12734e49946143399659bb4360d6c7c8f6bfd1";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";
   const file=path.resolve(root,name);
   if(!file.startsWith(root+path.sep)||!fs.existsSync(file)){res.writeHead(404);return res.end();}
-  const legacy=!upgraded&&["index.html","styles.css","app.js","sw.js"].includes(name);
+  const legacy=!upgraded&&["index.html","styles.css","app.js","sw.js","modules/runtime.js"].includes(name);
   res.setHeader("Content-Type",/\.m?js$/.test(name)?"application/javascript":name.endsWith(".css")?"text/css":name.endsWith(".html")?"text/html":"application/octet-stream");
   res.end(legacy?execFileSync("git",["show",prior+":"+name],{cwd:root,maxBuffer:2000000}):fs.readFileSync(file));
 });

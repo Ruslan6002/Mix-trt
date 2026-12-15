@@ -79,7 +79,7 @@ function render() {
   } else if (tab === 2) {
     h = monoUI();
   } else if (tab === 11) {
-    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+priceCalcUI();
+    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+photoOrderUI()+priceCalcUI();
   } else if (tab === 12) {
     h = '<div class="pagehead">FIT</div><button onclick="go(9)">← Инструменты</button>'+salesFitGuideUI();
   } else if (tab === 9) {

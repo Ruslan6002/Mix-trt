@@ -30,7 +30,7 @@ function parseDebt(rows) {
     items.push({shop,agent:String(row[agent] || "").trim().replace(/\s+/g," "),number:match[1],date:match[2],
       planned:money(row[plan]),overdue:money(row[overdue]),days:String(row[days] ?? "").trim()});
   }
-  if (!items.length) throw Error("В отчёте ДЗ нет накладных");
+  if (!items.length && !rows.slice(head+2).some(row=>/^итого/i.test(String(row[label]).trim()) && [plan,overdue].every(i=>row[i]!=null && String(row[i]).trim()!=="" && money(row[i])===0))) throw Error("В отчёте ДЗ нет накладных");
   return {date:String(title).match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || "",items};
 }
 

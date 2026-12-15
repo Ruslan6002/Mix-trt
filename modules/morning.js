@@ -1,15 +1,24 @@
-// Positive differences between dated cumulative reports are confirmed sales in an interval.
-function outletCapacity(history) {
-  const capacity={},dates={};
-  for(let i=1;i<history.length;i++){
-    const [day,after]=history[i],[beforeDay,before]=history[i-1];
-    if(day.slice(0,7)!==beforeDay.slice(0,7))continue;
-    for(const [cat,value] of Object.entries(after.totals)){
-      const increase=value-before.totals[cat];
-      if(increase>0){capacity[cat]=Math.max(capacity[cat]||0,increase);dates[cat]=day;}
+function historicalOutletCapacity(state,id,day) {
+  const dates=new Map();
+  // Each detail replaces the preceding cumulative report for its own month.
+  const reports=new Map();
+  for(const detail of [...Object.values(state.monthArchives||{}).map(a=>a.detail),...(state.detailHistory||[]),state.detailPrevious,state.detail]){
+    if(!detail || !validDate(detail.dataAsOf) || detail.dataAsOf>day)continue;
+    const month=periodMonth(detail.period),prev=reports.get(month);
+    if(!prev||detail.dataAsOf>=prev.dataAsOf)reports.set(month,detail);
+  }
+  for(const [month,report] of reports){
+    for(const row of indexedShopSales(report).get(normalizeId(id))||[]){
+      if(!validDate(row.date)||!row.date.startsWith(month+'-')||row.date>day)continue;
+      if(!dates.has(row.date))dates.set(row.date,[]);
+      dates.get(row.date).push(row);
     }
   }
-  return {capacity,lastGrowth:Object.values(dates).sort().at(-1)};
+  const sums={},counts={};
+  for(const rows of dates.values())for(const [cat,n] of Object.entries(measuredSales(rows).totals)){
+    if(n>0){sums[cat]=(sums[cat]||0)+n;counts[cat]=(counts[cat]||0)+1}
+  }
+  return Object.fromEntries(Object.entries(sums).map(([cat,n])=>[cat,n/counts[cat]]));
 }
 function allocateMorning(rows,items) {
   const volumes={},missing={};
@@ -43,13 +52,13 @@ function freezeMorning(next,day) {
     rows.set(key,{key,id,capacity:{}});
     if(id)ids.set(id,1+(ids.get(id)||0));
   }
-  for(const row of rows.values())if(ids.get(row.id)===1)row.capacity=outletCapacity(datedOutletSales(next,row.id)).capacity;
+  for(const row of rows.values())if(ids.get(row.id)===1)row.capacity=historicalOutletCapacity(next,row.id,day);
   next.morningPlans={...next.morningPlans,[day]:{source:next.detail.dataHash,asOf:next.detail.dataAsOf,...allocateMorning([...rows.values()],projection.items)}};
 }
 function morningCard(row,fit,day) {
   const key=routeKey(row),plan=s.morningPlans?.[day],values=plan?.volumes[key]||{};
   const history=fit.id?datedOutletSales(s,fit.id):[],priority=priorityForOutlet(row,fit,history);
-  const sales=indexedShopSales(s.detail).get(normalizeId(fit.id))||[];
+  const sales=[s.detail,...(s.detailHistory||[]),...Object.values(s.monthArchives||{}).map(a=>a.detail)].flatMap(report=>indexedShopSales(report).get(normalizeId(fit.id))||[]);
   const dates=sales.filter(v=>v.value>0 && validDate(v.date)).map(v=>v.date).sort();
   return '<div class="morning-card">'+priority.reasons.slice(0,3).map(x=>'<p>'+esc(x)+'</p>').join('')+
     '<b>Утренний план</b><div class="morning-litres">'+['BEER','CSD','Flash','Lipton'].map(cat=>'<span>'+cat+' <strong>'+ (Number.isFinite(values[cat])?forecastLit(values[cat]):'—')+'</strong></span>').join('')+'</div>'+

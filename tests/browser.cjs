@@ -238,7 +238,7 @@ async function main() {
             ["Тестовое кега",30,1,12500,"кега","Пиво"],["Pepsi",2.5,6,999,"бут.","PEPSI"]
           ]),"Прайс");
           await q.evaluate(()=>go(11));
-          await q.locator('#view input[type=file]').setInputFiles(process.env.MIX_PRIVATE_KEG_PRICE || {name:"price.xlsx",mimeType:"application/octet-stream",buffer:x.write(book,{type:"buffer",bookType:"xlsx"})});
+          await q.locator('#view input[accept*=xls]').setInputFiles(process.env.MIX_PRIVATE_KEG_PRICE || {name:"price.xlsx",mimeType:"application/octet-stream",buffer:x.write(book,{type:"buffer",bookType:"xlsx"})});
           await q.locator("#priceImportStatus").filter({hasText:"позиций"}).waitFor();
           await q.locator("#priceCategory").selectOption("BEER");
           await q.locator("#priceQuery").fill("кег");

@@ -3,7 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior="3a12734e49946143399659bb4360d6c7c8f6bfd1";
+const prior="9c18fd4c4b5ca88ae5392462a019c1e064577e42";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";

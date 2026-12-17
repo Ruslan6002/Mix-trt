@@ -1,6 +1,135 @@
 // All images and order lines live in memory until confirmation or page reload.
 let photoPriceRows;
 let photoOrder={detected:0,blank:0,errors:[],rows:[],hashes:new Set(),last:[],receipts:[],busy:false,message:''};
+// The capture queue belongs to this order and is never written to storage.
+const orderShots=[];
+let orderCamera=null;
+
+function renderOrderShots() {
+  const cam=orderCamera;
+  if(!cam)return;
+  cam.dialog.querySelector('.order-shots').innerHTML=orderShotThumbnails(true);
+  cam.dialog.querySelector('.order-run').textContent='Распознать все ('+orderShots.length+')';
+  cam.dialog.querySelector('.order-run').disabled=!orderShots.length;
+}
+
+function orderShotThumbnails(inCamera=false) {
+  if(!orderShots.length)return '';
+  return '<div class="order-shot-strip">'+orderShots.map((shot,i)=>
+    '<div class="order-shot"><button type="button" aria-label="Переснять снимок '+(i+1)+'" onclick="openOrderCamera('+i+')"><img alt="Снимок '+(i+1)+'" src="'+shot.url+'"></button>'+
+    '<button type="button" class="order-shot-delete" aria-label="Удалить снимок '+(i+1)+'" onclick="removeOrderShot('+i+')">×</button></div>'
+  ).join('')+'</div>'+(inCamera?'<small>Снимков: '+orderShots.length+'</small>':'');
+}
+
+function addOrderShot(file,index=null) {
+  const shot={file,url:URL.createObjectURL(file)};
+  if(index!=null&&orderShots[index]){
+    URL.revokeObjectURL(orderShots[index].url);
+    orderShots[index]=shot;
+  }else orderShots.push(shot);
+}
+
+function removeOrderShot(index) {
+  const [shot]=orderShots.splice(index,1);
+  if(shot)URL.revokeObjectURL(shot.url);
+  if(orderCamera)orderCamera.retake=null;
+  renderOrderShots();
+  refreshPhotoOrder();
+}
+
+function clearOrderShots() {
+  for(const shot of orderShots)URL.revokeObjectURL(shot.url);
+  orderShots.length=0;
+}
+
+function queueOrderPhotos(input) {
+  if(photoOrder.busy)return;
+  for(const file of input.files)addOrderShot(file);
+  input.value='';
+  refreshPhotoOrder();
+}
+
+function closeOrderCamera() {
+  const cam=orderCamera;
+  if(!cam)return;
+  orderCamera=null;
+  cam.stream?.getTracks().forEach(track=>track.stop());
+  cam.video.srcObject=null;
+  cam.dialog.close();
+  cam.dialog.remove();
+}
+
+async function openOrderCamera(retake=null) {
+  if(photoOrder.busy)return;
+  if(orderCamera){
+    orderCamera.retake=retake;
+    orderCamera.dialog.querySelector('.order-camera-status').textContent='Переснятие снимка '+(retake+1);
+    return;
+  }
+  if(!navigator.mediaDevices?.getUserMedia){
+    photoOrder.message='Встроенная камера недоступна. Выберите снимки из галереи.';
+    refreshPhotoOrder();
+    return;
+  }
+  const dialog=document.createElement('dialog');
+  dialog.className='order-camera';
+  dialog.innerHTML='<video autoplay playsinline muted aria-label="Вид с камеры"></video><p class="order-camera-status" role="status">Подключение камеры…</p><div class="order-shots"></div>'+
+    '<div class="order-camera-actions"><button type="button" onclick="closeOrderCamera()">Закрыть</button><button type="button" class="order-shutter" onclick="captureOrderShot()" disabled>Снять</button><button type="button" class="order-run" onclick="recognizeQueuedOrderPhotos()" disabled>Распознать все (0)</button></div>';
+  const video=dialog.querySelector('video'),cam={dialog,video,retake,stream:null,capturing:false};
+  orderCamera=cam;
+  dialog.addEventListener('cancel',event=>{event.preventDefault();closeOrderCamera()});
+  document.body.append(dialog);
+  dialog.showModal();
+  renderOrderShots();
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}
+    });
+    if(orderCamera!==cam){stream.getTracks().forEach(track=>track.stop());return}
+    cam.stream=stream;
+    video.srcObject=stream;
+    await video.play();
+    if(orderCamera!==cam)return;
+    dialog.querySelector('.order-shutter').disabled=false;
+    dialog.querySelector('.order-camera-status').textContent=retake==null?'':'Переснятие снимка '+(retake+1);
+  }catch{
+    if(orderCamera!==cam)return;
+    closeOrderCamera();
+    photoOrder.message='Камера недоступна. Проверьте разрешение или выберите снимки из галереи.';
+    refreshPhotoOrder();
+  }
+}
+
+function captureOrderShot() {
+  const cam=orderCamera;
+  if(!cam||cam.capturing||!cam.video.videoWidth)return;
+  cam.capturing=true;
+  const {video}=cam,ratio=Math.min(1,1800/Math.max(video.videoWidth,video.videoHeight));
+  const canvas=photoCanvas(video.videoWidth*ratio,video.videoHeight*ratio);
+  canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+  canvas.toBlob(blob=>{
+    if(orderCamera!==cam)return;
+    cam.capturing=false;
+    if(!blob){cam.dialog.querySelector('.order-camera-status').textContent='Снимок не сохранён. Попробуйте ещё раз.';return}
+    addOrderShot(new File([blob],'Monolit-'+Date.now()+'.jpg',{type:'image/jpeg'}),cam.retake);
+    cam.retake=null;
+    cam.dialog.querySelector('.order-camera-status').textContent='';
+    renderOrderShots();
+    refreshPhotoOrder();
+  },'image/jpeg',.9);
+}
+
+function recognizeQueuedOrderPhotos() {
+  if(photoOrder.busy||!orderShots.length)return;
+  closeOrderCamera();
+  const files=orderShots.map(shot=>shot.file);
+  clearOrderShots();
+  return readOrderPhotos(files);
+}
+if(typeof window.addEventListener==='function')window.addEventListener('pagehide',closeOrderCamera);
+if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)closeOrderCamera();
+});
 function photoCanvas(width,height) {
   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width));canvas.height=Math.max(1,Math.round(height));return canvas;
 }
@@ -320,10 +449,9 @@ function orderOverlap(previous,rows){
   }
   return 0;
 }
-async function readOrderPhotos(input){
+async function readOrderPhotos(files){
   if(photoOrder.busy)return;
   if(!s.priceBook?.rows?.length)photoOrder.message='Прайс не загружен: после распознавания загрузите прайс и выберите товары.';
-  const files=Array.from(input.files);input.value='';
   photoOrder.busy=true;let worker;
   try{
     for(const file of files){
@@ -375,7 +503,8 @@ function photoOrderUI(){
   if(photoPriceRows&&photoPriceRows!==s.priceBook?.rows)for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,prices));row.review=true}
   photoPriceRows=s.priceBook?.rows;
   const snap=photoOrder,t=photoTotals(),locked=snap.busy?'disabled':'';
-  return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><label>Камера<input type="file" accept="image/*" capture="environment" onchange="readOrderPhotos(this)" '+locked+'></label><label>Выбрать снимки<input type="file" accept="image/*" multiple onchange="readOrderPhotos(this)" '+locked+'></label><p role="status">'+esc(snap.message)+'</p>'+
+  return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><div class="order-camera-actions"><button type="button" onclick="openOrderCamera()" '+locked+'>Камера</button><label class="order-gallery">Из галереи<input aria-label="Из галереи" type="file" accept="image/*" multiple onchange="queueOrderPhotos(this)" '+locked+'></label></div>'+
+    orderShotThumbnails()+(orderShots.length?'<button type="button" onclick="recognizeQueuedOrderPhotos()">Распознать все ('+orderShots.length+')</button>':'')+'<p role="status">'+esc(snap.message)+'</p>'+
     (snap.errors?.length?'<p style="color:#e8b14a">Не обработано снимков: '+snap.errors.length+'. '+snap.errors.map(e=>esc(e.name+' · '+e.message)).join('<br>')+'</p>':'')+
     (!prices.length?'<p>Загрузите актуальный прайс для расчёта.</p>':'')+
     (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
@@ -392,7 +521,7 @@ function photoOrderUI(){
         '<button onclick="removePhotoRow('+i+')" '+locked+'>Удалить строку</button></details></article>';
     }).join('')+
     '<button onclick="photoOrder.rows.push({name:\'Добавленная позиция\',qty:null,index:-1,review:true,edit:true,image:\'\'});refreshPhotoOrder()" '+locked+'>+ Добавить позицию</button>'+
-    (snap.rows.length||snap.hashes.size||snap.errors?.length?'<footer class="order-total"><small>По действующему прайсу, без акций</small><p><strong>'+(t.complete?'Итого':'Предварительно')+' '+fmt(t.cost)+' ₸</strong><br>Подтверждено '+fmt(t.confirmed)+' ₸ · '+forecastLit(t.litres)+'</p>'+
+    (snap.rows.length||snap.hashes.size||snap.errors?.length||orderShots.length?'<footer class="order-total"><small>По действующему прайсу, без акций</small><p><strong>'+(t.complete?'Итого':'Предварительно')+' '+fmt(t.cost)+' ₸</strong><br>Подтверждено '+fmt(t.confirmed)+' ₸ · '+forecastLit(t.litres)+'</p>'+
     (t.unknown?'<p style="color:#e8b14a">'+t.unknown+' поз. без цены или количества не включены в предварительную сумму.</p>':'')+
     (t.review?'<p>Всего требуется проверить: '+t.review+'</p>':'')+
     (t.discrepancy?'<p style="color:#e8b14a">Литраж отличается от итога Monolit на '+fmt(t.litres-10*t.dal)+' л. Возможно, снята часть заказа. Проверьте состав.</p>':t.dal!=null?' · Литраж совпадает':'<small>Контрольный литраж не распознан. Ввод необязателен.</small>')+
@@ -415,4 +544,4 @@ function removePhotoRow(i){if(confirm('Удалить позицию из рас
 function setPhotoItem(i,value){const r=photoOrder.rows[i];r.index=Number(value);r.review=r.index<0||!Number.isSafeInteger(r.qty)||r.qty<=0;r.edit=false;refreshPhotoOrder()}
 function refreshPhotoOrder(){const el=$('photoOrder');if(el)el.outerHTML=photoOrderUI()}
 async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(photoOrder.rows.map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
-function finishPhotoOrder(){if(!photoOrder.busy&&confirm('Завершить расчёт и удалить фотографии?')){photoOrder={detected:0,blank:0,errors:[],rows:[],last:[],hashes:new Set(),receipts:[],message:'Расчёт очищен',busy:false};refreshPhotoOrder()}}
+function finishPhotoOrder(){if(!photoOrder.busy&&confirm('Завершить расчёт и удалить фотографии?')){closeOrderCamera();clearOrderShots();photoOrder={detected:0,blank:0,errors:[],rows:[],last:[],hashes:new Set(),receipts:[],message:'Расчёт очищен',busy:false};refreshPhotoOrder()}}

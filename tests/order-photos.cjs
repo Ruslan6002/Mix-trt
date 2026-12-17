@@ -37,6 +37,7 @@ const server=http.createServer((req,res)=>{
       await p.evaluate(()=>go(11));
       const before=await p.evaluate(()=>JSON.stringify(s));
       await p.locator('#photoOrder input[multiple]').setInputFiles([beer,soft,soft]);
+      await p.getByRole('button',{name:'Распознать все (3)'}).click();
       await p.waitForFunction(()=>!photoOrder.busy && photoOrder.rows.length>0,null,{timeout:120000});
       const v=await p.evaluate(()=>({qty:photoOrder.rows.map(r=>r.qty),refs:photoOrder.receipts,hashes:photoOrder.hashes.size,names:photoOrder.rows.map(r=>r.name)}));
       assert.deepEqual(v.qty,[24,48,40,48,24,12,20,20,20,12,24,12]);
@@ -58,6 +59,7 @@ const server=http.createServer((req,res)=>{
       console.log('PASS '+engine+' offline photo input: 12 quantities, receipt totals, duplicate and cleanup');
       async function read(file,expected,indices,detected){
         await p.locator('#photoOrder input[multiple]').setInputFiles(file);
+        await p.getByRole('button',{name:'Распознать все (1)'}).click();
         await p.waitForFunction(()=>!photoOrder.busy&&photoOrder.hashes.size>0,null,{timeout:180000});
         const rows=await p.evaluate(()=>photoOrder.rows.map(r=>({name:r.name,qty:r.qty,index:r.index,review:r.review})));
         console.log(engine,'new photograph',JSON.stringify(rows));

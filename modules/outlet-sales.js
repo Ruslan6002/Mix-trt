@@ -75,8 +75,5 @@ function priorityForOutlet(row, fit, history) {
       Number(s.tasks.some(t => !t.done && t.shop === key)) - Number(completed)));
     result.label = ['Низкий','Средний','Высокий'][result.rank];
   }
-  const client=linkedOutlet(row);
-  result.overdue=client ? (s.debtReport?.items||[]).filter(r=>s.debtOutletLinks?.[debtInvoiceKey(r)]===client.localId)
-    .reduce((sum,r)=>sum+r.overdue,0) : null;
   return result;
 }

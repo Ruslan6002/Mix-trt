@@ -66,5 +66,5 @@ function morningCard(row,fit,day) {
   return '<div class="morning-card">'+priority.reasons.slice(0,3).map(x=>'<p>'+esc(x)+'</p>').join('')+
     '<b>Утренний план</b><div class="morning-litres">'+['BEER','CSD','Flash','Lipton'].map(cat=>'<span>'+cat+' <strong>'+ (Number.isFinite(values[cat])?forecastLit(values[cat]):'—')+'</strong></span>').join('')+'</div>'+
     (!plan?'<small>Ожидается актуальная детализация рабочего дня.</small>':Object.keys(values).length<4||Object.keys(plan.missing).length?'<small>Недостаточно подтверждённого потенциала для полного распределения.</small>':'')+
-    (priority.overdue>0?'<p class="warning">Просроченная ДЗ · '+fmt(priority.overdue)+' ₸</p>':'')+'<p>Последняя закупка · '+esc(dates.at(-1)||'дата не подтверждена')+'</p>'+debtReminderUI(pointClient(row)?.localId)+'</div>';
+    '<p>Последняя закупка · '+esc(dates.at(-1)||'дата не подтверждена')+'</p>'+'</div>';
 }

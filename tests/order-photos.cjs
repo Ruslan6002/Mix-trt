@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{
 (async()=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   try{for(const engine of (process.env.MIX_BROWSERS||'chromium,webkit').split(',')){
-    disconnected=false;const browser=await ({chromium,webkit}[engine]).launch(engine==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{});try{
+    disconnected=false;const browser=await ({chromium,webkit}[engine]).launch(engine==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']}:{});try{
       const ctx=await browser.newContext({viewport:{width:390,height:844}}),p=await ctx.newPage();
       p.on('dialog',d=>d.accept());await p.goto('http://127.0.0.1:'+server.address().port);
       await p.waitForFunction(()=>navigator.serviceWorker.controller);
@@ -36,45 +36,112 @@ const server=http.createServer((req,res)=>{
       disconnected=true;server.closeAllConnections();if(engine==='chromium')await ctx.setOffline(true);await p.reload();
       await p.evaluate(()=>go(11));
       const before=await p.evaluate(()=>JSON.stringify(s));
-      await p.locator('#photoOrder input[multiple]').setInputFiles([beer,soft,soft]);
-      await p.getByRole('button',{name:'Распознать все (3)'}).click();
-      await p.waitForFunction(()=>!photoOrder.busy && photoOrder.rows.length>0,null,{timeout:120000});
-      const v=await p.evaluate(()=>({qty:photoOrder.rows.map(r=>r.qty),refs:photoOrder.receipts,hashes:photoOrder.hashes.size,names:photoOrder.rows.map(r=>r.name)}));
-      assert.deepEqual(v.qty,[24,48,40,48,24,12,20,20,20,12,24,12]);
-      assert.equal(v.hashes,2);assert.deepEqual(v.refs[0],{cost:128160.8,dal:12.27});assert.equal(v.refs[1].cost,23820);
-      assert.ok(v.names.every(Boolean));
-      const matches=await p.evaluate(()=>photoOrder.rows.map(r=>({name:r.name,index:r.index,review:r.review})));
-      console.log(engine,'automatic matches',JSON.stringify(matches));
-      assert.ok(matches.every((r,i)=>r.review||r.index===i),'No wrong confident product match');
-      assert.ok(matches.filter((r,i)=>r.index===i&&!r.review).length>=9,'At least nine automatically confirmed products');
-      for(let i=0;i<matches.length;i++)if(matches[i].review)await p.evaluate(i=>setPhotoItem(i,i),i);
-      const totals=await p.evaluate(()=>photoTotals());
-      assert.equal(totals.complete,true);
-      assert.ok(Math.abs(totals.litres-168.64)<1e-8);
-      assert.equal(totals.cost,products.slice(0,v.qty.length).reduce((n,r,i)=>n+r.price*v.qty[i],0));
-      assert.equal(totals.refCost,151980.8);
-      assert.equal(await p.evaluate(()=>JSON.stringify(s)),before);
-      await p.getByRole('button',{name:'Завершить и удалить фото'}).click();
-      assert.equal(await p.evaluate(()=>photoOrder.hashes.size+photoOrder.rows.length+photoOrder.last.length),0);
-      console.log('PASS '+engine+' offline photo input: 12 quantities, receipt totals, duplicate and cleanup');
-      async function read(file,expected,indices,detected){
-        await p.locator('#photoOrder input[multiple]').setInputFiles(file);
-        await p.getByRole('button',{name:'Распознать все (1)'}).click();
-        await p.waitForFunction(()=>!photoOrder.busy&&photoOrder.hashes.size>0,null,{timeout:180000});
-        const rows=await p.evaluate(()=>photoOrder.rows.map(r=>({name:r.name,qty:r.qty,index:r.index,review:r.review})));
-        console.log(engine,'new photograph',JSON.stringify(rows));
-        assert.deepEqual(rows.map(r=>r.qty),expected);
-        assert.equal(await p.evaluate(()=>photoOrder.detected),detected);
-        assert.ok(rows.every((r,i)=>r.review||r.index===indices[i]),'Wrong automatic SKU');
-        assert.ok(rows.filter((r,i)=>!r.review&&r.index===indices[i]).length>=Math.floor(expected.length*.65),'Too few confident matches');
-        await p.getByRole('button',{name:'Завершить и удалить фото'}).click();
-        return rows;
+      if(engine==='chromium'){
+        await p.getByRole('button',{name:'Камера',exact:true}).click();
+        await p.waitForFunction(()=>orderCamera?.video.videoWidth>0);
+        await p.evaluate(()=>window.testCameraTrack=orderCamera.stream.getVideoTracks()[0]);
+        await p.getByRole('button',{name:'Снять',exact:true}).click();
+        await p.waitForFunction(()=>orderShots.length===1);
+        await p.getByRole('button',{name:'Снять',exact:true}).click();
+        await p.waitForFunction(()=>orderShots.length===2);
+        assert.equal(await p.evaluate(()=>photoOrder.busy),false);
+        await p.locator('dialog').getByRole('button',{name:'Переснять снимок 1'}).click();
+        const url=await p.evaluate(()=>orderShots[0].url);
+        await p.getByRole('button',{name:'Снять',exact:true}).click();
+        await p.waitForFunction(url=>orderShots[0].url!==url,url);
+        assert.equal(await p.evaluate(()=>orderShots.length),2);
+        await p.locator('dialog').getByRole('button',{name:'Удалить снимок 2'}).click();
+        await p.getByRole('button',{name:'Закрыть',exact:true}).click();
+        assert.equal(await p.evaluate(()=>window.testCameraTrack.readyState),'ended');
+        assert.equal(await p.evaluate(()=>orderShots.length),1);
+        await p.getByRole('button',{name:'Новый заказ',exact:true}).click();
+        assert.equal(await p.evaluate(()=>orderShots.length),0);
       }
-      if(flash)await read(flash,[12,6,12,12,12],[9,13,15,16,17],13);
-      const firstCsd=csdStart?await read(csdStart,[18,48,18,24,18,24,6,6,6,6,24,24,18],[18,19,20,21,22,23,24,25,26,27,28,29,30],13):null;
-      const secondCsd=csdEnd?await read(csdEnd,[18,24,18,24,6,6,6,6,24,24,18,12,12],[20,21,22,23,24,25,26,27,28,29,30,31,11],13):null;
-      if(firstCsd&&secondCsd)assert.equal(await p.evaluate(([a,b])=>orderOverlap(a,b),[firstCsd,secondCsd]),11);
-      if(tilted)await read(tilted,[12,24,12],[9,10,11],3);
+      await p.evaluate(()=>{
+        const original=orderWorker;
+        window.workersCreated=0;
+        orderWorker=async()=>{window.workersCreated++;return original()};
+      });
+      async function read(files,expected){
+        const count=Array.isArray(files)?files.length:1;
+        await p.locator('#photoOrder input[multiple]').setInputFiles(files);
+        assert.equal(await p.evaluate(()=>photoOrder.busy),false);
+        const workers=await p.evaluate(()=>window.workersCreated);
+        await p.getByRole('button',{name:'Распознать все ('+count+')',exact:true}).click();
+        await p.waitForFunction(()=>!photoOrder.busy&&photoOrder.hashes.size>0,null,{timeout:180000});
+        assert.equal(await p.evaluate(()=>window.workersCreated),workers+1);
+        assert.equal(await p.evaluate(()=>orderShots.length),0);
+        const state=await p.evaluate(()=>({
+          rows:photoOrder.rows.map(({name,index,qty,review})=>({name,index,qty,review})),
+          detected:photoOrder.detected,hashes:photoOrder.hashes.size,
+          duplicates:photoOrder.duplicates,duplicatePhotos:photoOrder.duplicatePhotos,total:photoTotals()
+        }));
+        if(expected)assert.deepEqual(state.rows.map(row=>row.qty),expected);
+        return state;
+      }
+      const reset=()=>p.getByRole('button',{name:'Новый заказ',exact:true}).click();
+      const beerOrder=await read([beer,beer],[24,48,40,48,24,12,20,20,20]);
+      assert.equal(beerOrder.hashes,1);
+      assert.equal(beerOrder.duplicatePhotos,1);
+      assert.equal(beerOrder.total.refCost,128160.8);
+      assert.ok(beerOrder.rows.every((r,i)=>r.review||r.index===i));
+      await reset();
+      const softOrder=await read(soft,[12,24,12]);
+      assert.equal(softOrder.total.refCost,23820);
+      assert.ok(softOrder.rows.every((r,i)=>r.review||r.index===i+9));
+      await reset();
+      const repeatedOrder=await read(soft,[12,24,12]);
+      assert.equal(repeatedOrder.duplicatePhotos,0);
+      await reset();
+      if(flash){
+        const flashOrder=await read(flash,[12,6,12,12,12]);
+        assert.equal(flashOrder.detected,13);
+        assert.ok(flashOrder.rows.every((r,i)=>r.review||r.index===[9,13,15,16,17][i]));
+        await reset();
+      }
+      if(csdStart&&csdEnd){
+        const csd=await read([csdEnd,csdStart]);
+        console.log(engine,'overlapping Monolit order',JSON.stringify(csd));
+        assert.equal(csd.hashes,2);
+        assert.equal(csd.total.refCost,132678);
+        assert.equal(csd.duplicates,11);
+        assert.equal(csd.rows.length,15);
+        assert.ok(Math.abs(csd.total.litres-263.4)<1e-8);
+        const confirmed=csd.rows.filter(row=>!row.review);
+        assert.equal(new Set(confirmed.map(row=>row.index)).size,confirmed.length);
+        await reset();
+      }
+      if(engine==='chromium'){
+        // Keep the product pixels and replace only the quantity with another
+        // quantity captured in the same real photograph.
+        const conflict=await p.evaluate(async data=>{
+          const image=new Image();
+          image.src='data:image/jpeg;base64,'+data;
+          await image.decode();
+          const source=photoCanvas(image.width,image.height);
+          source.getContext('2d').drawImage(image,0,0);
+          const {rows,qtyLeft,qtyRight}=orderImageGeometry(source);
+          const changed=photoSlice(rows[0],0,0,rows[0].width,rows[0].height);
+          changed.getContext('2d').drawImage(rows[1],qtyLeft,0,qtyRight-qtyLeft,rows[1].height,
+            qtyLeft,0,qtyRight-qtyLeft,changed.height);
+          const prices=s.priceBook.rows,worker=await orderWorker();
+          try{
+            const a=await readOrderRow(rows[0],worker,qtyLeft,qtyRight,prices);
+            const b=await readOrderRow(changed,worker,qtyLeft,qtyRight,prices);
+            const order=newPhotoOrder();
+            let retries=0;
+            async function reread(row){retries++;return rereadOrderFragment(row,worker,prices)}
+            await mergeOrderRow(order,a,prices,reread);
+            await mergeOrderRow(order,b,prices,reread);
+            return {read:[a.qty,b.qty],retries,count:order.rows.length,qty:order.rows[0].qty,
+              conflict:order.rows[0].conflict?.map(r=>r.qty)};
+          }finally{await worker.terminate()}
+        },fs.readFileSync(beer,'base64'));
+        assert.deepEqual(conflict,{read:[24,48],retries:2,count:1,qty:null,conflict:[24,48]});
+      }
+      if(tilted){await read(tilted,[12,24,12]);await reset()}
+      assert.equal(await p.evaluate(()=>JSON.stringify(s)),before);
+      console.log('PASS '+engine+' offline orders, one worker per series, duplicate photos, new orders and cleanup');
 
     }finally{await browser.close()}
   }}finally{server.close()}

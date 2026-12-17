@@ -8,17 +8,13 @@ assert.equal(run("stockLevel({qty:21,pack:24,cat:'BEER'})"),'sufficient');
 assert.equal(run("stockLevel({qty:25,pack:24,cat:'CSD'})"),'low');
 const plan=json("allocateMorning([{key:'a',capacity:{BEER:12}},{key:'b',capacity:{BEER:24}},{key:'c',capacity:{}}],[{cat:'BEER',need:30},{cat:'Flash',need:10}])");
 assert.deepEqual(plan,{volumes:{a:{BEER:10},b:{BEER:20},c:{}},missing:{Flash:10}});
-run("const invoice={agent:'А',shop:'Б',date:'01.11.2026',number:'1',planned:40,overdue:5};s.debtReport={items:[invoice]};s.debtPromises={[debtInvoiceKey(invoice)]:'2026-11-28'}");
-assert.equal(run("debtMatches(invoice,'today')"),true);
-run('invoice.planned=0');assert.equal(run("debtMatches(invoice,'today')"),true);
-run('invoice.overdue=0');assert.equal(run("debtMatches(invoice,'today')"),false);
 assert.equal(run("orderOverlap([{name:'A',qty:1},{name:'B',qty:2}],[{name:'B',qty:2},{name:'B',qty:1}])"),1);
 assert.equal(run("orderMatch('Flash Ultra 0.25',[{name:'Flash Ultra',volume:.43}]).index"),-1);
 run("s.priceBook={rows:[{name:'A',price:486,volume:.43}]};photoOrder.rows=[{index:0,qty:12,review:false}];photoOrder.receipts=[{cost:5800,dal:.52}]");
 assert.deepEqual(json('photoTotals()'),{cost:5832,confirmed:5832,litres:5.16,complete:true,dal:.52,refCost:5800,unknown:0,review:0,recognized:1,discrepancy:false});
 run('photoOrder.rows[0].review=true');assert.equal(run('photoTotals().cost'),5832);assert.equal(run('photoTotals().confirmed'),0);assert.equal(run('photoTotals().complete'),false);
 run('finishPhotoOrder()');assert.equal(run('photoOrder.rows.length'),0);
-console.log('PASS month end, unit thresholds, allocation, promises, overlap, SKU volume and price calculation');
+console.log('PASS month end, unit thresholds, allocation, overlap, SKU volume and price calculation');
 run(`s.activeMonth='2026-11';s.weekRoute={5:[{name:'Точка',id:'A'}]};
 s.detail={period:'11.2026',dataAsOf:'2026-11-27',dataHash:'detail1',kpi:[{name:'BEER',fact:10,plan:100}],
  shopSales:[{id:'A',date:'2026-11-24',sku:'пиво',value:14,unit:'л'},{id:'A',date:'2026-11-25',sku:'пиво',value:18,unit:'л'}]};

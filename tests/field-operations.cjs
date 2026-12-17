@@ -70,4 +70,26 @@ async function testOrderSeries(){
   assert.equal(run("orderMatch('Flash Ultra бан. 0.43 Sell-In',seriesPrices).sellIn"),true);
   console.log('PASS Monolit SKU deduplication, Sell-In, quantity rechecks, control totals and new orders');
 }
-testOrderSeries().catch(error=>{console.error(error);process.exitCode=1});
+
+async function testOrderCatalogue(){
+  run(`var beerPrices=[
+    {name:'Жатецкий Гусь 7 экспортное',volume:.43,price:470,unit:'бан.',pack:24},
+    {name:'Жатецкий Гусь (v3) экспортное',volume:.43,price:475,unit:'бан.',pack:24},
+    {name:'Holsten Pilsener Light',volume:.5,price:600,unit:'бут.',pack:20},
+    {name:'Holsten Light',volume:.43,price:620,unit:'бан.',pack:24}
+  ];
+  var picturedBeer={name:'Жатецкий Гусь (v3) экспортное бан. 0.43n пиво',qty:72,qtyReview:false,index:-1,review:true};
+  photoOrder=newPhotoOrder();
+  photoOrder.rows=[picturedBeer];
+  s.priceBook={rows:beerPrices};`);
+  assert.equal(run("orderMatch(picturedBeer.name,beerPrices).index"),1);
+  assert.equal(run("orderMatch('Жатецкий Гусь 7 экспортное бан. 0.43л',beerPrices).index"),0);
+  assert.equal(run("orderMatch('Хольстен Light бут.0.5л пиво',beerPrices).index"),2);
+  assert.equal(run("orderVolumeFragment({name:'0.43n ПИВО',index:-1})"),true);
+  assert.equal(run("orderVolumeFragment({name:'Хольстен 0.43л пиво',index:-1})"),false);
+  await run('updatePhotoOrderPrices(beerPrices)');
+  assert.equal(run('photoTotals().cost'),34200);
+  assert.equal(run('photoTotals().review'),0);
+  console.log('PASS catalogue packaging, Zatecky variants and automatic pricing after import');
+}
+testOrderSeries().then(testOrderCatalogue).catch(error=>{console.error(error);process.exitCode=1});

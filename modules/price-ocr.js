@@ -1,6 +1,139 @@
 // All images and order lines live in memory until confirmation or page reload.
 let photoPriceRows;
-let photoOrder={detected:0,blank:0,errors:[],rows:[],hashes:new Set(),last:[],receipts:[],busy:false,message:''};
+let photoOrder=newPhotoOrder();
+function newPhotoOrder(){
+  return {detected:0,blank:0,errors:[],rows:[],hashes:new Set(),receipts:[],
+    duplicates:0,duplicatePhotos:0,busy:false,pending:[],message:''};
+}
+// The capture queue belongs to this order and is never written to storage.
+const orderShots=[];
+let orderCamera=null;
+
+function renderOrderShots() {
+  const cam=orderCamera;
+  if(!cam)return;
+  cam.dialog.querySelector('.order-shots').innerHTML=orderShotThumbnails(true);
+  cam.dialog.querySelector('.order-run').textContent='Распознать все ('+orderShots.length+')';
+  cam.dialog.querySelector('.order-run').disabled=!orderShots.length;
+}
+
+function orderShotThumbnails(inCamera=false) {
+  if(!orderShots.length)return '';
+  return '<div class="order-shot-strip">'+orderShots.map((shot,i)=>
+    '<div class="order-shot"><button type="button" aria-label="Переснять снимок '+(i+1)+'" onclick="openOrderCamera('+i+')"><img alt="Снимок '+(i+1)+'" src="'+shot.url+'"></button>'+
+    '<button type="button" class="order-shot-delete" aria-label="Удалить снимок '+(i+1)+'" onclick="removeOrderShot('+i+')">×</button></div>'
+  ).join('')+'</div>'+(inCamera?'<small>Снимков: '+orderShots.length+'</small>':'');
+}
+
+function addOrderShot(file,index=null) {
+  const shot={file,url:URL.createObjectURL(file)};
+  if(index!=null&&orderShots[index]){
+    URL.revokeObjectURL(orderShots[index].url);
+    orderShots[index]=shot;
+  }else orderShots.push(shot);
+}
+
+function removeOrderShot(index) {
+  const [shot]=orderShots.splice(index,1);
+  if(shot)URL.revokeObjectURL(shot.url);
+  if(orderCamera)orderCamera.retake=null;
+  renderOrderShots();
+  refreshPhotoOrder();
+}
+
+function clearOrderShots() {
+  for(const shot of orderShots)URL.revokeObjectURL(shot.url);
+  orderShots.length=0;
+}
+
+function queueOrderPhotos(input) {
+  if(photoOrder.busy)return;
+  for(const file of input.files)addOrderShot(file);
+  input.value='';
+  refreshPhotoOrder();
+}
+
+function closeOrderCamera() {
+  const cam=orderCamera;
+  if(!cam)return;
+  orderCamera=null;
+  cam.stream?.getTracks().forEach(track=>track.stop());
+  cam.video.srcObject=null;
+  cam.dialog.close();
+  cam.dialog.remove();
+}
+
+async function openOrderCamera(retake=null) {
+  if(photoOrder.busy)return;
+  if(orderCamera){
+    orderCamera.retake=retake;
+    orderCamera.dialog.querySelector('.order-camera-status').textContent='Переснятие снимка '+(retake+1);
+    return;
+  }
+  if(!navigator.mediaDevices?.getUserMedia){
+    photoOrder.message='Встроенная камера недоступна. Выберите снимки из галереи.';
+    refreshPhotoOrder();
+    return;
+  }
+  const dialog=document.createElement('dialog');
+  dialog.className='order-camera';
+  dialog.innerHTML='<video autoplay playsinline muted aria-label="Вид с камеры"></video><p class="order-camera-status" role="status">Подключение камеры…</p><div class="order-shots"></div>'+
+    '<div class="order-camera-actions"><button type="button" onclick="closeOrderCamera()">Закрыть</button><button type="button" class="order-shutter" onclick="captureOrderShot()" disabled>Снять</button><button type="button" class="order-run" onclick="recognizeQueuedOrderPhotos()" disabled>Распознать все (0)</button></div>';
+  const video=dialog.querySelector('video'),cam={dialog,video,retake,stream:null,capturing:false};
+  orderCamera=cam;
+  dialog.addEventListener('cancel',event=>{event.preventDefault();closeOrderCamera()});
+  document.body.append(dialog);
+  dialog.showModal();
+  renderOrderShots();
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}
+    });
+    if(orderCamera!==cam){stream.getTracks().forEach(track=>track.stop());return}
+    cam.stream=stream;
+    video.srcObject=stream;
+    await video.play();
+    if(orderCamera!==cam)return;
+    dialog.querySelector('.order-shutter').disabled=false;
+    dialog.querySelector('.order-camera-status').textContent=retake==null?'':'Переснятие снимка '+(retake+1);
+  }catch{
+    if(orderCamera!==cam)return;
+    closeOrderCamera();
+    photoOrder.message='Камера недоступна. Проверьте разрешение или выберите снимки из галереи.';
+    refreshPhotoOrder();
+  }
+}
+
+function captureOrderShot() {
+  const cam=orderCamera;
+  if(!cam||cam.capturing||!cam.video.videoWidth)return;
+  cam.capturing=true;
+  const {video}=cam,ratio=Math.min(1,1800/Math.max(video.videoWidth,video.videoHeight));
+  const canvas=photoCanvas(video.videoWidth*ratio,video.videoHeight*ratio);
+  canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+  canvas.toBlob(blob=>{
+    if(orderCamera!==cam)return;
+    cam.capturing=false;
+    if(!blob){cam.dialog.querySelector('.order-camera-status').textContent='Снимок не сохранён. Попробуйте ещё раз.';return}
+    addOrderShot(new File([blob],'Monolit-'+Date.now()+'.jpg',{type:'image/jpeg'}),cam.retake);
+    cam.retake=null;
+    cam.dialog.querySelector('.order-camera-status').textContent='';
+    renderOrderShots();
+    refreshPhotoOrder();
+  },'image/jpeg',.9);
+}
+
+function recognizeQueuedOrderPhotos() {
+  if(photoOrder.busy||!orderShots.length)return;
+  closeOrderCamera();
+  const files=orderShots.map(shot=>shot.file);
+  clearOrderShots();
+  return readOrderPhotos(files);
+}
+if(typeof window.addEventListener==='function')window.addEventListener('pagehide',closeOrderCamera);
+if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)closeOrderCamera();
+});
 function photoCanvas(width,height) {
   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width));canvas.height=Math.max(1,Math.round(height));return canvas;
 }
@@ -181,23 +314,25 @@ function orderIdentity(name,volume){
   const words=text.replace(/\d+(?:\.\d+)?|\b(?:pet|can|bottle)\b|бан\.?|бут\.?/gi,' ').replace(/\s+/g,' ').trim();
   return {brand:info.brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container:info.container,words};
 }
+function orderSellIn(name){return /sell[\s-]*in/i.test(name)}
 function orderMatch(name,prices){
-  const source=orderIdentity(name);
+  const sellIn=orderSellIn(name),source=orderIdentity(name.replace(/sell[\s-]*in/gi,''));
   const ranked=prices.flatMap((p,index)=>{
-    const target=orderIdentity(p.name,p.volume);
-    if(p.multi || source.volume!=null&&target.volume!==source.volume ||
+    const promo=orderSellIn(p.name),target=orderIdentity(p.name.replace(/sell[\s-]*in/gi,''),p.volume);
+    if(p.multi || promo&&!sellIn || source.volume!=null&&target.volume!==source.volume ||
       source.container&&target.container&&source.container!==target.container ||
       source.brand&&target.brand&&source.brand!==target.brand ||
       source.brand&&target.brand&&source.flavor!==target.flavor)return [];
     const score=fuzzySimilarity(source.words,target.words);
     const identity=source.brand&&source.brand===target.brand&&source.flavor===target.flavor&&
       source.volume!=null&&source.volume===target.volume&&source.container&&source.container===target.container;
-    return [{index,score:Math.max(score,identity ? .91 : 0),identity}];
+    return [{index,score:Math.max(score,identity ? .91 : 0)+(promo ? .11 : 0),identity}];
   }).sort((a,b)=>b.score-a.score);
   const best=ranked[0];
-  if(!best||best.score<.43)return {index:-1,review:true,matchScore:0};
+  if(!best||best.score<.43)return {index:-1,review:true,skuReview:true,matchScore:0,sellIn};
   const margin=best.score-(ranked[1]?.score||0);
-  return {index:best.index,review:!(best.identity&&margin>=.07 || source.brand&&best.score>=.89&&margin>=.10&&source.volume!=null&&source.container),matchScore:best.score};
+  const review=!(best.identity&&margin>=.07 || source.brand&&best.score>=.89&&margin>=.10&&source.volume!=null&&source.container);
+  return {index:best.index,review,skuReview:review,matchScore:best.score,sellIn};
 }
 async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const h=row.height,w=row.width;
@@ -236,6 +371,7 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const choices=[...votesByProduct.values()].map(group=>({group,weight:group.reduce((n,a)=>n+a.confidence*a.match.matchScore,0)})).sort((a,b)=>b.weight-a.weight);
   const winner=choices[0],bestName=(winner?.group||attempts).slice().sort((a,b)=>b.confidence-a.confidence)[0];
   const name=bestName.name,match={...bestName.match};
+  if(winner?.group.some(attempt=>attempt.match.sellIn))match.sellIn=true;
   if(choices[1]&&choices[1].weight>=winner.weight*.65)match.review=true;
   if(variableVolume&&winner&&winner.group.filter(a=>a.confidence>=65).length<2)match.review=true;
   const probe=photoSlice(row,Math.max(0,anchor-w*.026),Math.max(2,h*.06),w*.038,h*.78);
@@ -256,9 +392,9 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   for(const n of numbers){const v=votes.get(n.qty)||{qty:n.qty,count:0,confidence:0};v.count++;v.confidence=Math.max(v.confidence,n.confidence);votes.set(n.qty,v)}
   const ranked=[...votes.values()].sort((a,b)=>b.count-a.count||b.confidence-a.confidence),best=ranked[0];
   const qty=best?.qty??null,qtyReview=!blank&&(!best||best.count<2||best.confidence<65||ranked[1]?.count===best.count);
-  return {name,qty,...match,review:match.review||qtyReview||bestName.confidence<60,qtyReview,blank,image:row.toDataURL('image/jpeg',.8)};
+  return {name,qty,...match,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
 }
-async function recognizeOrderPhoto(file,worker) {
+async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.priceBook?.rows||[]) {
   if(file.size>15*1024*1024)throw Error('Фото больше 15 МБ');
   const img=new Image(),url=URL.createObjectURL(file);
   try{img.src=url;await img.decode();
@@ -266,8 +402,10 @@ async function recognizeOrderPhoto(file,worker) {
     const scale=Math.min(1,1800/Math.max(img.width,img.height)),src=photoCanvas(img.width*scale,img.height*scale);
     src.getContext('2d').drawImage(img,0,0,src.width,src.height);
     const {rows,footer,qtyLeft,qtyRight}=orderImageGeometry(src),result=[];
-    const prices=s.priceBook?.rows||[];
-    for(const row of rows)result.push(await readOrderRow(row,worker,qtyLeft,qtyRight,prices));
+    for(const row of rows){
+      if(cancelled())throw Error('Распознавание отменено');
+      result.push(await readOrderRow(row,worker,qtyLeft,qtyRight,prices));
+    }
     await worker.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''});
     const footerOriginal=photoSlice(footer,0,0,footer.width,footer.height);
     const ctx=footer.getContext('2d'),imgData=ctx.getImageData(0,0,footer.width,footer.height),pixels=imgData.data;
@@ -291,99 +429,216 @@ async function recognizeOrderPhoto(file,worker) {
       ref.cost??=other.cost;ref.dal??=other.dal;
     }
     const dal=ref.dal;
-    const volume=()=>result.reduce((n,r)=>n+(prices[r.index]?.volume||0)*(r.qty||0),0);
-    if(dal!=null&&Math.abs(volume()/10-dal)>(result.length+1)*.005){
-      for(let i=0;i<result.length;i++)if(!result[i].blank&&(result[i].review||!result.some(r=>r.review&&!r.blank))){
-        const retry=await readOrderRow(rows[i],worker,qtyLeft,qtyRight,prices,true);
-        const old=result[i],delta=r=>(prices[r.index]?.volume||0)*(r.qty||0);
-        const improved=Math.abs(volume()-delta(old)+delta(retry)-dal*10)<Math.abs(volume()-dal*10);
-        if(!retry.blank&&old.review&&(old.qty==null&&retry.qty!=null||retry.matchScore>old.matchScore&&!retry.review||improved&&!retry.review))result[i]=retry;
-        else if(!old.review&&(retry.index!==old.index||retry.qty!==old.qty))old.review=true;
-      }
-    }
     return {rows:result.filter(r=>!r.blank),detected:rows.length,blank:result.filter(r=>r.blank).length,cost:ref.cost,dal};
   }finally{URL.revokeObjectURL(url)}
 }
-function orderOverlap(previous,rows){
-  const same=(a,b)=>{
-    if(!a.name||!b.name)return false;
-    if(a.index>=0&&a.index===b.index&&!a.review&&!b.review)return true;
-    const x=orderIdentity(a.name),y=orderIdentity(b.name);
-    return x.brand&&x.brand===y.brand&&x.flavor===y.flavor&&x.volume!=null&&x.volume===y.volume&&x.container===y.container ||
-      fuzzySimilarity(orderName(a.name),orderName(b.name))>=.88;
-  };
-  for(let n=Math.min(previous.length,rows.length);n>0;n--){
-    const pair=rows.slice(0,n).map((r,i)=>[previous[previous.length-n+i],r]);
-    if(pair.some(([a,b])=>a.qty==null||a.qty!==b.qty))continue;
-    const matches=pair.filter(([a,b])=>same(a,b)).length;
-    if(matches===n||n>=6&&matches>=n-1&&pair.every(([a,b])=>same(a,b)||a.review||b.review))return n;
-  }
-  return 0;
+function orderSkuKey(row,prices,allowTentative=false) {
+  const price=prices[row.index];
+  if(!price||row.skuReview&&!allowTentative)return null;
+  const identity=orderIdentity(price.name,price.volume);
+  return JSON.stringify([price.sku??price.id??price.name.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' '),identity.flavor,identity.volume,
+    identity.container,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
 }
-async function readOrderPhotos(input){
+
+function orderReference(receipts,key,tolerance=0) {
+  const values=receipts.map(r=>r[key]).filter(Number.isFinite);
+  if(!values.length)return {value:null,conflict:false};
+  if(Math.max(...values)-Math.min(...values)>tolerance+1e-8)return {value:null,conflict:true};
+  const counts=new Map();
+  for(const value of values)counts.set(value,(counts.get(value)||0)+1);
+  const value=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a)||a-b)[0];
+  return {value,conflict:false};
+}
+
+async function rereadOrderFragment(row,worker,prices) {
+  if(!row.image||!row.crop)return row;
+  const source=new Image();
+  source.src=row.image;
+  await source.decode();
+  const canvas=photoCanvas(source.width,source.height);
+  canvas.getContext('2d').drawImage(source,0,0);
+  return readOrderRow(canvas,worker,row.crop.left,row.crop.right,prices,true);
+}
+
+async function mergeOrderRow(order,incoming,prices,reread) {
+  const key=orderSkuKey(incoming,prices);
+  const index=key==null?-1:order.rows.findIndex(row=>orderSkuKey(row,prices)===key);
+  if(index<0){order.rows.push(incoming);return}
+  const previous=order.rows[index];
+  order.duplicates++;
+  if(!previous.conflict&&previous.qty===incoming.qty){
+    if(previous.review&&!incoming.review)order.rows[index]=incoming;
+    return;
+  }
+
+  const observations=[...(previous.conflict||[previous]),incoming];
+  // Recheck the photographed fragments. A confirmed manual quantity remains
+  // a candidate alongside the newly read value if the two still differ.
+  const rechecked=[];
+  for(const row of observations){
+    const read=await reread(row);
+    rechecked.push(orderSkuKey(read,prices)===key&&!read.qtyReview&&read.qty!=null?read:row);
+  }
+  const qty=rechecked[0].qty;
+  if(qty!=null&&rechecked.every(row=>row.qty===qty&&!row.review)){
+    order.rows[index]=rechecked[0];
+    return;
+  }
+  const candidates=new Map();
+  for(const row of [...observations,...rechecked]){
+    if(!candidates.has(row.qty)||!row.review)candidates.set(row.qty,row);
+  }
+  order.rows[index]={...previous,qty:null,review:true,conflict:[...candidates.values()]};
+}
+
+function tentativeOrderDuplicates(rows,prices) {
+  const resolved=new Map();
+  for(const row of rows){
+    const key=orderSkuKey(row,prices);
+    if(key!=null&&!row.review)resolved.set(key,row);
+  }
+  return rows.filter(row=>{
+    if(!row.skuReview||row.qty==null)return false;
+    const other=resolved.get(orderSkuKey(row,prices,true));
+    if(other?.qty!==row.qty)return false;
+    const observed=orderIdentity(row.name),target=orderIdentity(prices[row.index].name,prices[row.index].volume);
+    const containerMatches=observed.container
+      ?observed.container===target.container
+      :!prices.some(price=>{
+        const variant=orderIdentity(price.name,price.volume);
+        return variant.brand===target.brand&&variant.flavor===target.flavor&&
+          variant.volume===target.volume&&variant.container!==target.container;
+      });
+    return observed.volume===target.volume&&containerMatches&&
+      (!observed.brand||observed.brand===target.brand)&&(!observed.flavor||observed.flavor===target.flavor);
+  });
+}
+
+function reconcileOrderDuplicates(order,prices) {
+  // Confirm a weak match only when several photos agree on the Monolit total
+  // and exactly this single exclusion reconciles the measured order volume.
+  const possible=tentativeOrderDuplicates(order.rows,prices);
+  if(possible.length!==1)return;
+  const money=orderReference(order.receipts,'cost');
+  const volume=orderReference(order.receipts,'dal',.05);
+  if(volume.value==null||money.value==null||order.receipts.filter(r=>r.cost===money.value).length<2)return;
+  const duplicate=possible[0],retained=order.rows.filter(row=>row!==duplicate);
+  if(retained.some(row=>row.review||!Number.isFinite(row.qty)||!(prices[row.index]?.volume>0)))return;
+  const litres=retained.reduce((n,row)=>n+row.qty*prices[row.index].volume,0);
+  const tolerance=(retained.length+1)*.005+1e-8;
+  if(Math.abs(litres/10-volume.value)>tolerance ||
+    Math.abs((litres+duplicate.qty*prices[duplicate.index].volume)/10-volume.value)<=tolerance)return;
+  order.rows=retained;
+  order.duplicates++;
+}
+
+async function readOrderPhotos(files){
   if(photoOrder.busy)return;
-  if(!s.priceBook?.rows?.length)photoOrder.message='Прайс не загружен: после распознавания загрузите прайс и выберите товары.';
-  const files=Array.from(input.files);input.value='';
-  photoOrder.busy=true;let worker;
+  const order=photoOrder,priceBook=s.priceBook,prices=priceBook?.rows||[];
+  const cancelled=()=>photoOrder!==order||s.priceBook?.rows!==priceBook?.rows;
+  order.busy=true;
+  order.pending=files.slice();
+  let worker;
+  const reread=async row=>{
+    if(photoOrder!==order)return row;
+    try{return await rereadOrderFragment(row,worker,prices)}catch{return row}
+  };
   try{
-    for(const file of files){
-      const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer()),key=Array.from(new Uint8Array(hash)).join('.');
-      if(photoOrder.hashes.has(key))continue;
-      photoOrder.message='Распознавание '+file.name;refreshPhotoOrder();
+    const total=order.pending.length;
+    for(let i=0;order.pending.length;i++){
+      const file=order.pending.shift();
+      if(cancelled())break;
+      const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+      const key=Array.from(new Uint8Array(hash)).join('.');
+      if(order.hashes.has(key)){order.duplicatePhotos++;continue}
+      order.message='Распознавание '+(i+1)+' из '+total;
+      refreshPhotoOrder();
       worker??=await orderWorker();
+      if(photoOrder!==order)break;
       let receipt;
-      try{receipt=await recognizeOrderPhoto(file,worker)}
-      catch(e){photoOrder.errors.push({name:file.name,message:e.message});continue}
-      photoOrder.errors=photoOrder.errors.filter(e=>e.name!==file.name);
-      const rows=receipt.rows;
-      photoOrder.detected+=receipt.detected;
-      photoOrder.blank+=receipt.blank;
-      const overlap=orderOverlap(photoOrder.last,rows),lastReceipt=photoOrder.receipts.at(-1);
-      const sameOrder=overlap>=2&&receipt.cost!=null&&receipt.dal!=null&&lastReceipt?.cost===receipt.cost&&lastReceipt.dal!=null&&Math.abs(lastReceipt.dal-receipt.dal)<=.05;
-      if(overlap && (sameOrder || confirm('Начало снимка совпадает с концом предыдущего ('+overlap+' строк). Это продолжение того же заказа?'))){
-        for(let i=0;i<overlap;i++){
-          const old=photoOrder.last[photoOrder.last.length-overlap+i],fresh=rows[i];
-          if(old.review&&!fresh.review){const index=photoOrder.rows.indexOf(old);if(index>=0)photoOrder.rows[index]=fresh;}
-        }
-        photoOrder.rows.push(...rows.slice(overlap));photoOrder.receipts.pop();
-      }else photoOrder.rows.push(...rows);
-      photoOrder.last=rows;photoOrder.receipts.push({cost:receipt.cost,dal:receipt.dal});
-      photoOrder.hashes.add(key);
+      try{receipt=await recognizeOrderPhoto(file,worker,cancelled,prices)}
+      catch(e){
+        if(photoOrder===order)order.errors.push({name:file.name,message:e.message});
+        continue;
+      }
+      if(cancelled())break;
+      order.errors=order.errors.filter(e=>e.name!==file.name);
+      order.detected+=receipt.detected;
+      order.blank+=receipt.blank;
+      for(const row of receipt.rows){
+        if(photoOrder!==order)break;
+        await mergeOrderRow(order,row,prices,reread);
+      }
+      order.receipts.push({cost:receipt.cost,dal:receipt.dal});
+      order.hashes.add(key);
     }
-    photoOrder.message='Распознавание завершено. Проверьте выделенные позиции.';
-  }catch(e){photoOrder.message=e.message}
-  finally{if(worker)await worker.terminate();photoOrder.busy=false;refreshPhotoOrder()}
+    if(!cancelled()&&worker){
+      reconcileOrderDuplicates(order,prices);
+      const totals=photoTotals();
+      if(totals.dal!=null&&totals.discrepancy){
+        const pending=order.rows.filter(row=>row.review&&!row.conflict);
+        const targets=pending.length?pending:order.rows.filter(row=>!row.conflict);
+        for(const row of targets){
+          if(photoOrder!==order)break;
+          const retry=await reread(row);
+          if(row.review&&!retry.review&&orderSkuKey(row,prices)===orderSkuKey(retry,prices)){
+            Object.assign(row,retry);
+          }else if(!row.review&&!retry.review&&(retry.index!==row.index||retry.qty!==row.qty)){
+            row.review=true;
+          }
+        }
+      }
+      if(photoOrder===order)reconcileOrderDuplicates(order,prices);
+    }
+    order.message=cancelled()?'Прайс изменился. Добавьте снимки заново.':order.rows.some(row=>row.review)?'Проверьте выделенные позиции.':'';
+  }catch(e){order.message=e.message}
+  finally{
+    try{if(worker)await worker.terminate()}finally{
+      order.pending.length=0;
+      order.busy=false;
+      if(photoOrder===order)refreshPhotoOrder();
+    }
+  }
 }
 function photoTotals(){
   const prices=s.priceBook?.rows||[];
+  const tentative=new Set(tentativeOrderDuplicates(photoOrder.rows,prices));
   let cost=0,confirmed=0,litres=0,unknown=0,review=0,recognized=0;
   for(const r of photoOrder.rows){
     const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0;
-    if(!valid)unknown++;else{
+    if(!valid)unknown++;else if(!tentative.has(r)){
       recognized++;const sum=Math.round(p.price*r.qty*100)/100;
       cost+=sum;litres+=p.volume*r.qty;if(!r.review)confirmed+=sum;
     }
     if(r.review||!valid)review++;
   }
-  const reference=k=>photoOrder.receipts.length && photoOrder.receipts.every(r=>Number.isFinite(r[k]))?photoOrder.receipts.reduce((n,r)=>n+r[k],0):null;
-  const dal=reference('dal'),refCost=reference('cost');
-  const discrepancy=dal!=null&&Math.abs(litres/10-dal)>(photoOrder.rows.length+photoOrder.receipts.length)*.005+1e-8;
-  return {cost,confirmed,litres,complete:photoOrder.rows.length>0&&!review&&!discrepancy&&!photoOrder.busy&&!photoOrder.errors?.length,dal,refCost,unknown,review,recognized,discrepancy};
+  const volumeReference=orderReference(photoOrder.receipts,'dal',.05),priceReference=orderReference(photoOrder.receipts,'cost');
+  const dal=volumeReference.value,refCost=priceReference.value;
+  const discrepancy=volumeReference.conflict||priceReference.conflict||dal!=null&&Math.abs(litres/10-dal)>(photoOrder.rows.length+1)*.005+1e-8;
+  return {cost,confirmed,litres,complete:photoOrder.rows.length>0&&!review&&!discrepancy&&!photoOrder.busy&&!orderShots.length&&!photoOrder.errors?.length,dal,refCost,unknown,review,recognized,discrepancy,tentative:tentative.size};
 }
 function photoOrderUI(){
   const prices=s.priceBook?.rows||[];
-  if(photoPriceRows&&photoPriceRows!==s.priceBook?.rows)for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,prices));row.review=true}
+  if(photoPriceRows&&photoPriceRows!==s.priceBook?.rows)for(const row of photoOrder.rows){
+    const sellIn=row.sellIn;
+    Object.assign(row,orderMatch(row.name,prices));
+    row.sellIn||=sellIn;
+    row.review=true;
+    row.skuReview=true;
+  }
   photoPriceRows=s.priceBook?.rows;
   const snap=photoOrder,t=photoTotals(),locked=snap.busy?'disabled':'';
-  return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><label>Камера<input type="file" accept="image/*" capture="environment" onchange="readOrderPhotos(this)" '+locked+'></label><label>Выбрать снимки<input type="file" accept="image/*" multiple onchange="readOrderPhotos(this)" '+locked+'></label><p role="status">'+esc(snap.message)+'</p>'+
+  return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><div class="order-camera-actions"><button type="button" onclick="openOrderCamera()" '+locked+'>Камера</button><label class="order-gallery">Из галереи<input aria-label="Из галереи" type="file" accept="image/*" multiple onchange="queueOrderPhotos(this)" '+locked+'></label></div>'+
+    orderShotThumbnails()+(orderShots.length?'<button type="button" onclick="recognizeQueuedOrderPhotos()">Распознать все ('+orderShots.length+')</button>':'')+'<p role="status">'+esc(snap.message)+'</p>'+
     (snap.errors?.length?'<p style="color:#e8b14a">Не обработано снимков: '+snap.errors.length+'. '+snap.errors.map(e=>esc(e.name+' · '+e.message)).join('<br>')+'</p>':'')+
     (!prices.length?'<p>Загрузите актуальный прайс для расчёта.</p>':'')+
     (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
     snap.rows.map((r,i)=>{
       const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';
-      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?.name||r.name||'Название не распознано')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.qty==null?'Количество не распознано':'Цена не определена'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
-        (review?'<small style="color:#e8b14a">Требуется проверка · '+esc(r.name||'')+'</small>'+(r.image?'<img style="width:100%;border-radius:6px" alt="Фрагмент строки" src="'+r.image+'">':''):'')+
+      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?.name||r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':'Цена не определена'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
+        (r.conflict?'<small>Количество на снимках: '+r.conflict.map(x=>x.qty??'—').join(' / ')+'</small>':'')+
+        (review?'<small style="color:#e8b14a">Требуется проверка · '+esc(r.name||'')+'</small>'+(r.conflict||[r]).filter(x=>x.image).map(x=>'<img style="width:100%;border-radius:6px" alt="Фрагмент строки" src="'+x.image+'">').join(''):'')+
         '<details '+(r.edit?'open':'')+'><summary>'+(review?'Проверить или исправить':'Изменить')+'</summary>'+
         (r.edit?options()+'<label>Количество<input id="photoQty'+i+'" type="number" min="1" step="1" value="'+(r.qty??'')+'"></label><button onclick="confirmPhotoRow('+i+')">Сохранить</button>':
           '<button onclick="editPhotoRow('+i+')" '+locked+'>Выбрать товар и количество</button>'+
@@ -392,12 +647,14 @@ function photoOrderUI(){
         '<button onclick="removePhotoRow('+i+')" '+locked+'>Удалить строку</button></details></article>';
     }).join('')+
     '<button onclick="photoOrder.rows.push({name:\'Добавленная позиция\',qty:null,index:-1,review:true,edit:true,image:\'\'});refreshPhotoOrder()" '+locked+'>+ Добавить позицию</button>'+
-    (snap.rows.length||snap.hashes.size||snap.errors?.length?'<footer class="order-total"><small>По действующему прайсу, без акций</small><p><strong>'+(t.complete?'Итого':'Предварительно')+' '+fmt(t.cost)+' ₸</strong><br>Подтверждено '+fmt(t.confirmed)+' ₸ · '+forecastLit(t.litres)+'</p>'+
+    (snap.rows.length||snap.hashes.size||snap.errors?.length||orderShots.length||snap.busy?'<footer class="order-total"><p><strong>'+(t.complete?'Итого':'Предварительно')+' '+fmt(t.cost)+' ₸</strong> · '+forecastLit(t.litres)+'</p>'+
     (t.unknown?'<p style="color:#e8b14a">'+t.unknown+' поз. без цены или количества не включены в предварительную сумму.</p>':'')+
     (t.review?'<p>Всего требуется проверить: '+t.review+'</p>':'')+
-    (t.discrepancy?'<p style="color:#e8b14a">Литраж отличается от итога Monolit на '+fmt(t.litres-10*t.dal)+' л. Возможно, снята часть заказа. Проверьте состав.</p>':t.dal!=null?' · Литраж совпадает':'<small>Контрольный литраж не распознан. Ввод необязателен.</small>')+
+    (t.tentative?'<p>Возможные дубли ('+t.tentative+') ожидают проверки и исключены из суммы.</p>':'')+
+    (t.discrepancy&&(t.dal==null||t.refCost==null&&orderReference(snap.receipts,'cost').conflict)?'<p>Контрольные итоги на снимках различаются. Проверьте, что это один заказ.</p>':t.discrepancy?'<p style="color:#e8b14a">Литраж отличается от итога Monolit на '+fmt(t.litres-10*t.dal)+' л. Возможно, снята часть заказа. Проверьте состав.</p>':t.dal!=null?' · Литраж совпадает':'<small>Контрольный литраж не распознан. Ввод необязателен.</small>')+
     (t.refCost!=null?' · Разница с Monolit '+fmt(t.cost-t.refCost)+' ₸':'')+
-    '<button onclick="copyPhotoOrder()" '+(!t.complete?'disabled':'')+'>Копировать итог</button><button onclick="finishPhotoOrder()" '+locked+'>Завершить и удалить фото</button></footer>':'')+'</section>';
+    '<details><summary>Подробности расчёта</summary><p>Действующий прайс без акций · подтверждено '+fmt(t.confirmed)+' ₸</p><small>Дубли позиций: '+snap.duplicates+' · Повторные снимки: '+snap.duplicatePhotos+'</small></details>'+
+    '<button onclick="copyPhotoOrder()" '+(!t.complete?'disabled':'')+'>Копировать итог</button><button onclick="finishPhotoOrder()">Новый заказ</button></footer>':'')+'</section>';
 }
 function editPhotoRow(i){photoOrder.rows[i].edit=true;refreshPhotoOrder()}
 function filterPhotoProducts(input,i){
@@ -412,7 +669,34 @@ function confirmPhotoRow(i){
   photoOrder.rows[i].qty=qty;setPhotoItem(i,index);
 }
 function removePhotoRow(i){if(confirm('Удалить позицию из расчёта?')){photoOrder.rows.splice(i,1);refreshPhotoOrder()}}
-function setPhotoItem(i,value){const r=photoOrder.rows[i];r.index=Number(value);r.review=r.index<0||!Number.isSafeInteger(r.qty)||r.qty<=0;r.edit=false;refreshPhotoOrder()}
+function setPhotoItem(i,value){
+  const row=photoOrder.rows[i],prices=s.priceBook?.rows||[];
+  row.index=Number(value);
+  row.skuReview=row.index<0;
+  row.review=row.skuReview||!Number.isSafeInteger(row.qty)||row.qty<=0;
+  row.edit=false;
+  if(!row.review)delete row.conflict;
+  const key=orderSkuKey(row,prices);
+  const other=key==null?-1:photoOrder.rows.findIndex((item,index)=>i!==index&&orderSkuKey(item,prices)===key);
+  if(other>=0){
+    const duplicate=photoOrder.rows[other];
+    if(duplicate.qty!==row.qty||duplicate.conflict){
+      row.conflict=[...(duplicate.conflict||[duplicate]),{...row}];
+      row.qty=null;
+      row.review=true;
+    }
+    photoOrder.rows.splice(other,1);
+    photoOrder.duplicates++;
+  }
+  refreshPhotoOrder();
+}
 function refreshPhotoOrder(){const el=$('photoOrder');if(el)el.outerHTML=photoOrderUI()}
 async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(photoOrder.rows.map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
-function finishPhotoOrder(){if(!photoOrder.busy&&confirm('Завершить расчёт и удалить фотографии?')){photoOrder={detected:0,blank:0,errors:[],rows:[],last:[],hashes:new Set(),receipts:[],message:'Расчёт очищен',busy:false};refreshPhotoOrder()}}
+function finishPhotoOrder(){
+  if(!confirm('Начать новый заказ? Снимки и расчёт текущего заказа будут очищены.'))return;
+  closeOrderCamera();
+  clearOrderShots();
+  photoOrder.pending.length=0;
+  photoOrder=newPhotoOrder();
+  refreshPhotoOrder();
+}

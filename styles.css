@@ -1045,3 +1045,16 @@ button, a { touch-action: manipulation; }
 .morning-litres {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;margin:.5rem 0}
 .morning-litres span {border:1px solid var(--line,#354054);border-radius:10px;padding:.45rem}
 .order-total{position:sticky;bottom:4.2rem;background:var(--card,#19212c);border-radius:12px;padding:.6rem}#photoOrder article{padding:.7rem 0;border-bottom:1px solid #596575}
+.order-camera{width:min(94vw,580px);max-height:92dvh;overflow:auto;border:0;border-radius:18px;padding:12px;background:var(--card,#19212c);color:inherit}
+.order-camera::backdrop{background:#000a}
+.order-camera video{width:100%;max-height:55dvh;background:#111;border-radius:12px;object-fit:contain}
+.order-camera-actions{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+.order-camera-actions button,.order-gallery{margin:0;flex:1 1 auto}
+.order-gallery{position:relative;padding:.65rem;text-align:center;border-radius:12px;background:var(--card,#19212c);cursor:pointer}
+.order-gallery input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.order-gallery:focus-within{outline:2px solid currentColor}
+.order-shot-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.5rem 0}
+.order-shot{position:relative;flex:0 0 64px}
+.order-shot button:first-child{padding:0;width:64px;height:64px;border-radius:9px;overflow:hidden;margin:0}
+.order-shot img{width:100%;height:100%;object-fit:cover}
+.order-shot .order-shot-delete{position:absolute;top:0;right:0;width:32px;min-height:32px;margin:0;padding:0;border-radius:50%;background:#141820cc;color:white}

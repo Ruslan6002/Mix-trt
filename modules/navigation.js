@@ -53,6 +53,7 @@ function compactHomeUI() {
 
 function render() {
   if (!flushInlineNote()) return;
+  if(tab!==11)closeOrderCamera();
   rolloverMonth();
   rememberView();
   $("nav").innerHTML = [0, 10, 7, 12, 9]

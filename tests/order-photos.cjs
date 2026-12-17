@@ -141,6 +141,36 @@ const server=http.createServer((req,res)=>{
       }
       if(tilted){await read(tilted,[12,24,12]);await reset()}
       assert.equal(await p.evaluate(()=>JSON.stringify(s)),before);
+      if(process.env.MIX_OCR_PRICE_BOOK){
+        await p.locator('#priceBookFile').setInputFiles(process.env.MIX_OCR_PRICE_BOOK);
+        await p.waitForFunction(()=>s.priceBook?.name!=='Тестовый прайс');
+        const real=await read(beer,[24,48,40,48,24,12,20,20,20]);
+        console.log(engine,'imported price book',JSON.stringify(real));
+        assert.equal(real.total.unknown,0);
+        assert.equal(real.total.review,0);
+        assert.equal(real.total.complete,true);
+        await reset();
+        if(process.env.MIX_OCR_REVIEW_SCREENSHOT){
+          const reported=await p.evaluate(async data=>{
+            const image=new Image();
+            image.src='data:image/jpeg;base64,'+data;
+            await image.decode();
+            const source=photoCanvas(image.width,image.height);
+            source.getContext('2d').drawImage(image,0,0);
+            const row=photoSlice(source,59,690,610,96);
+            const worker=await orderWorker();
+            try{
+              const result=await readOrderRow(row,worker,493,548,s.priceBook.rows);
+              return {name:result.name,qty:result.qty,review:result.review,product:s.priceBook.rows[result.index]?.name};
+            }finally{await worker.terminate()}
+          },fs.readFileSync(process.env.MIX_OCR_REVIEW_SCREENSHOT,'base64'));
+          console.log(engine,'reported screenshot row',JSON.stringify(reported));
+          assert.equal(reported.qty,72);
+          assert.equal(reported.product,'Жатецкий Гусь (v3) экспортное');
+          assert.equal(reported.review,false);
+        }
+
+      }
       console.log('PASS '+engine+' offline orders, one worker per series, duplicate photos, new orders and cleanup');
 
     }finally{await browser.close()}

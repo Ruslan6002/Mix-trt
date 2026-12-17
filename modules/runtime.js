@@ -4687,31 +4687,44 @@ async function orderWorker(){
 function orderName(name){
   return String(name).normalize('NFKC').toLowerCase().replace(/,/g,'.')
     .replace(/6ah|6aн|6ан/gi,'бан').replace(/6yt|6ут/gi,'бут').replace(/nueo|nubo|nuво/gi,' ').replace(/(\d)[nлl](?![a-zа-яё])/gi,'$1')
+    .replace(/жатецкий\s+г\s+усь/gi,'жатецкий гусь')
     .replace(/\b(?:im|uz|le|kz|v3)\b|пиво|черный чай|чёрный чай|шт\.?/gi,' ')
     .replace(/[^a-zа-яё0-9.]+/gi,' ').trim().replace(/\s+/g,' ');
 }
-function orderIdentity(name,volume){
+function orderIdentity(name,volume,unit=''){
+  // Catalogue names often omit the packaging, which is stored in «Ед.».
   const text=orderName(name),info=productInfo(text);
+  const container=info.container||productInfo(unit).container;
+  const variant=info.brand==='Жатецкий Гусь'
+    ?String(name).normalize('NFKC').toLowerCase().match(/(?:жатецкий\s+г\s*усь|zatecky\s+gus)\s*\(?\s*[vв]?(3|7|9)(?![\d.,])/iu)?.[1]||''
+    :'';
+
   const explicit=text.match(/(?:^|[^0-9])(\d+\.\d+)(?![0-9])/);
   let flavor=info.flavor;
   if(info.brand==='Flash' && !/ultra|bubble|mojito|exotic|pomegranate|morning|night|peach|mango|raspberry|lemon/.test(text))flavor='classic';
   if(/new year/.test(text))flavor='new year';
-  const words=text.replace(/\d+(?:\.\d+)?|\b(?:pet|can|bottle)\b|бан\.?|бут\.?/gi,' ').replace(/\s+/g,' ').trim();
-  return {brand:info.brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container:info.container,words};
+  const words=text
+    .replace(/жатецкий гусь/g,'zatecky gus').replace(/хольстен/g,'holsten').replace(/пепси/g,'pepsi')
+    .replace(/экспортн\p{L}*/gu,'export').replace(/мягк\p{L}*|muzyaku/gu,'soft')
+    .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle)\b|пэт|бан\.?|бут\.?/gi,' ')
+    .replace(/\s+/g,' ').trim();
+  if(info.brand==='Жатецкий Гусь'&&/muzyaku/.test(text))flavor='мягкое';
+  return {brand:info.brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container,words,variant};
 }
 function orderSellIn(name){return /sell[\s-]*in/i.test(name)}
 function orderMatch(name,prices){
   const sellIn=orderSellIn(name),source=orderIdentity(name.replace(/sell[\s-]*in/gi,''));
   const ranked=prices.flatMap((p,index)=>{
-    const promo=orderSellIn(p.name),target=orderIdentity(p.name.replace(/sell[\s-]*in/gi,''),p.volume);
-    if(p.multi || promo&&!sellIn || source.volume!=null&&target.volume!==source.volume ||
+    const promo=orderSellIn(p.name),target=orderIdentity(p.name.replace(/sell[\s-]*in/gi,''),p.volume,p.unit);
+    if(p.multi || promo&&!sellIn || source.variant&&target.variant&&source.variant!==target.variant || source.volume!=null&&target.volume!==source.volume ||
       source.container&&target.container&&source.container!==target.container ||
       source.brand&&target.brand&&source.brand!==target.brand ||
       source.brand&&target.brand&&source.flavor!==target.flavor)return [];
     const score=fuzzySimilarity(source.words,target.words);
+    const variantMatch=Boolean(source.variant&&source.variant===target.variant);
     const identity=source.brand&&source.brand===target.brand&&source.flavor===target.flavor&&
       source.volume!=null&&source.volume===target.volume&&source.container&&source.container===target.container;
-    return [{index,score:Math.max(score,identity ? .91 : 0)+(promo ? .11 : 0),identity}];
+    return [{index,score:Math.max(score,identity&&(source.flavor||score>=.72) ? .91 : 0)+(promo ? .11 : 0)+(variantMatch ? .16 : 0),identity:identity&&(Boolean(source.flavor)||score>=.72)}];
   }).sort((a,b)=>b.score-a.score);
   const best=ranked[0];
   if(!best||best.score<.43)return {index:-1,review:true,skuReview:true,matchScore:0,sellIn};
@@ -4754,7 +4767,11 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const votesByProduct=new Map();
   for(const a of attempts)if(a.match.index>=0){const group=votesByProduct.get(a.match.index)||[];group.push(a);votesByProduct.set(a.match.index,group)}
   const choices=[...votesByProduct.values()].map(group=>({group,weight:group.reduce((n,a)=>n+a.confidence*a.match.matchScore,0)})).sort((a,b)=>b.weight-a.weight);
-  const winner=choices[0],bestName=(winner?.group||attempts).slice().sort((a,b)=>b.confidence-a.confidence)[0];
+  const winner=choices[0];
+  // A short single-line pass can be more legible while omitting the volume on the second line.
+  const bestName=(winner?.group||attempts).slice().sort((a,b)=>
+    Number(a.match.review)-Number(b.match.review)||b.confidence-a.confidence
+  )[0];
   const name=bestName.name,match={...bestName.match};
   if(winner?.group.some(attempt=>attempt.match.sellIn))match.sellIn=true;
   if(choices[1]&&choices[1].weight>=winner.weight*.65)match.review=true;
@@ -4767,7 +4784,13 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const blank=!rightGlyph&&dark<Math.max(7,greens.length*.012)&&background<247;
   const numbers=[];
   if(!blank){
-    for(const [crop,psm,scale,mode] of [[qtyCrop,7,2,0],[qtyCrop,8,3,1],[broadQty,13,3,0],[broadQty,7,2,0]]){
+    // Give thin or clipped digits more margin when the first crops disagree.
+    const wider=photoSlice(row,qtyLeft,Math.max(0,top-pad),qtyRight-qtyLeft,Math.min(h,bottom+pad)-Math.max(0,top-pad));
+    const padded=photoCanvas(wider.width+2*pad,wider.height+2*pad),padding=padded.getContext('2d');
+    padding.fillStyle='#fff';
+    padding.fillRect(0,0,padded.width,padded.height);
+    padding.drawImage(wider,pad,pad);
+    for(const [crop,psm,scale,mode] of [[qtyCrop,7,2,0],[qtyCrop,8,3,1],[broadQty,13,3,0],[broadQty,7,2,0],[padded,7,3,0]]){
       const r=await read(crop,psm,'0123456789',scale,mode),raw=r.text.trim().replace(/\s/g,'');
       if(/^\d{1,6}$/.test(raw)&&Number(raw)>0)numbers.push({qty:Number(raw),confidence:r.confidence||0});
       if(!force&&numbers.length>=2&&numbers[0].qty===numbers[1].qty&&Math.min(numbers[0].confidence,numbers[1].confidence)>=70)break;
@@ -4779,6 +4802,12 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const qty=best?.qty??null,qtyReview=!blank&&(!best||best.count<2||best.confidence<65||ranked[1]?.count===best.count);
   return {name,qty,...match,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
 }
+function orderVolumeFragment(row){
+  if(row.index>=0)return false;
+  const text=orderName(row.name);
+  return /^(?:[.\s]*\d+\.\d+\s*(?:л|l)?[.\s]*)$/i.test(text);
+}
+
 async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.priceBook?.rows||[]) {
   if(file.size>15*1024*1024)throw Error('Фото больше 15 МБ');
   const img=new Image(),url=URL.createObjectURL(file);
@@ -4787,9 +4816,29 @@ async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.pric
     const scale=Math.min(1,1800/Math.max(img.width,img.height)),src=photoCanvas(img.width*scale,img.height*scale);
     src.getContext('2d').drawImage(img,0,0,src.width,src.height);
     const {rows,footer,qtyLeft,qtyRight}=orderImageGeometry(src),result=[];
-    for(const row of rows){
+    let previousCanvas=null,fragments=0;
+    for(const canvas of rows){
       if(cancelled())throw Error('Распознавание отменено');
-      result.push(await readOrderRow(row,worker,qtyLeft,qtyRight,prices));
+      const row=await readOrderRow(canvas,worker,qtyLeft,qtyRight,prices);
+      if(orderVolumeFragment(row)){
+        const previous=result.at(-1);
+        if(previous&&previousCanvas&&!orderIdentity(previous.name).volume){
+          const combined=photoCanvas(canvas.width,previousCanvas.height+canvas.height),context=combined.getContext('2d');
+          context.drawImage(previousCanvas,0,0);
+          context.drawImage(canvas,0,previousCanvas.height);
+          const restored=await readOrderRow(combined,worker,qtyLeft,qtyRight,prices);
+          if(restored.index>=0&&restored.qty!=null&&(previous.qty==null||previous.qty===restored.qty)){
+            result[result.length-1]=restored;
+            previousCanvas=combined;
+            fragments++;
+            continue;
+          }
+        }
+        // At the top of a scrolled view the first card can start above the frame.
+        if(!previous&&row.qty==null){fragments++;continue}
+      }
+      result.push(row);
+      previousCanvas=canvas;
     }
     await worker.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''});
     const footerOriginal=photoSlice(footer,0,0,footer.width,footer.height);
@@ -4814,15 +4863,15 @@ async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.pric
       ref.cost??=other.cost;ref.dal??=other.dal;
     }
     const dal=ref.dal;
-    return {rows:result.filter(r=>!r.blank),detected:rows.length,blank:result.filter(r=>r.blank).length,cost:ref.cost,dal};
+    return {rows:result.filter(r=>!r.blank),detected:rows.length-fragments,blank:result.filter(r=>r.blank).length,cost:ref.cost,dal};
   }finally{URL.revokeObjectURL(url)}
 }
 function orderSkuKey(row,prices,allowTentative=false) {
   const price=prices[row.index];
   if(!price||row.skuReview&&!allowTentative)return null;
-  const identity=orderIdentity(price.name,price.volume);
+  const identity=orderIdentity(price.name,price.volume,price.unit);
   return JSON.stringify([price.sku??price.id??price.name.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' '),identity.flavor,identity.volume,
-    identity.container,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
+    identity.container,identity.variant,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
 }
 
 function orderReference(receipts,key,tolerance=0) {
@@ -4886,11 +4935,11 @@ function tentativeOrderDuplicates(rows,prices) {
     if(!row.skuReview||row.qty==null)return false;
     const other=resolved.get(orderSkuKey(row,prices,true));
     if(other?.qty!==row.qty)return false;
-    const observed=orderIdentity(row.name),target=orderIdentity(prices[row.index].name,prices[row.index].volume);
+    const observed=orderIdentity(row.name),target=orderIdentity(prices[row.index].name,prices[row.index].volume,prices[row.index].unit);
     const containerMatches=observed.container
       ?observed.container===target.container
       :!prices.some(price=>{
-        const variant=orderIdentity(price.name,price.volume);
+        const variant=orderIdentity(price.name,price.volume,price.unit);
         return variant.brand===target.brand&&variant.flavor===target.flavor&&
           variant.volume===target.volume&&variant.container!==target.container;
       });
@@ -4900,21 +4949,22 @@ function tentativeOrderDuplicates(rows,prices) {
 }
 
 function reconcileOrderDuplicates(order,prices) {
-  // Confirm a weak match only when several photos agree on the Monolit total
-  // and exactly this single exclusion reconciles the measured order volume.
-  const possible=tentativeOrderDuplicates(order.rows,prices);
-  if(possible.length!==1)return;
+  // Accept tentative duplicates as a group only when their exclusion
+  // reconciles the order with the repeated Monolit control total.
+  const possible=new Set(tentativeOrderDuplicates(order.rows,prices));
+  if(!possible.size)return;
   const money=orderReference(order.receipts,'cost');
   const volume=orderReference(order.receipts,'dal',.05);
   if(volume.value==null||money.value==null||order.receipts.filter(r=>r.cost===money.value).length<2)return;
-  const duplicate=possible[0],retained=order.rows.filter(row=>row!==duplicate);
+  const retained=order.rows.filter(row=>!possible.has(row));
   if(retained.some(row=>row.review||!Number.isFinite(row.qty)||!(prices[row.index]?.volume>0)))return;
   const litres=retained.reduce((n,row)=>n+row.qty*prices[row.index].volume,0);
   const tolerance=(retained.length+1)*.005+1e-8;
+  const duplicated=[...possible].reduce((n,row)=>n+row.qty*prices[row.index].volume,0);
   if(Math.abs(litres/10-volume.value)>tolerance ||
-    Math.abs((litres+duplicate.qty*prices[duplicate.index].volume)/10-volume.value)<=tolerance)return;
+    Math.abs((litres+duplicated)/10-volume.value)<=tolerance)return;
   order.rows=retained;
-  order.duplicates++;
+  order.duplicates+=possible.size;
 }
 
 async function readOrderPhotos(files){
@@ -5002,6 +5052,26 @@ function photoTotals(){
   const discrepancy=volumeReference.conflict||priceReference.conflict||dal!=null&&Math.abs(litres/10-dal)>(photoOrder.rows.length+1)*.005+1e-8;
   return {cost,confirmed,litres,complete:photoOrder.rows.length>0&&!review&&!discrepancy&&!photoOrder.busy&&!orderShots.length&&!photoOrder.errors?.length,dal,refCost,unknown,review,recognized,discrepancy,tentative:tentative.size};
 }
+function openOrderPriceImport(){
+  const input=$('priceBookFile');
+  if(!input)return;
+  input.closest('details').open=true;
+  input.click();
+}
+
+async function updatePhotoOrderPrices(prices) {
+  const order=photoOrder,rows=order.rows;
+  order.rows=[];
+  for(const row of rows){
+    const sellIn=row.sellIn,match=orderMatch(row.name,prices);
+    Object.assign(row,match);
+    row.sellIn||=sellIn;
+    row.review=match.review||row.qtyReview!==false||row.qty==null||Boolean(row.conflict);
+    await mergeOrderRow(order,row,prices,async existing=>existing);
+  }
+  photoPriceRows=prices;
+}
+
 function photoOrderUI(){
   const prices=s.priceBook?.rows||[];
   if(photoPriceRows&&photoPriceRows!==s.priceBook?.rows)for(const row of photoOrder.rows){
@@ -5016,12 +5086,12 @@ function photoOrderUI(){
   return '<section id="photoOrder"><h3>Заказ Monolit по фото</h3><div class="order-camera-actions"><button type="button" onclick="openOrderCamera()" '+locked+'>Камера</button><label class="order-gallery">Из галереи<input aria-label="Из галереи" type="file" accept="image/*" multiple onchange="queueOrderPhotos(this)" '+locked+'></label></div>'+
     orderShotThumbnails()+(orderShots.length?'<button type="button" onclick="recognizeQueuedOrderPhotos()">Распознать все ('+orderShots.length+')</button>':'')+'<p role="status">'+esc(snap.message)+'</p>'+
     (snap.errors?.length?'<p style="color:#e8b14a">Не обработано снимков: '+snap.errors.length+'. '+snap.errors.map(e=>esc(e.name+' · '+e.message)).join('<br>')+'</p>':'')+
-    (!prices.length?'<p>Загрузите актуальный прайс для расчёта.</p>':'')+
+    (!prices.length?'<button type="button" onclick="openOrderPriceImport()" '+locked+'>Загрузить прайс для расчёта</button>':'<small>Прайс: '+esc(s.priceBook.name||'Загружен')+' · '+prices.length+' поз.</small>')+
     (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
     snap.rows.map((r,i)=>{
       const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';
-      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?.name||r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':'Цена не определена'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
+      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?.name||r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':!prices.length?'Количество '+fmt(r.qty)+' · загрузите прайс':!p?'Количество '+fmt(r.qty)+' · позиция не найдена в прайсе':'В прайсе нет цены или объёма'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
         (r.conflict?'<small>Количество на снимках: '+r.conflict.map(x=>x.qty??'—').join(' / ')+'</small>':'')+
         (review?'<small style="color:#e8b14a">Требуется проверка · '+esc(r.name||'')+'</small>'+(r.conflict||[r]).filter(x=>x.image).map(x=>'<img style="width:100%;border-radius:6px" alt="Фрагмент строки" src="'+x.image+'">').join(''):'')+
         '<details '+(r.edit?'open':'')+'><summary>'+(review?'Проверить или исправить':'Изменить')+'</summary>'+
@@ -5175,7 +5245,7 @@ async function savePriceRows(rows,name) {
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
   if (!commitState({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
       salesImportLog:appendImportLog("Прайс","",rows.length,name)})) throw Error("Прайс не сохранён");
-  for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,rows));row.review=true}
+  await updatePhotoOrderPrices(rows);
   render();
   return salesImportFeedback("Прайс · " + rows.length + " позиций");
 }
@@ -5184,7 +5254,7 @@ function priceImport(file) { return importSelected(file); }
 
 function priceBookUI() {
   return '<section><h3>Прайс</h3><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
-    ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
+    ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
     '<label for="priceQuery">Поиск товара</label><input type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><label for="priceCategory">Категория</label><select id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select><div id="priceBookResults"></div></section>';
 }
 

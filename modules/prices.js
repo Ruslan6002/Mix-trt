@@ -86,7 +86,7 @@ async function savePriceRows(rows,name) {
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
   if (!commitState({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
       salesImportLog:appendImportLog("Прайс","",rows.length,name)})) throw Error("Прайс не сохранён");
-  for(const row of photoOrder.rows){Object.assign(row,orderMatch(row.name,rows));row.review=true}
+  await updatePhotoOrderPrices(rows);
   render();
   return salesImportFeedback("Прайс · " + rows.length + " позиций");
 }
@@ -95,7 +95,7 @@ function priceImport(file) { return importSelected(file); }
 
 function priceBookUI() {
   return '<section><h3>Прайс</h3><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
-    ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
+    ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
     '<label for="priceQuery">Поиск товара</label><input type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><label for="priceCategory">Категория</label><select id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select><div id="priceBookResults"></div></section>';
 }
 

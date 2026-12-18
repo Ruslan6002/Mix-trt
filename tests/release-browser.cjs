@@ -3,7 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior="9c18fd4c4b5ca88ae5392462a019c1e064577e42";
+const prior=process.env.MIX_PRIOR_RELEASE||"9c18fd4c4b5ca88ae5392462a019c1e064577e42";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";
@@ -23,17 +23,15 @@ const server=http.createServer((req,res)=>{
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
     await p.evaluate(()=>{const day=new Date().toLocaleDateString("sv-SE");s.routes={[day]:["Тест А","Тест Б","Тест В"].map(name=>({name}))};s.tasks=[{name:"Проверка"}];save()});
     upgraded=true;
-    await p.evaluate(async()=>{
-      const reg=await navigator.serviceWorker.ready, old=navigator.serviceWorker.controller;
-      await reg.update();
-      const deadline=Date.now()+30000;
-      while(navigator.serviceWorker.controller===old){
-        reg.waiting?.postMessage({type:"ACTIVATE"});
-        if(Date.now()>deadline)throw Error("New service worker failed to activate");
-        await new Promise(resolve=>setTimeout(resolve,50));
-      }
+    await p.evaluate(()=>{
+      go(14);
+      document.getElementById("pwaStatus").closest("details").open=true;
     });
-    await p.reload();await p.waitForFunction(version=>APP_VERSION===version,require("../package.json").version);
+    await p.getByRole("button",{name:"Проверить обновление",exact:true}).click();
+    const install=p.getByRole("button",{name:"Установить доступное обновление",exact:true});
+    await install.waitFor({timeout:30000});
+    await install.click();
+    await p.waitForFunction(version=>APP_VERSION===version,require("../package.json").version);
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
     await p.reload();await p.click('nav button[onclick="go(10)"]');

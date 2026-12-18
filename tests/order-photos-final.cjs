@@ -6,8 +6,8 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const {readFile,utils}=require('xlsx');
 
-const [top,bottom,soft,priceBook,lowLight]=process.argv.slice(2);
-if(!priceBook)throw Error('Usage: node tests/order-photos-final.cjs top.jpeg bottom.jpeg soft.jpeg prices.xlsx [low-light.jpeg]');
+const [top,bottom,soft,priceBook,lowLight,sellIn]=process.argv.slice(2);
+if(!priceBook)throw Error('Usage: node tests/order-photos-final.cjs top.jpeg bottom.jpeg soft.jpeg prices.xlsx [low-light.jpeg] [sell-in.jpeg]');
 const book=readFile(priceBook),table=utils.sheet_to_json(book.Sheets['Прайс'],{header:1});
 const root=path.resolve(__dirname,'..');
 const server=http.createServer((request,response)=>{
@@ -56,7 +56,7 @@ async function run(engine){
       await page.waitForFunction(()=>!photoOrder.busy,null,{timeout:180000});
       return page.evaluate(()=>({
         rows:photoOrder.rows.map(row=>({name:s.priceBook.rows[row.index]?.name,volume:s.priceBook.rows[row.index]?.volume,
-          qty:row.qty,review:row.review})),
+          qty:row.qty,review:row.review,sellIn:Boolean(row.sellIn)})),
         totals:photoTotals(),seconds:photoOrder.lastBatchMs/1000,
         snapshotBytes:photoOrder.rows.reduce((sum,row)=>sum+Math.round((row.image?.length||0)*.75),0),
         duplicates:photoOrder.duplicates,repeatedFiles:photoOrder.duplicatePhotos,
@@ -101,6 +101,20 @@ async function run(engine){
       const dark=await recognize([lowLight]);
       console.log(engine,'low light',JSON.stringify(dark));
       assert.deepEqual(dark.rows.map(row=>row.qty),[24,48,40,48,24,12,20,20,20]);
+      await reset();
+    }
+    if(sellIn){
+      const promo=await recognize([sellIn,sellIn]);
+      console.log(engine,'Sell-In and regular',JSON.stringify(promo));
+      assert.equal(promo.rows.length,2);
+      assert.ok(promo.rows.every(row=>/pepsi/i.test(row.name)&&row.volume===1.5&&!row.review));
+      assert.deepEqual(promo.rows.map(row=>[row.sellIn,row.qty]),[[true,6],[false,36]]);
+      assert.equal(promo.repeatedFiles,1);
+      assert.equal(promo.totals.complete,true);
+      assert.equal(promo.totals.litres,63);
+      assert.equal(promo.totals.dal,6.3);
+      assert.equal(promo.totals.refCost,24588);
+      assert.equal(promo.totals.cost,28686);
       await reset();
     }
     console.log(engine,'offline and session checks completed');

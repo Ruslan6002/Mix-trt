@@ -4539,18 +4539,29 @@ function imageRuns(flags,gap=0) {
 function orderImageGeometry(src) {
   const w=src.width,h=src.height,p=src.getContext('2d').getImageData(0,0,w,h).data;
   const green=(x,y)=>{const i=4*(y*w+x);return p[i+1]>p[i]+30 && p[i+1]>p[i+2]+23};
-  const columns=new Uint32Array(w);
-  for(let y=0;y<h;y+=2)for(let x=0;x<w;x++)if(green(x,y))columns[x]++;
-  const axis=columns.indexOf(Math.max(...columns));
+  const red=(x,y)=>{
+    const i=4*(y*w+x),r=p[i],g=p[i+1],b=p[i+2];
+    return r>110&&r-g>48&&r>1.5*g&&r-b>51;
+  };
+  const greenColumns=new Uint32Array(w),redColumns=new Uint32Array(w);
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x++){
+    if(green(x,y))greenColumns[x]++;
+    else if(red(x,y))redColumns[x]++;
+  }
+  const greenHeight=Math.max(...greenColumns),redHeight=Math.max(...redColumns);
+  const stockColumns=greenHeight>=h*.01&&greenHeight>=redHeight*.1?greenColumns:redColumns;
+  const axis=stockColumns.indexOf(Math.max(...stockColumns));
   const radius=Math.ceil(w*.075),stripeRows=Array.from({length:h},(_,y)=>{
-    const runs=imageRuns(Array.from({length:Math.min(w,axis+radius)-Math.max(0,axis-radius)},(_,i)=>green(Math.max(0,axis-radius)+i,y)),2)
+    const left=Math.max(0,axis-radius),right=Math.min(w,axis+radius);
+    const runs=imageRuns(Array.from({length:right-left},(_,i)=>green(left+i,y)||red(left+i,y)),2)
       .filter(([a,b])=>b-a>=Math.max(5,w*.007));
-    const run=runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
-    return run?.map(x=>x+Math.max(0,axis-radius));
+    const distance=([a,b])=>Math.max(0,a+left-axis,axis-b-left);
+    const run=runs.sort((a,b)=>distance(a)-distance(b)||(b[1]-b[0])-(a[1]-a[0]))[0];
+    return run?.map(x=>x+left);
   });
   const runs=imageRuns(stripeRows.map(Boolean),Math.ceil(h*.009));
   const band=runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
-  if(!band||band[1]-band[0]<h*.025)throw Error('Не найдена зелёная колонка строк заказа');
+  if(!band||band[1]-band[0]<h*.025)throw Error('Не найдена цветовая колонка строк заказа');
   const [top,bottom]=band,height=bottom-top+1;
   const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
   function edges(y){
@@ -4613,7 +4624,7 @@ function orderImageGeometry(src) {
     }
     ctx.putImageData(corrected,0,0);
   }
-  // Separators are horizontal colour transitions across the green stock strip.
+  // Separators are horizontal colour transitions across the stock strip.
   // They remain visible even when the order quantity is blank or illegible.
   const stripe=[];
   for(let y=0;y<height;y++){
@@ -4725,6 +4736,7 @@ function orderIdentity(name,volume,unit=''){
   if(/new year/.test(text))flavor='new year';
   const words=text
     .replace(/жатецкий гусь/g,'zatecky gus').replace(/хольстен/g,'holsten').replace(/пепси/g,'pepsi')
+    .replace(/\bpepsi\s+cola\b/g,'pepsi').replace(/\bpepsi\s+кола(?=\s|$)/g,'pepsi')
     .replace(/карлсберг/g,'carlsberg').replace(/импорт|import/g,'import').replace(/\sуз\b/gu,' ')
     .replace(/экспортн\p{L}*/gu,'export').replace(/мягк\p{L}*|muzyaku/gu,'soft')
     .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle|glass)\b|стекло|пэт|бан\.?|бут\.?/gi,' ')
@@ -4870,7 +4882,16 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
     return candidates.sort((a,b)=>Number(a.match.review)-Number(b.match.review)||b.confidence-a.confidence)[0];
 
   };
-  const clean=text=>text.replace(/(?:^|\n)\s*\d{3,}[^\n]*$/gm,'').replace(/(?:^|\s)(?:шт|ш[ит]|w[tr]|wr)[.,:]?(?=\s|$)/gi,' ').trim().replace(/\s+/g,' ');
+  const clean=text=>{
+    const lines=text.split('\n').map(line=>line.trim()).filter(Boolean);
+    const first=lines[0]||'';
+    // The small coloured icon below a single-line product can OCR as one letter.
+    // Leave the main product line and all longer continuation lines intact.
+    const complete=orderIdentity(first);
+    const title=lines.filter((line,i)=>!/^\d{3,}\b/.test(line)&&
+      !(i>0&&complete.brand&&complete.container&&complete.volume&&/^\p{L}(?:[.,|])?$/u.test(line))).join(' ');
+    return title.replace(/(?:^|\s)(?:шт|ш[ит]|w[tr]|wr)[.,:]?(?=\s|$)/gi,' ').trim().replace(/\s+/g,' ');
+  };
   const recognizeName=async(crop,psm,scale,mode)=>{
     const data=await read(crop,psm,'',scale,mode),name=clean(data.text);
     return {name,confidence:data.confidence||0,match:orderMatch(name,prices)};

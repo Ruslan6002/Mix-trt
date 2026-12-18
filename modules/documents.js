@@ -113,7 +113,7 @@ async function listDocs() {
     r.onsuccess = () => {
       if ($("doclist"))
         $("doclist").innerHTML =
-          r.result
+          r.result.filter(d=>!d.type?.startsWith("shelf:"))
             .map(
               (d) =>
                 '<div class="task"><b>' +
@@ -232,106 +232,5 @@ async function prepareImage(file, max = 1600, rotation = 0) {
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally {
     URL.revokeObjectURL(url);
-  }
-}
-
-function shelfOutletKeys(key) {
-  const [name,address]=String(key).split('\u001f');
-  const c=outletForKey(key);
-  return c?.localId?['local:'+c.localId,...(c.addressAliases||[]).filter(a=>outletForKey(a)?.localId===c.localId)]:[key];
-}
-
-async function saveShelfPhotos(key, files) {
-  if (files.length > 8) return alert("Не более 8 фото за раз");
-  try {
-    const rows = await storedDocuments(),
-      used = rows
-        .filter((x) => String(x.type || "").startsWith("shelf:"))
-        .reduce((a, x) => a + x.file.size, 0);
-    let added = 0;
-    const records = [];
-    for (const file of files) {
-      if (file.size > 15 * 1024 * 1024) throw Error("Фото больше 15 МБ");
-      const data = await prepareImage(file),
-        raw = atob(data.split(",")[1]),
-        bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-      added += bytes.length;
-      if (used + added > 40 * 1024 * 1024)
-        throw Error("Лимит фотографий 40 МБ. Удалите старые после экспорта.");
-      records.push({
-        name: "shelf-" + Date.now() + "-" + records.length + ".jpg",
-        type: "shelf:" + shelfOutletKeys(key)[0],
-        date: new Date().toISOString(),
-        bytes: bytes.buffer,
-        mime: "image/jpeg",
-      });
-    }
-    const db = await docDB();
-    try {
-      await new Promise((ok, no) => {
-        const tx = db.transaction("files", "readwrite");
-        for (const r of records) tx.objectStore("files").add(r);
-        tx.oncomplete = ok;
-        tx.onerror = () => no(tx.error);
-        tx.onabort = () => no(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-    await showShelfPhotos(key);
-  } catch (e) {
-    alert("Фото не сохранены: " + e.message);
-  }
-}
-
-async function showShelfPhotos(key) {
-  const el = $("shelfPhotos");
-  if (!el) return;
-  try {
-    const types=new Set(shelfOutletKeys(key).map(k=>"shelf:"+k));
-    const rows = (await storedDocuments()).filter(
-      (x) => types.has(x.type),
-    );
-    el.innerHTML =
-      "<p>" +
-      rows.length +
-      " фото · " +
-      fmt(rows.reduce((a, x) => a + x.file.size, 0) / 1024 / 1024) +
-      " МБ</p>" +
-      rows
-        .map((x) => {
-          const url = URL.createObjectURL(x.file);
-          shelfObjectURLs.push(url);
-          return (
-            '<div><img loading="lazy" style="max-width:100%" src="' +
-            url +
-            '" alt="Фото полки"><p>' +
-            esc(x.date) +
-            '</p><button onclick="deleteShelfPhoto(' +
-            x.id +
-            ')">Удалить фото</button></div>'
-          );
-        })
-        .join("");
-  } catch (e) {
-    el.textContent = e.message;
-  }
-}
-
-async function deleteShelfPhoto(id) {
-  if (!confirm("Удалить фото с этого устройства?")) return;
-  const db = await docDB();
-  try {
-    await new Promise((ok, no) => {
-      const tx = db.transaction("files", "readwrite");
-      tx.objectStore("files").delete(id);
-      tx.oncomplete = ok;
-      tx.onerror = () => no(tx.error);
-    });
-    render();
-  } catch (e) {
-    alert(e.message);
-  } finally {
-    db.close();
   }
 }

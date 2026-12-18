@@ -22,9 +22,7 @@ function flashDistUI() {
     distributionSkus()
       .map((x) => "<option>" + esc(x) + "</option>")
       .join("") +
-    '</select><button onclick="addDistributionSku()">Добавить SKU</button><label>Фотографии (до 8 за раз)</label><input type="file" accept="image/*" multiple onchange="flashReadPhotos(this.files)"><label>Поворот фото</label><select id="fdRotation"><option value="0">Без поворота (EXIF автоматически)</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select><small>Локальный OCR rus+eng. Фотографии не отправляются на сервер. Плохой результат исправьте в тексте или поверните фото. Задачи требуют явного выбора.</small><textarea id="fdText" placeholder="Название, адрес или подтверждённый ID точки"></textarea><label>Дата маршрута</label><input type="date" id="fdDate" value="' +
-    new Date().toLocaleDateString("sv-SE") +
-    '"><label><input type="checkbox" id="fdToday" checked> Только выбранный маршрут</label><button onclick="flashMatch()">Сопоставить</button><p id="fdStatus" role="status"></p><div id="fdMatches"></div></details></section>'
+    '</select><button onclick="addDistributionSku()">Добавить SKU</button><label>Фотографии (до 8 за раз)</label><input type="file" accept="image/*" multiple onchange="flashReadPhotos(this.files)"><label>Поворот фото</label><select id="fdRotation"><option value="0">Без поворота (EXIF автоматически)</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select><small>Локальный OCR rus+eng. Фотографии не отправляются на сервер. Плохой результат исправьте в тексте или поверните фото. Задачи требуют явного выбора.</small><textarea id="fdText" placeholder="Название, адрес или подтверждённый ID точки"></textarea><button onclick="flashMatch()">Сопоставить</button><p id="fdStatus" role="status"></p><div id="fdMatches"></div></details></section>'
   );
 }
 
@@ -143,71 +141,21 @@ function flashMatch() {
   const lines = $("fdText")
       .value.split(/\n/)
       .map((x) => x.trim())
-      .filter(Boolean),
-    day = $("fdDate").value || new Date().toLocaleDateString("sv-SE"),
-    only = $("fdToday").checked;
-  fdCandidates = lines.map((line) => matchDistributionLine(line));
-  const route = routeRows(day),
-    allowed = (i) =>
-      !only ||
-      route.some(
-        (r) =>
-          routeKey(r) ===
-          routeKey({ name: s.clients[i].a, address: s.clients[i].b }),
-      );
-  $("fdMatches").innerHTML =
-    fdCandidates
-      .map(
-        (m, i) =>
-          '<div class="task"><p>' +
-          esc(m.line) +
-          " · " +
-          {
-            exact: "Точное",
-            probable: "Вероятное",
-            ambiguous: "Неоднозначное",
-            none: "Не распознано",
-          }[m.kind] +
-          '</p><label>Подтверждённая точка</label><select id="fdChoice' +
-          i +
-          '"><option value="">Не создавать задачу</option>' +
-          s.clients
-            .map((c, j) =>
-              allowed(j)
-                ? '<option value="' +
-                  j +
-                  '">' +
-                  (m.options.some((x) => x.i === j) ? "Кандидат: " : "") +
-                  esc(c.a) +
-                  " · " +
-                  esc(c.b) +
-                  "</option>"
-                : "",
-            )
-            .join("") +
-          "</select></div>",
-      )
-      .join("") +
-    (lines.length
-      ? '<button onclick="flashCreateTasks()">Создать задачи для выбранных точек</button>'
-      : "");
-  $("fdStatus").textContent =
-    "Строк: " +
-    lines.length +
-    ". Точных: " +
-    fdCandidates.filter((x) => x.kind === "exact").length +
-    ". Выберите точку для каждой строки, сверившись с фото.";
+      .filter(Boolean);
+  fdCandidates = lines.map(line=>matchDistributionLine(line));
+  $("fdMatches").innerHTML = fdCandidates.map(m=>'<p>'+esc(m.line)+' · '+
+    (m.kind==="exact"?esc(s.clients[m.options[0].i].a):'Точка не определена')+'</p>').join("")+
+    (fdCandidates.some(m=>m.kind==="exact")?'<button onclick="flashCreateTasks()">Создать задачи</button>':'');
 }
 
 function flashCreateTasks() {
   const sku = $("fdSku").value,
-    day = $("fdDate").value || new Date().toLocaleDateString("sv-SE"),
+    day = new Date().toLocaleDateString("sv-SE"),
     tasks = [...s.tasks];
   let added = 0;
   fdCandidates.forEach((m, i) => {
-    const value = $("fdChoice" + i)?.value;
-    if (value == null || value === "") return;
-    const c = s.clients[+value];
+    if (m.kind !== "exact") return;
+    const c = s.clients[m.options[0].i];
     if (!c) return;
     const shop = routeKey({ name: c.a, address: c.b }),
       name = "Flash " + sku + " — дистрибуция";

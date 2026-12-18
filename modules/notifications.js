@@ -55,14 +55,6 @@ function updateNotices() {
     const zero=effectiveStock().filter(r=>r.qty===0);
     if(zero.length)add('stock/zero','Склад','Нулевой остаток у '+zero.length+' SKU','Посмотрите отсутствующие позиции на складе');
   }
-  const pair=fitReportPair(), before=reportFitIndex(pair.previous);
-  let drops=0;
-  for(const [id,row] of reportFitIndex(pair.current)){
-    const old=before.get(id);
-    if(!old || !row || (old.criterionHeaders && row.criterionHeaders && !contentSame(old.criterionHeaders,row.criterionHeaders)))continue;
-    if(['beer','non'].some(k=>{const delta=fitMetric(old,row,k).delta;return delta!==null && delta<=-(s.fitThreshold||5)}))drops++;
-  }
-  if(drops)add('fit/drops','FIT','Существенное ухудшение у '+drops+' ТТ','Посмотрите изменения FIT на главной');
   const p=currentProjection(day);
   for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
     active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});

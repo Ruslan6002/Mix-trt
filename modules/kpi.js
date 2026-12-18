@@ -1,6 +1,6 @@
 function currentProjection(today) {
   if(projectionCache?.state===s && projectionCache.day===today)return projectionCache.value;
-  const value=kpiProjection(s,today,routeRows);
+  const value=kpiProjection(s,today,null);
   projectionCache={state:s,day:today,value};
   return value;
 }

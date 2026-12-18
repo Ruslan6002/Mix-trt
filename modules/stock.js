@@ -192,20 +192,8 @@ function stockBase() {
 }
 
 function stockChanges() {
-  const history = s.stockHistory || [],
-    current = s.stockReport;
-  if (!current) return "";
-  const reports = history.length
-    ? history
-    : s.stockPrevious
-      ? [s.stockPrevious]
-      : [];
-  if (!reports.length) return "";
-  const idx = Math.min(
-      stockCompareIndex ?? reports.length - 1,
-      reports.length - 1,
-    ),
-    old = reports[idx];
+  const current = s.stockReport, old = s.stockPrevious || s.stockHistory?.at(-1);
+  if (!current || !old) return "";
   const key = (r) =>
     r.name.toLowerCase().replace(/,/g, ".").replace(/\s+/g, " ").trim();
   const a = new Map(old.rows.map((r) => [key(r), r])),
@@ -233,24 +221,7 @@ function stockChanges() {
     if (!b.has(k))
       changes.push([r, current.complete ? "Отсутствует в подтверждённом полном отчёте" : "Нет строки в новом отчёте · остаток неизвестен"]);
   return (
-    '<section><h3>История остатков</h3><label>Сравнить с отчётом</label><select onchange="stockCompareIndex=+this.value;refreshStock()">' +
-    reports
-      .map(
-        (r, i) =>
-          '<option value="' +
-          i +
-          '" ' +
-          (i === idx ? "selected" : "") +
-          ">" +
-          esc(r.name) +
-          " · " +
-          esc(new Date(r.date).toLocaleString("ru-RU")) +
-          "</option>",
-      )
-      .join("") +
-    "</select><details><summary>Изменения: " +
-    changes.length +
-    "</summary>" +
+    '<details><summary>Сравнение с прошлым отчётом · '+changes.length+' изменений</summary>' +
     changes
       .map(
         ([r, t]) =>
@@ -261,7 +232,7 @@ function stockChanges() {
           "</small></div>",
       )
       .join("") +
-    "</details><small>Рост остатка не доказывает поступление, снижение не доказывает продажу.</small></section>"
+    "</details>"
   );
 }
 
@@ -462,10 +433,9 @@ async function loadStock(file, providedLines) {
         !confirm("Дата склада раньше текущего отчёта. Заменить остатки?"))
       return salesImportFeedback("Загрузка отменена. Текущие остатки сохранены.");
     const report = { name:file.name, rows, date:new Date().toISOString(), sourceDate };
-    const lastImport = await stashImportUndo(importUndoState(["stockReport","stockHistory","stockPrevious","salesImportLog"]));
+    const lastImport = await stashImportUndo(importUndoState(["stockReport","stockPrevious","salesImportLog"]));
     if (!commitState({...s, lastImport, stockReport:report,
-        stockPrevious:s.stockReport || s.stockPrevious,
-        stockHistory:s.stockReport ? [...(s.stockHistory || []),s.stockReport] : (s.stockHistory || []),
+        stockPrevious:s.stockReport || s.stockPrevious || s.stockHistory?.at(-1),
         salesImportLog:appendImportLog("Склад",sourceDate,rows.length,file.name)})) throw Error("Импорт не сохранён");
     render();
     return salesImportFeedback("Склад · " + (sourceDate || "дата отчёта не указана") + " · Распознано позиций: " + rows.length);

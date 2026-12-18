@@ -47,11 +47,10 @@ function compactHomeUI() {
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+""+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
 function render() {
-  if (!flushInlineNote()) return;
   if(tab!==11)closeOrderCamera();
   rolloverMonth();
   rememberView();
@@ -132,7 +131,7 @@ function render() {
   } else if (tab === 8) {
     h = chatUI();
   } else if (tab === 7) {
-    h = kpiProjectionUI() + chartUI() + fitHistoryUI(s.chartMonth || localMonth()) + '<section><p id="detailstatus" role="status"></p>'+manualKpiUI()+'</section>'+reportHistoryUI()+'<button onclick="undoImport()">Отменить последний импорт</button>';
+    h = kpiProjectionUI() + chartUI() + '<section><p id="detailstatus" role="status"></p>'+manualKpiUI()+'</section>'+reportHistoryUI()+'<button onclick="undoImport()">Отменить последний импорт</button>';
   } else if (tab === 4) {
     h = stockUI();
   } else if (tab === 6) {
@@ -142,10 +141,7 @@ function render() {
       '<section><details open><summary>Сохранить исходные документы</summary><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></details></section><section id="doclist">Загрузка списка…</section>';
     setTimeout(listDocs, 0);
   } else if (tab === 3) {
-    h =
-      clientEditIndex !== null && s.clients[clientEditIndex]
-        ? clientSettings()
-        : "<section><h3>Клиентская база · " +
+    h = "<section><h3>Клиентская база · " +
           s.clients.length +
           ' ТТ</h3><label>Импорт списка (название; адрес; ИП)</label><input type="file" id="clientfile" accept=".csv,.txt"><button onclick="importClients()">Импортировать</button><input id="clientsearch" placeholder="Поиск точки" oninput="filterClients(this.value)"><label>Название</label><input id="a"><label>Адрес / ИП</label><input id="b"><button onclick="addRow(\'clients\')">Добавить</button></section><section id="clientlist">' +
           clientRows("") +
@@ -216,16 +212,7 @@ function bindLabels() {
 }
 
 function viewScope() {
-  return (
-    String(tab) +
-    "|" +
-    (tab === 3 && clientEditIndex != null
-        ? routeKey({
-            name: s.clients[clientEditIndex]?.a,
-            address: s.clients[clientEditIndex]?.b,
-          })
-        : "")
-  );
+  return String(tab);
 }
 
 function detailPath(el) {
@@ -268,13 +255,13 @@ function persistUI() {
       "mix-ui",
       JSON.stringify({
         tab,
-        visit: activeVisit,
-        visitCollapsed,
-        client: clientEditIndex,
-        clientName: s.clients[clientEditIndex]?.a,
+
+
+
+
         views: viewStates,
-        routeQuery,
-        routeFilter,
+
+
       }),
     );
   } catch {}
@@ -303,14 +290,7 @@ function restoreView() {
 }
 
 function modernUI() {
-  while (shelfObjectURLs.length) URL.revokeObjectURL(shelfObjectURLs.pop());
-  const view = $("view");
-  if (tab === 9)
-    view.insertAdjacentHTML(
-      "beforeend",
-      flashDistUI() + analyticsUI(),
-    );
-
+  if(tab===9)$("view").insertAdjacentHTML("beforeend",flashDistUI());
   updateNotices();
 }
 

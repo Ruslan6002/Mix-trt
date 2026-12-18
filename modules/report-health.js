@@ -37,28 +37,3 @@ function reportHealth(state,now=new Date()) {
   return rows;
 }
 var healthCache;
-function timeAnomalies(state,now) {
-  const out=[], intervals=[];
-  const add=(id,subject,description)=>out.push({id:'timer/'+id,category:'Маршрут',subject,description,action:'Проверьте время в истории маршрута',level:'Требует внимания'});
-  const day=new Date(now).toLocaleDateString('sv-SE');
-  const typical=(state.travelHistory||[]).map(t=>t.ms/60000).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
-  const travelLimit=Math.min(state.travelLimit||30,typical.length>=5?Math.max(5,typical[Math.floor(typical.length/2)]*3):Infinity);
-  function check(kind,id,start,end,date,active) {
-    const a=typeof start==='number'?start:Date.parse(start), b=active?now:typeof end==='number'?end:Date.parse(end);
-    if(!Number.isFinite(a)||!Number.isFinite(b)||b<a)return add(id+'/order',date,'Нарушена последовательность времени');
-    intervals.push({id:kind+id,a,b,date});
-    if(active && date<day)add(id+'/previous',date,kind+' остался активным с предыдущего дня');
-    else if((b-a)/60000>(kind==='Визит'?(state.visitLimit||13):travelLimit))add(kind+id+'/length',date,kind+' превысил порог длительности');
-  }
-  for(const v of state.visitHistory||[])if(!v.voided)check('Визит',v.id,v.startedAt,v.endedAt,v.day,false);
-  for(const t of state.travelHistory||[])check('Переезд',t.startedAt,t.startedAt,t.endedAt,t.day,false);
-  if(state.activeVisit){const v=state.activeVisit;check('Визит',v.id,v.startedAt,null,v.day,true);}
-  if(state.travelStarted)check('Переезд',state.travelStarted,state.travelStarted,null,state.travelDay||day,true);
-  intervals.sort((a,b)=>a.a-b.a);
-  let previous;
-  for(const v of intervals){
-    if(previous && previous.b>v.a)add(previous.id+'/'+v.id,v.date,'Интервалы учёта времени пересекаются');
-    if(!previous||v.b>previous.b)previous=v;
-  }
-  return out;
-}

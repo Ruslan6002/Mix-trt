@@ -499,7 +499,6 @@ async function acceptDetail(report) {
   if (duplicate) {
     ledger[month] = entry;
     const next={...s,reportMonths:ledger};
-    if(month===s.activeMonth && previous?.dataHash===report.dataHash)freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
     if (!commitState(next))
       throw Error("История не сохранена");
     detailMessage(
@@ -556,7 +555,6 @@ async function acceptDetail(report) {
     next.detail = report;
     next.kpi = report.kpi;
     next.forecastDate = report.dataAsOf;
-    freezeMorning(next,new Date().toLocaleDateString('sv-SE'));
   }
   if (!commitState(next))
     throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
@@ -574,60 +572,6 @@ function importUndoState(keys = ['morningPlans','detail','detailPrevious','detai
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 
 async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
-
-function detailMetrics(goal, days) {
-  let d = s.detail,
-    p = s.detailPrevious;
-  return d.kpi
-    .map((k) => {
-      let old =
-          d.period && p?.period === d.period
-            ? p.kpi.find((x) => x.name === k.name)
-            : null,
-        left = Math.max(0, (k.plan * goal) / 100 - k.fact),
-        pct = k.plan ? (k.fact / k.plan) * 100 : 0,
-        tone =
-          pct >= goal ? "#66d5ac" : pct >= goal * 0.9 ? "#f4c36b" : "#ff929b";
-      return (
-        '<section class="kpi" style="--tone:' +
-        tone +
-        '"><div class="stocktop"><b>' +
-        esc(k.name) +
-        "</b><small>" +
-        (left === 0 ? "Цель закрыта" : "В работе") +
-        "</small></div><h2>" +
-        fmt(pct) +
-        '%</h2><progress max="' +
-        goal +
-        '" value="' +
-        Math.min(goal, pct) +
-        '"></progress><div class="stocktop"><small>Факт: ' +
-        fmt(k.fact) +
-        " л</small><small>План 100%: " +
-        fmt(k.plan) +
-        ' л</small></div><div class="grid detailnumbers"><div><small>До ' +
-        goal +
-        "%</small><strong>" +
-        fmt(left) +
-        " л</strong></div><div><small>В день</small><strong>" +
-        (days ? fmt(left / days) + " л" : left ? "Нет рабочих дней" : "0 л") +
-        "</strong></div></div>" +
-        (days > 0 && k.name.toLowerCase().includes("flash")
-          ? '<div class="detailpack">' +
-            (categoryUnits(k.name, left, days)?.packs ?? "Выберите SKU") +
-            " уп. выбранного SKU в день</div>"
-          : "") +
-        (old
-          ? "<small>К предыдущему отчёту: " +
-            (k.fact >= old.fact ? "+" : "") +
-            fmt(k.fact - old.fact) +
-            " л</small>"
-          : "") +
-        "</section>"
-      );
-    })
-    .join("");
-}
 
 function shopRows(q) {
   let rows = s.detail.shops.filter(
@@ -718,10 +662,10 @@ async function importClientTable(table, headerless = false) {
   const header = headerless ? ["название","адрес","ип"] : table[0].map(v => String(v).trim().toLowerCase());
   const data = headerless ? table : table.slice(1);
   const nameCol = header.indexOf("название"), addressCol = header.indexOf("адрес"),
-    dayCol = header.indexOf("день"), ipCol = header.indexOf("ип"), idCol = header.indexOf("kpi id");
+    ipCol = header.indexOf("ип"), idCol = header.indexOf("kpi id");
   if (!data.length || nameCol < 0 || addressCol < 0 || data.some(r => !r[nameCol]?.trim() || r.length < 2 || r.length > header.length))
     throw Error("Проверьте таблицу клиентов: Название;Адрес;ИП");
-  const clients = s.clients.map(c => ({...c})), days = {};
+  const clients = s.clients.map(c => ({...c}));
   const key = row => row.a.trim().toLowerCase() + "\u001f" + row.b.trim().toLowerCase();
   const byKey = new Map();
   for(const c of clients)byKey.set(key(c),byKey.has(key(c))?null:c);
@@ -737,24 +681,11 @@ async function importClientTable(table, headerless = false) {
       clients.push(client); byKey.set(key(client),client);
     }
     if (id) client.id = id;
-    if (dayCol >= 0) {
-      const week = ["вс","пн","вт","ср","чт","пт","сб"];
-      const full = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
-      const value = String(row[dayCol] || "").toLowerCase().trim(), day = full.includes(value) ? full.indexOf(value) : week.indexOf(value);
-      if (day < 0) throw Error("Укажите день недели, например Пн");
-      const route = days[day] ||= [];
-      if (!route.some(r => r.name === a && r.address === b)) route.push({name:a,address:b,...(client.id ? {id:client.id} : {})});
-    }
   }
-  const type = dayCol >= 0 ? "Клиенты и маршрут" : "Клиенты";
-  const weekRoute = {...s.weekRoute,...days};
-  if (contentSame(s.clients, clients) && Object.keys(days).every(day => contentSame(s.weekRoute?.[day],days[day])))
-    return type + ": этот список уже загружен";
-  if (Object.keys(days).some(day => s.weekRoute?.[day]?.length && !contentSame(s.weekRoute[day],days[day])) &&
-      !confirm("Заменить недельный маршрут только для дней из файла?")) return "Замена маршрута отменена";
-  const undoKeys = ["clients","salesImportLog","clientSourceDate",...(dayCol >= 0 ? ["weekRoute"] : [])];
-  const lastImport = await stashImportUndo(importUndoState(undoKeys));
-  if (!commitState({...s,clients,clientSourceDate:null,...(dayCol >= 0 ? {weekRoute} : {}),lastImport,
+  const type = "Клиенты";
+  if (contentSame(s.clients, clients)) return type + ": этот список уже загружен";
+  const lastImport = await stashImportUndo(importUndoState(["clients","salesImportLog","clientSourceDate"]));
+  if (!commitState({...s,clients,clientSourceDate:null,lastImport,
       salesImportLog:appendImportLog(type,"",data.length)})) throw Error("Клиентская база не сохранена");
   render();
   return type + " · обработано строк: " + data.length;

@@ -100,7 +100,6 @@ async function checkPWA(refresh = false) {
 }
 
 async function applyPWAUpdate() {
-  if (!flushInlineNote()) return;
   const reg = await navigator.serviceWorker?.getRegistration();
   if (!reg?.waiting) return;
   rememberView();

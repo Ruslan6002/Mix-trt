@@ -78,24 +78,22 @@ async function restoreMix(file) {
     s = v;
     persistedRaw = localStorage.getItem("mix-v1");
     storageProblem = "";
-    activeVisit = v.activeVisit || null;
-    routePoint = null; visitConflict = null;
+
+
     const ui = v.uiState || {};
     tab = Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab < tabs.length && ![5, 10].includes(ui.tab)
       ? ui.tab
       : 0;
     viewStates = ui.views || {};
     renderedScope = null;
-    routeFilter = Object.hasOwn(routeFilterLabels,ui.routeFilter)?ui.routeFilter:"all";
-    routeQuery = ui.routeQuery || "";
-    clientEditIndex =
-      Number.isInteger(ui.client) && s.clients[ui.client] ? ui.client : null;
+
+
     try {
       sessionStorage.removeItem("mix-ui");
       sessionStorage.removeItem("mix-scroll");
     } catch {}
     rolloverMonth();
-    routeMigrateNotes();
+
     render();
     alert("Резервная копия восстановлена.");
   } catch (e) {

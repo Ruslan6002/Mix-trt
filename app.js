@@ -88,31 +88,9 @@ let pendingFileImport = Promise.resolve();
 
 let stockQuery = "";
 
-let stockCompareIndex = null;
-
-let clientEditIndex =
-  Number.isInteger(restoredUI.client) &&
-  s.clients[restoredUI.client]?.a === restoredUI.clientName
-    ? restoredUI.client
-    : null;
 
 var indexedClients, indexedRoutes, currentOutletIndex;
 
-let routeFilter = ["all","up","down","same","missing","note"].includes(restoredUI.routeFilter) ? restoredUI.routeFilter : "all",
-  routeQuery =
-    typeof restoredUI.routeQuery === "string" ? restoredUI.routeQuery : "";
-
-// Navigation state is separate from the time record. Reading another date or a
-// completed point must never stop a trip or change the active visit.
-let routePoint = null, visitConflict = null;
-let activeVisit = Object.hasOwn(s, "activeVisit") ? s.activeVisit : restoredUI.visit || null;
-let visitCollapsed = true, routeReview = null;
-
-// Kept as a callable entry point for older sessions/bookmarks.
-
-const routeFilterLabels = {all:"Все точки", up:"FIT улучшился", down:"FIT снизился", same:"FIT без изменений", note:"Есть заметка", missing:"Нет данных FIT",significant:"Существенное ухудшение FIT"};
-
-let pendingInlineNote = null, inlineNoteTimer = null;
 
 let fdWorkerPromise,
   fdCandidates = [];
@@ -175,15 +153,8 @@ const exclusionReasons = [
 ];
 let excludingStock = null;
 
-let routeLocation = null,
-  geoWatch = null,
-  geoGeneration = 0,
-  geoBlocked = false,
-  lastGeoRefresh = 0;
-
 // v0.13: all report identity is derived from workbook cells, never attachment names.
 
-const shelfObjectURLs = [];
 
 // Checkpoints are local recovery only. They deliberately use a separate database from originals.
 var checkpointQueued = false,
@@ -194,7 +165,7 @@ var pwaRegisterStarted = false;
 
 let monthTimer = null;
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) flushInlineNote(); scheduleMonthCheck(); });
+document.addEventListener("visibilitychange", () => { scheduleMonthCheck(); });
 scheduleMonthCheck();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -203,7 +174,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => {
-  flushInlineNote();
   rememberView();
   persistUI();
 });
@@ -211,9 +181,8 @@ window.addEventListener("pageshow", () => rolloverMonth());
 window.addEventListener("hashchange", () => {
   if (location.hash === "#mix-import") initModern();
 });
-if(!storageProblem){const migrated=routeIdentities(s);if(migrated!==s && commitState(migrated) && s.activeVisit)activeVisit=s.activeVisit;}
+if(!storageProblem){const migrated=routeIdentities(s);if(migrated!==s)commitState(migrated);}
 rolloverMonth();
 refreshForecastDay();
-routeMigrateNotes();
 render();
 initModern();

@@ -105,7 +105,7 @@ function forecastLit(v) {return v==null?'—':fmt(v)+' л';}
 function signedChange(v,unit) {return v==null?'Нет истории':(v>0?'+':'')+fmt(v)+' '+unit;}
 
 function forecastModel(today = new Date().toLocaleDateString("sv-SE"), horizon = null) {
-  const p = kpiProjection(s,today,routeRows,horizon);
+  const p = kpiProjection(s,today,null,horizon);
   if (!p) return {waiting:true,rows:[],days:[],confidence:"Нет актуальной детализации"};
   return {waiting:false,today,end:p.endDate,days:p.workDates,
     confidence:p.items.every(x=>x.samples>=2)?"По датированным снимкам":"Ограниченная достоверность: мало датированных снимков",
@@ -145,7 +145,7 @@ function forecastChangeReason(previous,next) {
 }
 
 function appendForecastSnapshot(state,reason,today=new Date().toLocaleDateString('sv-SE')) {
-  const p=kpiProjection(state,today,routeRows);
+  const p=kpiProjection(state,today,null);
   if(!p || !p.items.length) return state;
   const month=today.slice(0,7);
   const reports={...monthlyOrders(state,monoDay(month+'-01',-1).slice(0,7)),...monthlyOrders(state,month)};

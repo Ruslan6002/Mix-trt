@@ -391,18 +391,6 @@ function rolloverMonth(now = new Date()) {
     sales: [],
     forecastDate: "",
   };
-  // Date-keyed visits, FIT checks, reports and routes are historical records, not counters.
-  // Keep them; new dates start empty. An unfinished visit is preserved until explicitly ended.
-  if (!next.activeVisit && next.travelStarted) {
-    const td =
-      next.travelDay ||
-      new Date(next.travelStarted).toLocaleDateString("sv-SE");
-    const midnight = new Date(monoDay(td, 1) + "T00:00:00").getTime();
-    next.travelHistory = [...(next.travelHistory || [])];
-    finishTravel(next, Math.min(now.getTime(), midnight));
-  }
-  if (!next.activeVisit && next.routeDay?.slice(0, 7) < current)
-    delete next.routeDay;
   return commitState(next);
 }
 

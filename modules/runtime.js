@@ -4727,7 +4727,7 @@ function orderIdentity(name,volume,unit=''){
     .replace(/жатецкий гусь/g,'zatecky gus').replace(/хольстен/g,'holsten').replace(/пепси/g,'pepsi')
     .replace(/карлсберг/g,'carlsberg').replace(/импорт|import/g,'import').replace(/\sуз\b/gu,' ')
     .replace(/экспортн\p{L}*/gu,'export').replace(/мягк\p{L}*|muzyaku/gu,'soft')
-    .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle)\b|пэт|бан\.?|бут\.?/gi,' ')
+    .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle|glass)\b|стекло|пэт|бан\.?|бут\.?/gi,' ')
     .replace(/[.\s]+/g,' ').trim();
   if(info.brand==='Жатецкий Гусь'&&/muzyaku/.test(text))flavor='мягкое';
   const traits=['foil','football','qr'].filter(word=>new RegExp('\\b'+word+'\\b','i').test(text));
@@ -4953,9 +4953,9 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const alignedDigits=near.filter(g=>near.every(k=>
     Math.abs((g.top+g.bottom)-(k.top+k.bottom))<w*.022
   )).sort((a,b)=>a.left-b.left);
-  const separateDigits=alignedDigits.length>1&&alignedDigits.length<=4&&alignedDigits.every((g,i)=>
+  const separateDigits=alignedDigits.length>0&&alignedDigits.length<=4&&alignedDigits.every((g,i)=>
     !i||g.left>alignedDigits[i-1].right&&g.left-alignedDigits[i-1].right<w*.025);
-  if(!blank&&separateDigits&&(force||!numbers.some(r=>String(r.qty).length===alignedDigits.length)||
+  if(!blank&&separateDigits&&(force||numbers.length<2||!numbers.some(r=>String(r.qty).length===alignedDigits.length)||
     numbers.some(r=>String(r.qty).length!==alignedDigits.length))){
     const pieces=[];
     for(const digit of alignedDigits){

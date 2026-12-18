@@ -48,7 +48,7 @@ async function run(engine){
     await page.evaluate(source=>{s.priceBook={name:'Прайс для проверки',rows:parsePriceTable(source)};save()},table);
     await context.setOffline(true);
     await page.reload();
-    await page.evaluate(()=>go(11));
+    await page.evaluate(()=>go(17));
 
     async function recognize(files){
       await page.locator('#photoOrder input[multiple]').setInputFiles(files);

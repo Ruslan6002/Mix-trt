@@ -22,7 +22,7 @@ async function input(day, beer, non, revision = "") {
 }
 async function main() {
   const h = createHarness();
-  const fit = () => JSON.parse(h.run('JSON.stringify(getReportFit({id:"QA-A"}))'));
+  const fit = () => h.state().detail.fit.find(row=>row.id==="QA-A");
   const load = async(file)=>{
     h.context.file=file;
     await h.run("loadDetail(file)");
@@ -31,45 +31,32 @@ async function main() {
   const first = await input("24",.8,.75);
   const second = await input("26",.85,.65);
   await load(first);
-  test("first observation is not a gain",()=>assert.equal(fit().beer.status,"new"));
+  test("first current report",()=>assert.deepEqual([fit().beer,fit().non],[.8,.75]));
   await load(second);
-  test("both opposite directions on the same point",()=>{
-    assert.deepEqual([fit().beer.current,fit().beer.previous,fit().beer.delta,fit().beer.status],[85,80,5,"up"]);
-    assert.deepEqual([fit().non.current,fit().non.previous,fit().non.delta,fit().non.status],[65,75,-10,"down"]);
+  test("FIT shows current values and no history",()=>{
+    assert.deepEqual([fit().beer,fit().non],[.85,.65]);
+    h.run("go(12)");
+    assert.match(h.document.querySelector("#currentFitRows").textContent,/85%.*65%/);
+    assert.equal(h.run("typeof fitHistoryUI"),"undefined");
   });
-  test("both cutoff dates come from reports",()=>assert.deepEqual([fit().previousDate,fit().currentDate],["2026-11-24","2026-11-26"]));
   await load({...second,name:"renamed.xlsx"});
-  test("renamed repeat leaves directions intact",()=>assert.equal(fit().non.delta,-10));
-  test("one FIT observation per date and series, none for missing days",()=>{
-    const html=h.run("fitHistoryUI()");
-    assert.equal((html.match(/<g role="button"/g)||[]).length,4);
-    assert.ok(!html.includes("2026-11-25"));
-  });
+  test("renamed repeat leaves current values intact",()=>assert.equal(fit().non,.65));
   await load(await input("23",.99,.8));
-  test("older report never replaces current, even with confirmation",()=>assert.equal(fit().currentDate,"2026-11-26"));
+  test("an older report never replaces current FIT",()=>assert.equal(fit().non,.65));
   await load(await input("26",null,0,"corrected"));
-  test("same date correction preserves zero and absent Beer separately",()=>{
-    assert.deepEqual([fit().beer.status,fit().beer.current,fit().beer.previous],["missing",null,85]);
-    assert.deepEqual([fit().non.status,fit().non.current,fit().non.delta],["down",0,-65]);
-    assert.equal((h.run("fitHistoryUI()").match(/<g role="button"/g)||[]).length,3);
+  test("a correction distinguishes zero and missing values",()=>{
+    assert.deepEqual([fit().beer,fit().non],[null,0]);
+    assert.match(h.run('currentFitRows("QA-A","missing")'),/Нет данных.*0%/);
+    assert.equal(h.run('currentFitRows("QA-A","beer")'),'<p>Нет данных по запросу.</p>');
   });
-  test("unconfirmed names and Monolit ID are never linked automatically",()=>{
-    h.run('s.clients=[{a:"QA",b:"A",monolitId:"QA-A"}]');
-    assert.equal(h.run('getReportFit({name:"QA",address:"A"}).id'),"");
+  test("legacy aliases still support matching and duplicate IDs are rejected",()=>{
     h.run('s.fitLinks={"qa|a":"QA-A"}');
-    assert.equal(h.run('getReportFit({name:"QA",address:"A"}).non.current'),0);
+    assert.equal(h.run('routeMatch(s.detail.fit,"QA","A").id'),"QA-A");
+    assert.equal(h.run('routeMatch([{id:"1"},{id:"1"}],"","","1")'),null);
   });
-  test("duplicate source IDs cannot be assigned",()=>assert.equal(h.run('reportFitIndex({fit:[{id:"1",beer:1},{id:"1",beer:0}]}).get("1")'),null));
-  test("group means use only observed values",()=>{
-    h.run('globalThis.rowsForFitTest={fit:[{id:"1",beer:null,non:0},{id:"2",beer:.4,non:1}]}');
-    assert.equal(h.run('fitSummary(rowsForFitTest,null).beer.count'),1);
-    assert.equal(h.run('fitSummary(rowsForFitTest,null).beer.mean'),40);
-    assert.equal(h.run('fitSummary(rowsForFitTest,null).non.mean'),50);
-  });
-  test("archive and current months have independent baselines",()=>{
+  test("month rollover keeps the prior FIT in its archived report",()=>{
     h.run('rolloverMonth(new Date("2026-12-02T12:00:00"))');
-    assert.equal(fit().beer.current,null);
-    assert.equal(h.run('getReportFit({id:"QA-A"},"2026-11").non.current'),0);
+    assert.equal(h.state().monthArchives["2026-11"].detail.fit.find(row=>row.id==="QA-A").non,0);
   });
   test("reference guide has no checklist or selectors for equipment",()=>{
     const html=h.run('salesFitGuideUI()');

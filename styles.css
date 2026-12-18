@@ -564,208 +564,8 @@ details[open] summary {
 p {
   margin: 6px 0;
 }
-.rthero {
-  background: linear-gradient(150deg, #203550, #151e2c 70%);
-}
-.rttop {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-}
-.rtname {
-  flex: 1;
-  min-width: 0;
-}
-.rtname small,
-.rtname b {
-  display: block;
-}
-.rtname h3 {
-  margin: 3px 0;
-  text-transform: capitalize;
-}
-.rtdate {
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
-  gap: 6px;
-  margin: 12px 0;
-}
-.rtdate input {
-  margin: 0;
-}
-.rtdate button,
-.rtsecondary,
-.rtweek button,
-.rtfilter button,
-.rtactions button {
-  background: #23344a;
-  color: #dce9ff;
-}
-.rtweek {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-  margin: 12px 0 18px;
-}
-.rtweek button {
-  padding: 6px 0;
-  font-size: 13px;
-}
-.rtweek small {
-  display: block;
-  font-size: 11px;
-  color: inherit;
-}
-.rtactive {
-  background: #a8c7ff !important;
-  color: #12213a !important;
-}
-.rtstats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  margin: 14px 0;
-}
-.rtstats div {
-  background: #101b2a;
-  border-radius: 10px;
-  padding: 8px 2px;
-  text-align: center;
-}
-.rtstats strong,
-.rtstats small {
-  display: block;
-}
-.rtstats small {
-  font-size: 10px;
-}
-.rtstats strong {
-  font-size: 22px;
-}
-.rthero details {
-  margin-top: 12px;
-}
-.rtfilters {
-  padding: 12px;
-}
-.rtfilter,
-.rtactions {
-  display: flex;
-  gap: 5px;
-}
-.rtfilter button,
-.rtactions button {
-  flex: 1;
-  font-size: 12px;
-  padding: 8px 4px;
-}
-.rtcard {
-  padding: 14px;
-  margin: 8px 0;
-}
-.rtnum {
-  background: #263a55;
-  color: #b9d4ff;
-  border-radius: 10px;
-  padding: 7px 10px;
-  font-size: 13px;
-}
-.rtstatus {
-  font-size: 10px;
-  border-radius: 12px;
-  padding: 4px 7px;
-  background: #253247;
-  color: #b5c4d9;
-}
-.rtgreen {
-  color: #66d5ac;
-}
-.rtamber {
-  color: #f4c36b;
-}
-.rtmetrics {
-  margin: 12px 0;
-}
-.rtfit {
-  background: #0e1724;
-  padding: 9px;
-  border-radius: 10px;
-}
-.rtfit strong {
-  display: block;
-  font-size: 20px;
-}
-.rttrack {
-  height: 4px;
-  background: #29364a;
-  border-radius: 5px;
-  overflow: hidden;
-}
-.rttrack i {
-  display: block;
-  height: 100%;
-}
-.rtflash {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 0;
-}
-.rtflash > div {
-  flex: 1;
-}
-.rtdetails {
-  margin-top: 10px;
-  font-size: 13px;
-}
-.rtdetails textarea {
-  margin-top: 8px;
-}
-.rtmemo {
-  margin-top: 10px;
-  background: #382d1d;
-  border-left: 3px solid #f4c36b;
-  border-radius: 8px;
-  padding: 10px;
-  white-space: pre-wrap;
-  color: #ffe4b3;
-}
-.rtmemo small {
-  display: block;
-  color: #f4c36b;
-  font-size: 10px;
-  font-weight: 700;
-}
-button {
-  min-height: 44px;
-}
-small,
-label {
-  font-size: 12px;
-}
-.rtstats small {
-  font-size: 11px;
-}
-.grid > * {
-  min-width: 0;
-}
-.rttop {
-  flex-wrap: wrap;
-}
-input[type="file"] {
-  max-width: 100%;
-}
-.rtweek button {
-  min-width: 0;
-}
-.rtactions {
-  flex-wrap: wrap;
-}
-.rtactions button {
-  min-width: 80px;
-}
-
+.grid > * { min-width: 0; }
+input[type="file"] { max-width: 100%; }
 .order-brand {
   margin: 10px 0;
 }
@@ -848,17 +648,16 @@ button, a { touch-action: manipulation; }
  #view .menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
  #view .menu button { min-width:0; white-space:normal; }
  #view input:not([type=checkbox]):not([type=radio]), #view select, #view textarea { font-size:16px; }
- #view .rtcard { padding:10px; }
  #view .stocktop { gap:8px; }
  #view .stocktop > * { min-width:0; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media (prefers-color-scheme: light) {
  :root { color-scheme: light; } body { background: #f1f5fa; color: #182334; }
- section, .task, .home-fold, .rthero { background: #fff; color: #182334; border-color: #d2dce9; }
+ section, .task { background: #fff; color: #182334; border-color: #d2dce9; }
  input, select, textarea, button { color: #182334; background: #eaf0f9; }
  small, label { color: #526078; } a { color: #164c96; }
- nav { background: #fff; } .route-open { color: #182334; }
+ nav { background: #fff; }
 }
 .sales-today div,.sales-kpi footer {color:var(--muted);font-size:13px}
 .sales-today div {display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}

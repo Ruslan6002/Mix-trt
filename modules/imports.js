@@ -19,10 +19,8 @@ async function loadDetail(file, opened) {
       }
       return Array.from(rows, (r) => r || []);
     };
-    const [a, v, m, b, f] = [
+    const [a, b, f] = [
         "Sheet1",
-        "Sheet2",
-        "Sheet3",
         "Sheet4",
         "Sheet5",
       ].map(read),
@@ -64,24 +62,7 @@ async function loadDetail(file, opened) {
         throw Error("Некорректный KPI " + name);
       return { name, fact: row[factCol] * 10, plan: row[planCol] * 10 };
     });
-    const visits = { plan: 0, fact: 0 };
-    for (const row of v)
-      if (row[4] && row[5] && num(row[7]) && num(row[8])) {
-        visits.plan += row[7];
-        visits.fact += row[8];
-      }
-    const summary = a.find((r) =>
-      /кол-во выполненных визитов/i.test(String(r[2])),
-    );
-    if (summary && num(summary[factCol]) && num(summary[planCol])) {
-      visits.monthPlan = visits.plan;
-      visits.fact = summary[factCol];
-      visits.plan = summary[planCol];
-    }
-    const km = m
-        .filter((r) => num(r[4]) && r[2])
-        .reduce((sum, r) => sum + r[4], 0),
-      headers = b[sh];
+    const headers = b[sh];
     const idCol = headers.findIndex((c) => norm(c) === "shop id"),
       nameCol = headers.findIndex((c) => /наименование тт/i.test(norm(c))),
       matrixCol = headers.findIndex((c) => /код матрицы/i.test(norm(c))),
@@ -143,8 +124,8 @@ async function loadDetail(file, opened) {
       name: file.name,
       period,
       kpi,
-      visits,
-      km,
+      visits: {},
+      km: 0,
       importedAt: new Date().toISOString(),
       schemaVersion: 2,
       skuCatalog: catalog,
@@ -270,9 +251,9 @@ function salesImportLogUI() {
 }
 
 function salesImportUI() {
-  return '<section><h2>Импорт</h2><label for="salesFile">Выбрать отчёт</label><input id="salesFile" type="file" accept=".xlsx,.xls,.html,.htm,.pdf,.csv,.txt,.json" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"><small>KPI, Monolit, остатки, прайс, ДЗ, матрицы и маршруты</small><p id="salesImportStatus" role="status"></p>' +
+  return '<section><h2>Импорт</h2><label for="salesFile">Выбрать отчёт</label><input id="salesFile" type="file" accept=".xlsx,.xls,.html,.htm,.pdf,.csv,.txt,.json" onchange="if(this.files[0])importSelected(this.files[0]);this.value=&quot;&quot;"><small>KPI, Monolit, остатки, прайс, ДЗ, матрицы и клиенты</small><p id="salesImportStatus" role="status"></p>' +
     (s.lastImport ? '<button onclick="undoImport()">Отменить последний импорт</button>' : '') + salesImportLogUI() +
-    '<details><summary>Форматы таблиц</summary><p>Клиенты: Название;Адрес;ИП. Можно добавить столбец KPI ID и столбец День для недельного маршрута (Пн–Вс). Матрица: Матрица;Группа;SKU;Условие. Таблицы принимаются в CSV и Excel.</p></details></section>' + shortcutPanel();
+    '<details><summary>Форматы таблиц</summary><p>Клиенты: Название;Адрес;ИП. Можно добавить столбец KPI ID. Матрица: Матрица;Группа;SKU;Условие. Таблицы принимаются в CSV и Excel.</p></details></section>' + shortcutPanel();
 }
 
 function tableCandidates(rows,name) {
@@ -433,15 +414,11 @@ async function acceptDetail(report) {
         kpi: previous.kpi,
         shops: previous.shops,
         fit: previous.fit,
-        visits: previous.visits,
-        km: previous.km,
       },
       {
         kpi: report.kpi,
         shops: report.shops,
         fit: report.fit,
-        visits: report.visits,
-        km: report.km,
       },
     );
   const duplicate = !!same || previous?.dataHash === report.dataHash;
@@ -507,13 +484,10 @@ async function acceptDetail(report) {
     return;
   }
   report.changedAt = now;
-  report.changes = reportDiff(await detailPayload(previous), report);
-  report.changeCount = report.changes.length;
   await storeDetailPayload(report);
   if (typeof indexedDB !== "undefined") {
     delete report.sheetData;
     report.sheetRef = report.dataHash;
-    report.changes = report.changes.slice(0, 300);
   }
   entry.versions.push({
     dataHash: report.dataHash,
@@ -526,7 +500,7 @@ async function acceptDetail(report) {
   const next = {
     ...s,
     reportMonths: ledger,
-    salesImportLog:appendImportLog("Детализация KPI",report.dataAsOf,report.shops.length,report.name,report.changeCount),
+    salesImportLog:appendImportLog("Детализация KPI",report.dataAsOf,report.shops.length,report.name),
     lastImport:await stashImportUndo(undo),
     kpiSnapshots:{...s.kpiSnapshots,[month]:{...s.kpiSnapshots?.[month],[report.dataAsOf]:structuredClone(report.kpi)}},
     detailHistory: [
@@ -572,44 +546,6 @@ function importUndoState(keys = ['morningPlans','detail','detailPrevious','detai
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 
 async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
-
-function shopRows(q) {
-  let rows = s.detail.shops.filter(
-    (t) =>
-      t.name.toLowerCase().includes(q.toLowerCase()) &&
-      (!detailOnly || t.missing.length) &&
-      (detailGroup === "Все" || t.missing.includes(detailGroup)),
-  );
-  return (
-    "<p><small>Точек: " +
-    rows.length +
-    "</small></p>" +
-    rows
-      .map(
-        (t) =>
-          '<section class="stockitem"><b>' +
-          esc(t.name) +
-          '</b><div class="stockchips">' +
-          (t.missing
-            .map((n) => '<span class="missingchip">' + esc(n) + "</span>")
-            .join("") || "<small>Все группы закрыты</small>") +
-          "</div></section>",
-      )
-      .join("")
-  );
-}
-
-function detailShops(q) {
-  $("dshops").innerHTML = shopRows(q);
-}
-
-function detailPaste(e) {
-  return contextualPaste(e);
-}
-
-async function detailClipboard() {
-  return contextualClipboard();
-}
 
 function readDelimited(text) {
   const rows = [];
@@ -832,92 +768,6 @@ function workbookAsOf(w, x, period) {
   return [...new Set(candidates)].length === 1 ? candidates[0] : null;
 }
 
-function reportDiff(old, r) {
-  if (!old) return [];
-  const rows = [];
-  const add = (label, a, b, unit = "") => {
-    if (a !== b)
-      rows.push({
-        label,
-        before: a ?? null,
-        after: b ?? null,
-        delta: typeof a === "number" && typeof b === "number" ? b - a : null,
-        unit,
-      });
-  };
-  for (const k of r.kpi) {
-    const p = old.kpi.find((x) => x.name === k.name);
-    if (!p) continue;
-    add(k.name + " · факт", p.fact, k.fact, "л");
-    add(k.name + " · план", p.plan, k.plan, "л");
-    if (p.plan && k.plan)
-      add(
-        k.name + " · выполнение",
-        (p.fact / p.plan) * 100,
-        (k.fact / k.plan) * 100,
-        "п.п.",
-      );
-    if (p.fact && p.fact !== k.fact)
-      rows.push({
-        label: k.name + " · изменение факта",
-        before: null,
-        after: null,
-        delta: ((k.fact - p.fact) / Math.abs(p.fact)) * 100,
-        unit: "%",
-      });
-  }
-  add("Визиты · факт", old.visits?.fact, r.visits?.fact);
-  add("Визиты · план", old.visits?.plan, r.visits?.plan);
-  add("Пробег", old.km, r.km, "км");
-  for (const f of r.fit) {
-    const p = old.fit.find((x) => x.id === f.id);
-    if (!p) continue;
-    for (const k of ["beer", "non"])
-      if (typeof f[k] === "number" && typeof p[k] === "number")
-        add(f.name + " · FIT " + k, p[k] * 100, f[k] * 100, "п.п.");
-  }
-  // This captures every available numeric SKU, visit and other cell, including sheets not rendered by the old UI.
-  if (old.sheetData && r.sheetData) {
-    const previous = new Map(
-      old.sheetData.map((sh) => [sh.name, new Map(sh.cells)]),
-    );
-    for (const sh of r.sheetData) {
-      const p = previous.get(sh.name) || new Map(),
-        n = new Map(sh.cells);
-      for (const addr of new Set([...p.keys(), ...n.keys()]))
-        if (p.get(addr) !== n.get(addr))
-          rows.push({
-            label: sh.name + "!" + addr,
-            before: p.get(addr) ?? null,
-            after: n.get(addr) ?? null,
-            delta:
-              typeof p.get(addr) === "number" && typeof n.get(addr) === "number"
-                ? n.get(addr) - p.get(addr)
-                : null,
-            unit: "исходная единица",
-          });
-    }
-  }
-  return rows;
-}
-
-async function detailPayload(report) {
-  if (
-    !report ||
-    report.sheetData ||
-    !report.sheetRef ||
-    typeof indexedDB === "undefined"
-  )
-    return report;
-  const rows = await storedDocuments(),
-    row = rows.find((x) => x.type === "kpi-normalized:" + report.sheetRef);
-  if (!row)
-    throw Error(
-      "Не найден полный снимок предыдущего отчёта. Восстановите документы из внешней копии.",
-    );
-  return JSON.parse(await row.file.text());
-}
-
 async function ensureReportPayloads(state, incoming) {
   const reports = [
       state.detail,
@@ -971,68 +821,14 @@ function detailMessage(text) {
 }
 
 function reportHistoryUI() {
-  return (
-    "<section><details><summary>История детализаций и изменений</summary>" +
-    Object.entries(s.reportMonths || {})
-      .sort()
-      .reverse()
-      .map(([m, e]) => {
-        const r = m === s.activeMonth ? s.detail : s.monthArchives?.[m]?.detail;
-        return (
-          "<details><summary>" +
-          esc(m) +
-          " · версий " +
-          e.versions.length +
-          " · получений " +
-          e.receipts.length +
-          "</summary><p>Последнее получение: " +
-          esc(e.receipts.at(-1)?.at) +
-          "<br>Фактическое изменение: " +
-          esc(e.changedAt || r?.importedAt || "нет данных") +
-          "</p>" +
-          e.receipts
-            .slice(-15)
-            .reverse()
-            .map(
-              (x) =>
-                "<p>" +
-                esc(x.at) +
-                " · " +
-                esc(x.name) +
-                " · " +
-                esc(x.kind) +
-                (x.accepted ? "" : " · не применён") +
-                "</p>",
-            )
-            .join("") +
-          "<details><summary>Сравнение с предыдущей версией · " +
-          (r?.changes?.length || 0) +
-          "</summary>" +
-          (r?.changes || [])
-            .slice(0, 300)
-            .map(
-              (x) =>
-                "<p>" +
-                esc(x.label) +
-                ": " +
-                esc(x.before) +
-                " → " +
-                esc(x.after) +
-                (x.delta !== null
-                  ? " · " + fmt(x.delta) + " " + esc(x.unit)
-                  : "") +
-                "</p>",
-            )
-            .join("") +
-          ((r?.changeCount || r?.changes?.length || 0) > 300
-            ? "<p>На экране первые 300 строк; полное сравнение в документе kpi-*.json и внешней копии.</p>"
-            : "") +
-          "</details></details>"
-        );
-      })
-      .join("") +
-    "<small>Контрольные суммы SHA-256: байты файла и значения всех листов. Время получения не доказывает дату данных. Порог 1 л на SKU не подтверждён и не применяется.</small></details></section>"
-  );
+  return '<section><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)fillReportHistory(this.lastElementChild)"><summary>История загрузок KPI</summary><div></div></details></section>';
+}
+
+function fillReportHistory(el) {
+  el.innerHTML=Object.entries(s.reportMonths||{}).sort().reverse().map(([month,entry])=>
+    '<details><summary>'+esc(month)+' · загрузок '+entry.receipts.length+'</summary>'+
+    entry.receipts.slice(-15).reverse().map(r=>'<p>'+esc(r.at.slice(0,10))+' · '+esc(r.name)+' · '+esc(r.kind)+(r.accepted?'':' · пропущен')+'</p>').join('')+
+    '</details>').join('')||'<p>Нет загрузок.</p>';
 }
 
 function reportDate(report){

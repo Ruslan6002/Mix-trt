@@ -1,4 +1,4 @@
-const APP_VERSION = "0.15.3-stable";
+const APP_VERSION = "0.16.0-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -79,11 +79,6 @@ const paths = [
 
 var projectionCache=null;
 
-let detailTab = "plan",
-  detailQuery = "",
-  detailGroup = "Все",
-  detailOnly = true;
-
 let pendingFileImport = Promise.resolve();
 
 let stockQuery = "";
@@ -128,7 +123,7 @@ let priceCalcRows=[{name:"",price:"",qty:"1",pack:"1",mode:"unit"}],priceCalcCon
 
 // Shared identities for the importers, shelf checks and order list.
 
-// View state is session-only; business data and an active visit are in mix-v1.
+// View state is session-only; business data is in mix-v1.
 let renderedScope = null,
   viewStates =
     restoredUI.views && typeof restoredUI.views === "object"

@@ -6,25 +6,15 @@ assert.equal(run("finalMonthDetail('2028-02',{period:'02.2028',dataAsOf:'2028-02
 run("s.stockThresholds={all:100,BEER:20}");
 assert.equal(run("stockLevel({qty:21,pack:24,cat:'BEER'})"),'sufficient');
 assert.equal(run("stockLevel({qty:25,pack:24,cat:'CSD'})"),'low');
-const plan=json("allocateMorning([{key:'a',capacity:{BEER:12}},{key:'b',capacity:{BEER:24}},{key:'c',capacity:{}}],[{cat:'BEER',need:30},{cat:'Flash',need:10}])");
-assert.deepEqual(plan,{volumes:{a:{BEER:10},b:{BEER:20},c:{}},missing:{Flash:10}});
 assert.equal(run("orderMatch('Flash Ultra 0.25',[{name:'Flash Ultra',volume:.43}]).index"),-1);
 run("s.priceBook={rows:[{name:'A',price:486,volume:.43}]};photoOrder.rows=[{index:0,qty:12,review:false}];photoOrder.receipts=[{cost:5800,dal:.52}]");
 assert.deepEqual(json('photoTotals()'),{cost:5832,confirmed:5832,litres:5.16,complete:true,dal:.52,refCost:5800,unknown:0,review:0,recognized:1,discrepancy:false,tentative:0});
 run('photoOrder.rows[0].review=true');assert.equal(run('photoTotals().cost'),5832);assert.equal(run('photoTotals().confirmed'),0);assert.equal(run('photoTotals().complete'),false);
 run('finishPhotoOrder()');assert.equal(run('photoOrder.rows.length'),0);
-console.log('PASS month end, unit thresholds, allocation, SKU volume and price calculation');
-run(`s.activeMonth='2026-11';s.weekRoute={5:[{name:'Точка',id:'A'}]};
-s.detail={period:'11.2026',dataAsOf:'2026-11-27',dataHash:'detail1',kpi:[{name:'BEER',fact:10,plan:100}],
- shopSales:[{id:'A',date:'2026-11-24',sku:'пиво',value:14,unit:'л'},{id:'A',date:'2026-11-25',sku:'пиво',value:18,unit:'л'}]};
-freezeMorning(s,'2026-11-27')`);
-const saved=json("s.morningPlans['2026-11-27']");
-assert.equal(Object.values(saved.volumes)[0].BEER,16);
-run("s.detail.dataHash='detail2';s.detail.kpi[0].fact=90;freezeMorning(s,'2026-11-27')");
-assert.deepEqual(json("s.morningPlans['2026-11-27']"),saved);
+console.log('PASS month end, unit thresholds, SKU volume and price calculation');
 run("s.monolit={'2026-10-31':{date:'2026-10-31'},'2026-11-30':{date:'2026-11-30'}}");
 assert.deepEqual(json("Object.keys(monthSnapshot('2026-11').monolit)"),['2026-10-31']);
-console.log('PASS frozen plan from dated transactions and cross-month dispatch');
+console.log('PASS cross-month dispatch in month archive');
 
 async function testOrderSeries(){
   run(`var seriesPrices=[

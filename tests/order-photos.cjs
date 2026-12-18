@@ -34,7 +34,7 @@ const server=http.createServer((req,res)=>{
       ].map(([name,volume],i)=>({name,volume,price:300+i*10,pack:1}));
       await p.evaluate(rows=>{s.priceBook={name:'Тестовый прайс',rows};save()},products);
       disconnected=true;server.closeAllConnections();if(engine==='chromium')await ctx.setOffline(true);await p.reload();
-      await p.evaluate(()=>go(11));
+      await p.evaluate(()=>go(17));
       const before=await p.evaluate(()=>JSON.stringify(s));
       if(engine==='chromium'){
         await p.getByRole('button',{name:'Камера',exact:true}).click();

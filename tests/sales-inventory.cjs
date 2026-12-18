@@ -15,11 +15,12 @@ const xlsx = require("xlsx");
   }
   const header = "Название;Адрес;День;KPI ID";
   const csv = header + "\nМагазин А;Тестовая;Пн;A01\nМагазин Б;Тестовая;Вт;B02";
-  await check("CSV imports just the specified weekly routes, clients and KPI IDs", async () => {
+  await check("Legacy CSV imports clients and KPI IDs while preserving old route records", async () => {
     h.run("s.weekRoute={3:[{name:'QA'}]};save()");
     await upload(csv, "route.csv");
     assert.equal(h.state().clients.length, 2);
-    assert.equal(h.state().weekRoute[1][0].id, "A01");
+    assert.equal(h.state().clients[0].id, "A01");
+    assert.deepEqual(Object.keys(h.state().weekRoute), ["3"]);
     assert.equal(h.state().weekRoute[3][0].name, "QA");
   });
   await check("Identical renamed CSV is a no-op; undo snapshot survives", async () => {
@@ -27,7 +28,7 @@ const xlsx = require("xlsx");
     assert.match(await upload(csv, "renamed.csv"), /уже загружен/);
     assert.deepEqual(h.state(), before);
   });
-  await check("Undo preserves other edits and restores prior route and clients", async () => {
+  await check("Undo restores clients and preserves legacy notes and route records", async () => {
     h.run("s.routeNotes={A01:'Сохранить'};save()");
     await h.run("undoImport()");
     assert.equal(h.state().clients.length, 0);
@@ -56,9 +57,11 @@ const xlsx = require("xlsx");
   await check("Identical stock on a newer explicit date updates freshness", async () => {
     await upload(stock,"02.12.2026.txt");
     assert.equal(h.state().stockReport.sourceDate,"2026-12-02");
-    assert.equal(h.state().stockHistory.length,1);
+    assert.equal(h.state().stockPrevious.sourceDate,"2026-12-01");
+    assert.equal(h.state().stockHistory,undefined);
     assert.match(await upload(stock,"repeat.txt"), /уже загружен/);
-    assert.equal(h.state().stockHistory.length,1);
+    assert.equal(h.state().stockPrevious.sourceDate,"2026-12-01");
+    assert.equal(h.state().stockHistory,undefined);
   });
   await check("Earlier stock request can be declined; scoped undo restores stock", async () => {
     const before = h.state(); h.answers.push(false);

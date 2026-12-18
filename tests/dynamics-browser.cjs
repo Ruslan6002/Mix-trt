@@ -51,12 +51,15 @@ async function scenarios(engine, browser, url) {
     assert.deepEqual(both.map(x=>100*x.fact/x.plan),[40,50]);
     assert.equal(both[1].fact-both[0].fact,20);
   });
-  await check(engine,"FIT changes are visible on the home screen",async()=>{
-    await p.evaluate(()=>go(0));
-    await p.getByText("Изменения FIT",{exact:true}).click();
-    const text=await p.locator(".home-fold").first().innerText();
-    assert.match(text,/FIT Beer[\s\S]*↑ 1/);
-    assert.match(text,/FIT NonAlco[\s\S]*↓ 1/);
+  await check(engine,"FIT displays the latest report and preserves filters",async()=>{
+    await p.getByRole("button",{name:"FIT",exact:true}).click();
+    await p.locator("#currentFitQuery").fill("QA-A");
+    await p.locator("#currentFitFilter").selectOption("beer");
+    assert.match(await p.locator("#currentFitRows").textContent(),/85%.*65%/);
+    await p.getByRole("button",{name:"Матрицы",exact:true}).click();
+    await p.getByRole("button",{name:"FIT",exact:true}).click();
+    assert.equal(await p.locator("#currentFitQuery").inputValue(),"QA-A");
+    assert.equal(await p.locator("#currentFitFilter").inputValue(),"beer");
   });
   await check(engine,"renamed duplicate preserves dates, facts and previous FIT",async()=>{
     await importExcel({...second,name:"same-data-new-name.xlsx"});
@@ -81,7 +84,7 @@ async function scenarios(engine, browser, url) {
     await submit(mono(qty));
     await p.waitForFunction(qty=>s.monolit?.["2026-11-28"]?.rows[0].lit===qty,qty);
   }
-  const csd=()=>p.evaluate(()=>kpiProjection(s,"2026-11-28",routeRows).items.find(x=>x.cat==="CSD"));
+  const csd=()=>p.evaluate(()=>kpiProjection(s,"2026-11-28").items.find(x=>x.cat==="CSD"));
   await check(engine,"Monolit Sell-in adds 50 L once; 100 + 50 of 200 = 75%",async()=>{
     await loadMono(50);
     const result=await csd();
@@ -102,7 +105,11 @@ async function scenarios(engine, browser, url) {
     await p.evaluate(()=>{setMonoIncluded("2026-11-28",false);go(7)});
   });
   await check(engine,"category switching and persisted goals 90/100/120%",async()=>{
-    for(let i=0;i<4;i++)for(const goal of [90,100,120])await p.getByRole("button",{name:goal+"%",exact:true}).nth(i).click();
+    for(const cat of ["BEER","CSD","Flash","Lipton"]) {
+      await p.locator('.goal-button[data-category="'+cat+'"]').click();
+      await p.locator("dialog input").fill("120");
+      await p.getByRole("button",{name:"Сохранить",exact:true}).click();
+    }
     await p.reload();
     assert.deepEqual(await p.evaluate(()=>Object.values(s.monthGoals)),[120,120,120,120]);
   });

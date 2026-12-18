@@ -39,7 +39,8 @@ function updateNotices() {
   const el=$('noticeList'); if(!el)return;
   const now=new Date(),day=now.toLocaleDateString('sv-SE');
   const active=[];
-  for(const r of reportHealth(s)) if(['Устаревший','Ошибка','Отсутствует'].includes(r.status))
+  const prefs=notificationPrefs();
+  for(const r of reportHealth(s)) if(prefs[r.key]!==false&&['Устаревший','Ошибка','Отсутствует'].includes(r.status))
     active.push({id:'report/'+r.key,category:r.name,subject:r.date||r.name,description:r.status,action:'Проверьте дату исходного отчёта и загрузите свежую версию',level:'Требует внимания'});
   for(const msg of notices()) active.push({id:'notice/'+msg,category:'Напоминание',subject:day,description:msg,action:'Откройте связанный раздел',level:'Информация'});
   const add=(id,category,description,action,level='Требует внимания')=>active.push({id,category,subject:day,description,action,level});
@@ -47,7 +48,7 @@ function updateNotices() {
   if(s.updateReady)add('pwa/update','Обновление','Доступна новая версия','Откройте настройки iPhone и установите обновление','Информация');
   const overdue=(s.debtReport?.items||[]).filter(r=>r.overdue>0 && (!s.debtAgent || r.agent===s.debtAgent));
   if(overdue.length)add('debt/overdue','Задолженность','Просрочено '+fmt(overdue.reduce((n,r)=>n+r.overdue,0))+' ₸','Откройте выписку ДЗ');
-  if(s.stockReport){
+  if(prefs.stock&&s.stockReport){
     const zero=effectiveStock().filter(r=>r.qty===0);
     if(zero.length)add('stock/zero','Склад','Нулевой остаток у '+zero.length+' SKU','Посмотрите отсутствующие позиции на складе');
   }
@@ -60,11 +61,12 @@ function updateNotices() {
   for(const [id,w] of Object.entries(old))if(w.open&&!ids.has(id))next[id]={...w,open:false,resolved:day};
   if(!storageProblem && !contentSame(old,next))commitState({...s,warningLog:next});
   const severity=w=>({'Критическая ошибка':0,'Требует внимания':1,'Информация':2})[w.level]??3;
-  const visible=Object.values(next).filter(w=>w.open).sort((a,b)=>severity(a)-severity(b)),resolved=Object.values(next).filter(w=>!w.open);
-  const line=w=>'<p><b>'+esc(w.category)+' · '+esc(w.subject)+'</b><br>'+esc(w.description)+' · '+esc(w.first)+' · '+esc(w.level)+'<br>'+esc(w.action)+'</p>';
-  el.innerHTML='<details><summary>Предупреждения · '+visible.length+'</summary>'+visible.map(line).join('')+
-    (resolved.length?'<details><summary>Устранены · '+resolved.length+'</summary>'+resolved.map(w=>line(w)+'<small>'+esc(w.resolved)+'</small>').join('')+'</details>':'')+'</details>'+
-    (visible[0]?'<small>'+esc(visible[0].category)+' · '+esc(visible[0].description)+'</small>':'');
+  const visible=active.sort((a,b)=>severity(a)-severity(b));
+  if(!visible.length){el.innerHTML='';return;}
+  const line=w=>'<p><b>'+esc(w.category)+'</b> · '+esc(w.description)+'</p>';
+  el.innerHTML=line(visible[0])+(visible.length>1?
+    '<details><summary>Ещё предупреждения · '+(visible.length-1)+'</summary>'+visible.slice(1).map(line).join('')+'</details>':'');
+
 }
 
 function setSourceDate(key,date) {

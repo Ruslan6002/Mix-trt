@@ -3,7 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior=process.env.MIX_PRIOR_RELEASE||"9c18fd4c4b5ca88ae5392462a019c1e064577e42";
+const prior=process.env.MIX_PRIOR_RELEASE||"5e762e2d3a2926b7cca3bc6e1de487f7205abe95";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";
@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{
 });
 (async()=>{
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
-  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:["--no-sandbox"]});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
   try{
     const ctx=await browser.newContext({viewport:{width:390,height:844}}),p=await ctx.newPage();
     const errors=[];p.on("pageerror",e=>errors.push(e.message));
@@ -35,15 +35,26 @@ const server=http.createServer((req,res)=>{
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
     await p.reload();
-    assert.equal(await p.locator('nav button').count(),4);
+    assert.deepEqual(await p.locator('#nav button').allTextContents(),['Главная','KPI','Сканер','FIT','Ещё']);
     assert.equal(await p.locator('nav button[onclick="go(10)"]').count(),0);
     assert.equal(await p.evaluate(()=>Object.values(s.routes).some(rows=>rows.length===3)),true);
-    for (const tab of [0,1,2,3,4,6,7,8,9,11,12]){
+    for (const tab of [0,1,2,3,4,6,7,8,9,11,12,13,14,15,16,17,18]){
       await p.evaluate(i=>go(i),tab);
       assert.ok((await p.locator('#view').innerText()).trim());
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'tab '+tab);
     }
+    await p.getByRole("button",{name:"Сканер",exact:true}).click();
+    await p.getByRole("button",{name:"Камера",exact:true}).click();
+    const shutter=p.getByRole("button",{name:"Снять",exact:true});
+    await p.waitForFunction(()=>!document.querySelector(".order-shutter")?.disabled && !!document.querySelector(".order-shutter"));
+    await shutter.click();
+    await p.waitForFunction(()=>orderShots.length===1);
+    await shutter.click();
+    await p.waitForFunction(()=>orderShots.length===2);
+    await p.getByRole("button",{name:"Закрыть",exact:true}).click();
+    assert.ok(await p.getByRole("button",{name:"Распознать все (2)",exact:true}).isVisible());
+    assert.equal(await p.evaluate(()=>orderCamera),null);
     assert.deepEqual(errors,[]);
-    console.log("PASS production PWA upgrade and offline restart, 11 screens, preserved data and removed route navigation");
+    console.log("PASS production PWA upgrade and offline restart, 17 screens, preserved data and removed route navigation");
   }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -137,7 +137,7 @@ async function main() {
         await p.goto(url);
         await check(engine + " app starts", async () => {
           assert.equal(await p.title(), "MIX Assistant");
-          assert.equal(await p.locator("#nav button").count(), 4);
+          assert.deepEqual(await p.locator("#nav button").allTextContents(),["Главная","KPI","Сканер","FIT","Ещё"]);
         });
         const seed = {
           kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -183,7 +183,7 @@ async function main() {
         const q = p;
         await check(engine + " removed route falls back to home and legacy data remains", async () => {
           assert.equal(await q.locator("#view").getAttribute("data-screen"),"0");
-          assert.equal(await q.locator("nav button").count(),4);
+          assert.equal(await q.locator("nav button").count(),5);
           assert.equal(await q.getByRole("button",{name:"Маршрут",exact:true}).count(),0);
           assert.doesNotMatch(await q.locator("#view").innerText(),/Маршрут сегодня|Длительный переезд/);
           assert.equal(await q.evaluate(()=>s.routes["2026-11-28"].length),18);
@@ -197,7 +197,7 @@ async function main() {
         });
         for (const width of [375, 390, 393, 430]) {
           await q.setViewportSize({width, height:844});
-          for (const tab of [0,1,2,3,4,6,7,8,9,11,12,13,14,15]) {
+          for (const tab of [0,1,2,3,4,6,7,8,9,11,12,13,14,15,16,17,18]) {
             await check(engine+" width "+width+" view "+tab, async () => {
               await q.evaluate(i => go(i),tab);
               const dims = await q.evaluate(() => [document.documentElement.scrollWidth,document.documentElement.clientWidth]);
@@ -277,7 +277,7 @@ async function main() {
           assert.match(await q.locator("#view").innerText(),/Всего 900 ₸/);
         });
         await check(engine+" illustrated FIT matrices", async () => {
-          await q.evaluate(() => go(12));
+          await q.evaluate(() => go(18));
           const guide = q.locator("#urbanGuideBody");
           const facing = guide.locator("strong").first();
           assert.equal(await facing.innerText(), "4");
@@ -294,11 +294,17 @@ async function main() {
           await q.getByText("Поиск SKU и загруженные матрицы", {exact:true}).click();
           assert.ok(await q.getByPlaceholder("Название или матрица").isVisible());
         });
-        await check(engine+" exclusive accordion remains stable after rapid taps",async()=>{
-          await q.evaluate(()=>{go(0);const folds=[...document.querySelectorAll(".home-fold")];if(folds.length<2)throw Error("Need two collapsible sections");for(let i=0;i<50;i++)folds[i%folds.length].querySelector("summary").click()});
-          assert.ok(await q.locator(".home-fold[open]").count()<=1);
-          await q.evaluate(()=>render());
-          assert.ok(await q.locator(".home-fold[open]").count()<=1);
+        await check(engine+" scanner opens directly and price filters survive tab changes",async()=>{
+          await q.evaluate(()=>go(11));
+          await q.locator("#priceQuery").fill("Pepsi");
+          await q.locator("#priceCategory").selectOption("CSD");
+          await q.getByRole("button",{name:"Сканер",exact:true}).click();
+          assert.ok(await q.getByRole("button",{name:"Камера",exact:true}).isVisible());
+          assert.equal(await q.locator("#priceBookResults").count(),0);
+          await q.evaluate(()=>go(11));
+          assert.equal(await q.locator("#priceQuery").inputValue(),"Pepsi");
+          assert.equal(await q.locator("#priceCategory").inputValue(),"CSD");
+          assert.ok(await q.locator("#priceBookResults .task").count()>0);
         });
         if(process.env.MIX_SCREENSHOT_DIR){
           fs.mkdirSync(process.env.MIX_SCREENSHOT_DIR,{recursive:true});

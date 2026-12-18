@@ -137,7 +137,7 @@ async function main() {
         await p.goto(url);
         await check(engine + " app starts", async () => {
           assert.equal(await p.title(), "MIX Assistant");
-          assert.equal(await p.locator("#nav button").count(), 5);
+          assert.equal(await p.locator("#nav button").count(), 4);
         });
         const seed = {
           kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -173,54 +173,31 @@ async function main() {
           },
         };
         await p.evaluate((seed) => {
+          seed.notificationPrefs = {visit10:true,visit13:true,travel:true};
+          seed.travelStarted = Date.now()-60*60*1000;
+          seed.travelDay = seed.routeDay;
           localStorage.setItem("mix-v1", JSON.stringify(seed));
-          sessionStorage.clear();
+          sessionStorage.setItem("mix-ui", JSON.stringify({tab:10}));
         }, seed);
         await p.reload();
-        await p
-          .getByRole("button", { name: "Маршрут", exact: true })
-          .first()
-          .click();
         const q = p;
-        const rows = q.locator(".sales-route-row");
-        await check(engine + " route shows the original order and supports search", async () => {
-          assert.equal(await rows.count(), 18);
-          await q.locator("#routeQuery").fill("Market 04");
-          assert.equal(await rows.count(), 1);
-          assert.match(await rows.first().textContent(), /Market 04/);
-          await q.locator("#routeQuery").fill("");
-        });
-        await check(engine + " inline note edits persist across reload", async () => {
-          const row = rows.nth(3);
-          await row.locator(".route-note-toggle").click();
-          await row.locator(".route-note-input").fill("QA first");
-          await row.locator(".route-note-input").fill("QA edited");
-          await row.locator(".route-note-input").blur();
-          await q.reload();
-          await q.evaluate(() => go(10));
-          await q.locator("#routeFilter").selectOption("note");
-          assert.equal(await rows.count(), 1);
-          assert.match(await rows.first().textContent(), /QA edited/);
-          assert.equal(await q.evaluate(() => !!s.activeVisit), false);
-          await q.locator("#routeFilter").selectOption("all");
-        });
-        await check(engine + " open and finish one visit; revisit keeps travel history", async () => {
-          await rows.nth(2).locator(".route-open-point").click();
-          await q.locator(".sales-client-card").waitFor();
-          assert.equal(await q.evaluate(() => !!s.activeVisit), true);
-          assert.equal(await q.locator("#visitClock:visible").count(), 0);
-          await q.clock.fastForward(90000);
-          await q.locator(".visit-finish").click();
-          if(await q.locator(".route-back").isVisible()) await q.locator(".route-back").click();
-          const history = await q.evaluate(() => JSON.stringify([s.visitHistory,s.travelStarted]));
-          assert.equal(await q.evaluate(() => s.visitHistory.length), 1);
-          await rows.nth(2).locator(".route-open-point").click();
-          assert.equal(await q.evaluate(() => JSON.stringify([s.visitHistory,s.travelStarted])), history);
-          await q.locator(".route-back").click();
+        await check(engine + " removed route falls back to home and legacy data remains", async () => {
+          assert.equal(await q.locator("#view").getAttribute("data-screen"),"0");
+          assert.equal(await q.locator("nav button").count(),4);
+          assert.equal(await q.getByRole("button",{name:"Маршрут",exact:true}).count(),0);
+          assert.doesNotMatch(await q.locator("#view").innerText(),/Маршрут сегодня|Длительный переезд/);
+          assert.equal(await q.evaluate(()=>s.routes["2026-11-28"].length),18);
+          assert.equal(await q.evaluate(()=>typeof s.travelStarted),"number");
+          await q.evaluate(()=>go(10));
+          assert.equal(await q.locator("#view").getAttribute("data-screen"),"0");
+          await q.evaluate(()=>go(14));
+          assert.equal(await q.locator('#view a[href*="MIX%20Timer"],#visitClock').count(),0);
+          await q.getByText("iPhone · уведомления и автономный режим",{exact:true}).click();
+          assert.equal(await q.getByRole("button",{name:"Проверить обновление"}).count(),1);
         });
         for (const width of [375, 390, 393, 430]) {
           await q.setViewportSize({width, height:844});
-          for (const tab of [0,1,2,3,4,6,7,8,9,10,11,12,13,14,15]) {
+          for (const tab of [0,1,2,3,4,6,7,8,9,11,12,13,14,15]) {
             await check(engine+" width "+width+" view "+tab, async () => {
               await q.evaluate(i => go(i),tab);
               const dims = await q.evaluate(() => [document.documentElement.scrollWidth,document.documentElement.clientWidth]);
@@ -326,7 +303,7 @@ async function main() {
         if(process.env.MIX_SCREENSHOT_DIR){
           fs.mkdirSync(process.env.MIX_SCREENSHOT_DIR,{recursive:true});
           await q.setViewportSize({width:390,height:844});
-          for(const [i,label] of [[0,"home"],[10,"route"],[12,"fit"],[9,"more"],[11,"price"],[6,"import"]]){
+          for(const [i,label] of [[0,"home"],[12,"fit"],[9,"more"],[11,"price"],[6,"import"]]){
             await q.evaluate(i=>go(i),i);
             await q.screenshot({path:path.join(process.env.MIX_SCREENSHOT_DIR,engine+"-"+label+".png")});
           }

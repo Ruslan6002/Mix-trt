@@ -2,11 +2,8 @@
 function iosSettingsUI() {
   const p = notificationPrefs();
   return (
-    "<section><details><summary>iPhone · уведомления, PWA и таймер</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована. Для визита используйте системный таймер через команду iPhone.</p>" +
+    "<section><details><summary>iPhone · уведомления и автономный режим</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована.</p>" +
     Object.entries({
-      visit10: "Визит более 10 минут",
-      visit13: "Визит более 13 минут",
-      travel: "Длительный переезд",
       tasks: "Задачи",
       detail: "Актуальная детализация",
       stock: "Склад",
@@ -23,9 +20,7 @@ function iosSettingsUI() {
           "</label>",
       )
       .join("") +
-    '<label>Порог длинного визита, мин<input type="number" min="1" max="240" value="'+(s.visitLimit||13)+'" onchange="if(+this.value>=1 && +this.value<=240 && commitState({...s,visitLimit:+this.value}))render()"></label><label>Лимит переезда, мин</label><input type="number" min="1" max="180" value="' +
-    (s.travelLimit || 15) +
-    '" onchange="if(+this.value>=1&&+this.value<=180){s.travelLimit=+this.value;save()}"><p><a href="shortcuts://run-shortcut?name=MIX%20Timer">Запустить команду MIX Timer</a></p><small>Сначала создайте команду: «Спросить число» → «Запустить таймер» на введённое количество минут. Системный таймер виден на экране блокировки. Название точки и прогресс маршрута в Dynamic Island веб-приложение передать не может.</small><p>Установка: Safari → Поделиться → На экран «Домой». Откройте установленное приложение онлайн, дождитесь статуса автономной готовности и импортируйте данные в этом же экземпляре.</p><p id="pwaStatus">Проверка автономности…</p><button onclick="checkPWA(true)">Проверить обновление</button><button id="pwaUpdate" hidden onclick="applyPWAUpdate()">Установить доступное обновление</button></details></section>'
+    '<p>Установка: Safari → Поделиться → На экран «Домой». Откройте установленное приложение онлайн, дождитесь статуса автономной готовности и импортируйте данные в этом же экземпляре.</p><p id="pwaStatus">Проверка автономности…</p><button onclick="checkPWA(true)">Проверить обновление</button><button id="pwaUpdate" hidden onclick="applyPWAUpdate()">Установить доступное обновление</button></details></section>'
   );
 }
 

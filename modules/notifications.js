@@ -1,8 +1,5 @@
 function notificationPrefs() {
   return {
-    visit10: false,
-    visit13: false,
-    travel: false,
     tasks: true,
     detail: true,
     stock: true,
@@ -14,19 +11,7 @@ function notificationPrefs() {
 function notices(now = Date.now()) {
   const p = notificationPrefs(),
     today = new Date(now).toLocaleDateString("sv-SE"),
-    timer = timerState(now),
     items = [];
-  if (p.visit10 && timer.visit && timer.sec >= 600)
-    items.push("Визит длится более 10 минут");
-  if (p.visit13 && timer.visit && timer.sec >= 780)
-    items.push("Визит длится более 13 минут");
-  if (
-    p.travel &&
-    timer.active &&
-    !timer.visit &&
-    timer.sec >= (s.travelLimit || 15) * 60
-  )
-    items.push("Длительный переезд");
   if (p.tasks && s.tasks.some((t) => !t.done && t.due && t.due <= today))
     items.push("Есть незавершённые задачи со сроком сегодня или раньше");
 
@@ -57,7 +42,7 @@ function setReportLimit(key,value) {
 function updateNotices() {
   const el=$('noticeList'); if(!el)return;
   const now=new Date(),day=now.toLocaleDateString('sv-SE');
-  const active=timeAnomalies(s,now.getTime());
+  const active=[];
   for(const r of reportHealth(s)) if(['Устаревший','Ошибка','Отсутствует'].includes(r.status))
     active.push({id:'report/'+r.key,category:r.name,subject:r.date||r.name,description:r.status,action:'Проверьте дату исходного отчёта и загрузите свежую версию',level:'Требует внимания'});
   for(const msg of notices()) active.push({id:'notice/'+msg,category:'Напоминание',subject:day,description:msg,action:'Откройте связанный раздел',level:'Информация'});
@@ -77,7 +62,7 @@ function updateNotices() {
     if(!old || !row || (old.criterionHeaders && row.criterionHeaders && !contentSame(old.criterionHeaders,row.criterionHeaders)))continue;
     if(['beer','non'].some(k=>{const delta=fitMetric(old,row,k).delta;return delta!==null && delta<=-(s.fitThreshold||5)}))drops++;
   }
-  if(drops)add('fit/drops','FIT','Существенное ухудшение у '+drops+' ТТ','В маршруте выберите фильтр существенного ухудшения FIT');
+  if(drops)add('fit/drops','FIT','Существенное ухудшение у '+drops+' ТТ','Посмотрите изменения FIT на главной');
   const p=currentProjection(day);
   for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
     active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
@@ -102,9 +87,6 @@ function setSourceDate(key,date) {
 
 function setNotice(k, v) {
   const valid = [
-    "visit10",
-    "visit13",
-    "travel",
     "tasks",
     "detail",
     "stock",

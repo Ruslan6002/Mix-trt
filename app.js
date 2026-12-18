@@ -1,4 +1,4 @@
-const APP_VERSION = "0.15.2-stable";
+const APP_VERSION = "0.15.3-stable";
 const productCache = new Map();
 const initial = {
   kpi: ["BEER", "Flash", "CSD", "Lipton"].map((name) => ({
@@ -33,6 +33,7 @@ let tab =
     ? restoredUI.tab
     : 0;
 if(tab===5) tab=9;
+if(tab===10) tab=0;
 const tabs = [
   "Главная",
   "Задачи",
@@ -44,7 +45,7 @@ const tabs = [
   "Детализация",
   "ChatGPT",
   "Ещё",
-  "Маршрут",
+  "",
   "Прайс",
   "FIT", "Архив отчётов", "Настройки iPhone", "Резервная копия", "Выписка ДЗ",
 ];
@@ -178,10 +179,7 @@ let routeLocation = null,
   geoWatch = null,
   geoGeneration = 0,
   geoBlocked = false,
-  lastGeoRefresh = 0,
-  routeClockInterval = null;
-
-let dismissedTravelReminder = null, dismissedVisitReminder = null;
+  lastGeoRefresh = 0;
 
 // v0.13: all report identity is derived from workbook cells, never attachment names.
 
@@ -199,30 +197,17 @@ let monthTimer = null;
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushInlineNote(); scheduleMonthCheck(); });
 scheduleMonthCheck();
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    stopRouteGeo();
-    syncRouteClock();
-  } else {
-    rolloverMonth(); refreshForecastDay();
-    syncRouteGeo();
-    syncRouteClock();
+  if (!document.hidden) {
+    rolloverMonth();
+    refreshForecastDay();
   }
 });
 window.addEventListener("pagehide", () => {
   flushInlineNote();
-  stopRouteGeo();
-  if (routeClockInterval !== null) {
-    clearInterval(routeClockInterval);
-    routeClockInterval = null;
-  }
   rememberView();
   persistUI();
 });
-window.addEventListener("pageshow", () => {
-  rolloverMonth();
-  syncRouteGeo();
-  syncRouteClock();
-});
+window.addEventListener("pageshow", () => rolloverMonth());
 window.addEventListener("hashchange", () => {
   if (location.hash === "#mix-import") initModern();
 });

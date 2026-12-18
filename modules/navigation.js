@@ -1,5 +1,6 @@
 
 function go(i) {
+  if(i===10)i=0;
   if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
   rememberView();
   tab = i;
@@ -9,9 +10,7 @@ function go(i) {
 function ico(i) {
   return (
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    (i === 10
-      ? '<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/>'
-      : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
+    (i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
     "</svg>"
   );
 }
@@ -48,7 +47,7 @@ function compactHomeUI() {
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
 function render() {
@@ -56,11 +55,11 @@ function render() {
   if(tab!==11)closeOrderCamera();
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 10, 7, 12, 9]
+  $("nav").innerHTML = [0, 7, 12, 9]
     .map(
       (i) =>
         '<button class="' +
-        (tab === i || (i === 9 && ![0, 10, 7, 12].includes(tab))
+        (tab === i || (i === 9 && ![0, 7, 12].includes(tab))
           ? "active"
           : "") +
         '" onclick="go(' +
@@ -142,8 +141,6 @@ function render() {
     h = reportHistoryUI()+monthArchiveUI()+closeMonthUI()+
       '<section><details open><summary>Сохранить исходные документы</summary><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></details></section><section id="doclist">Загрузка списка…</section>';
     setTimeout(listDocs, 0);
-  } else if (tab === 10) {
-    h = routeUI();
   } else if (tab === 3) {
     h =
       clientEditIndex !== null && s.clients[clientEditIndex]
@@ -196,9 +193,6 @@ function render() {
   bindLabels();
   restoreView();
   bindHomeAccordion();
-  updateRouteClock();
-  syncRouteGeo();
-  syncRouteClock();
   priceCalcTotals();
   priceBookSearch('');
 }
@@ -225,9 +219,7 @@ function viewScope() {
   return (
     String(tab) +
     "|" +
-    (tab === 10
-      ? routeDate() + "|" + (routePoint?.key || "")
-      : tab === 3 && clientEditIndex != null
+    (tab === 3 && clientEditIndex != null
         ? routeKey({
             name: s.clients[clientEditIndex]?.a,
             address: s.clients[clientEditIndex]?.b,

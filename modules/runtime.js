@@ -4647,6 +4647,14 @@ function orderImageGeometry(src) {
   const aligned=candidates.filter(g=>g.right<=right+width*.017&&g.right>=right-width*.07);
   const qtyRight=Math.min(width-3,Math.ceil(right+width*.013));
   const qtyLeft=Math.max(Math.floor(width*.56),Math.floor(Math.min(right-width*.055,...aligned.map(g=>g.left))-width*.009));
+  // Deskewing the top of the screen does not perfectly align the bottom
+  // rows under perspective. Recover the lead-in when digits touch a cut.
+  for(let i=1;i<rows.length;i++){
+    if(glyphs[i].some(g=>g.left>=qtyLeft&&g.right<qtyRight&&g.top<=Math.max(4,width*.010))){
+      const lead=Math.min(starts[i],Math.ceil(width*.022));
+      rows[i]=photoSlice(table,0,starts[i]-lead,width,rows[i].height+lead);
+    }
+  }
   const footerX=Math.max(0,limits[1][1]+width*.75);
   return {table,rows,qtyLeft,qtyRight,footer:photoSlice(src,footerX,bottom+1,Math.min(w-footerX,limits[1][2]-footerX+18),Math.max(1,h-bottom-1))};
 }
@@ -4686,7 +4694,7 @@ async function orderWorker(){
 }
 function orderName(name){
   return String(name).normalize('NFKC').toLowerCase().replace(/,/g,'.')
-    .replace(/6ah|6aн|6ан/gi,'бан').replace(/6yt|6ут/gi,'бут').replace(/nueo|nubo|nuво/gi,' ').replace(/(\d)[nлl](?![a-zа-яё])/gi,'$1')
+    .replace(/[б6][aа][hн]/gi,'бан').replace(/[б6][yу][tт]/gi,'бут').replace(/nueo|nubo|nuво/gi,' ').replace(/(\d)[nлl](?![a-zа-яё])/gi,'$1')
     .replace(/жатецкий\s+г\s+усь/gi,'жатецкий гусь')
     .replace(/\b(?:im|uz|le|kz|v3)\b|пиво|черный чай|чёрный чай|шт\.?/gi,' ')
     .replace(/[^a-zа-яё0-9.]+/gi,' ').trim().replace(/\s+/g,' ');
@@ -4695,6 +4703,7 @@ function orderIdentity(name,volume,unit=''){
   // Catalogue names often omit the packaging, which is stored in «Ед.».
   const text=orderName(name),info=productInfo(text);
   const container=info.container||productInfo(unit).container;
+  const brand=info.brand||(/жигул[её]вск/.test(text)?'Жигулевское':/дербес/.test(text)?'Дербес':'');
   const variant=info.brand==='Жатецкий Гусь'
     ?String(name).normalize('NFKC').toLowerCase().match(/(?:жатецкий\s+г\s*усь|zatecky\s+gus)\s*\(?\s*[vв]?(3|7|9)(?![\d.,])/iu)?.[1]||''
     :'';
@@ -4705,11 +4714,13 @@ function orderIdentity(name,volume,unit=''){
   if(/new year/.test(text))flavor='new year';
   const words=text
     .replace(/жатецкий гусь/g,'zatecky gus').replace(/хольстен/g,'holsten').replace(/пепси/g,'pepsi')
+    .replace(/карлсберг/g,'carlsberg').replace(/импорт|import/g,'import').replace(/\sуз\b/gu,' ')
     .replace(/экспортн\p{L}*/gu,'export').replace(/мягк\p{L}*|muzyaku/gu,'soft')
     .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle)\b|пэт|бан\.?|бут\.?/gi,' ')
     .replace(/\s+/g,' ').trim();
   if(info.brand==='Жатецкий Гусь'&&/muzyaku/.test(text))flavor='мягкое';
-  return {brand:info.brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container,words,variant};
+  const traits=['foil','football','qr'].filter(word=>new RegExp('\\b'+word+'\\b','i').test(text));
+  return {traits,brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container,words,variant};
 }
 function orderSellIn(name){return /sell[\s-]*in/i.test(name)}
 function orderMatch(name,prices){
@@ -4722,9 +4733,11 @@ function orderMatch(name,prices){
       source.brand&&target.brand&&source.flavor!==target.flavor)return [];
     const score=fuzzySimilarity(source.words,target.words);
     const variantMatch=Boolean(source.variant&&source.variant===target.variant);
+    if(source.traits.some(trait=>!target.traits.includes(trait)))return [];
+    const extraTraits=target.traits.filter(trait=>!source.traits.includes(trait)).length;
     const identity=source.brand&&source.brand===target.brand&&source.flavor===target.flavor&&
       source.volume!=null&&source.volume===target.volume&&source.container&&source.container===target.container;
-    return [{index,score:Math.max(score,identity&&(source.flavor||score>=.72) ? .91 : 0)+(promo ? .11 : 0)+(variantMatch ? .16 : 0),identity:identity&&(Boolean(source.flavor)||score>=.72)}];
+    return [{index,score:Math.max(score,identity&&(source.flavor||score>=.72) ? .91 : 0)+(promo ? .11 : 0)+(variantMatch ? .16 : 0)-extraTraits*.17,identity:identity&&(Boolean(source.flavor)||score>=.72)}];
   }).sort((a,b)=>b.score-a.score);
   const best=ranked[0];
   if(!best||best.score<.43)return {index:-1,review:true,skuReview:true,matchScore:0,sellIn};
@@ -4732,6 +4745,28 @@ function orderMatch(name,prices){
   const review=!(best.identity&&margin>=.07 || source.brand&&best.score>=.89&&margin>=.10&&source.volume!=null&&source.container);
   return {index:best.index,review,skuReview:review,matchScore:best.score,sellIn};
 }
+function orderNameLineCrops(canvas){
+  const w=canvas.width,h=canvas.height;
+  const p=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  const lines=imageRuns(Array.from({length:h},(_,y)=>{
+    let ink=0;
+    for(let x=0;x<w;x++){
+      const i=4*(y*w+x);
+      if(p[i+1]<139&&Math.max(p[i],p[i+1],p[i+2])-Math.min(p[i],p[i+1],p[i+2])<85)ink++;
+    }
+    return ink>=Math.max(3,w*.012);
+  }),2);
+  return lines.filter(([a,b])=>b-a>=3&&b-a<h*.62).slice(0,4).map(([a,b])=>{
+    const top=Math.max(0,a-3),end=Math.min(h,b+4);
+    const strip=photoSlice(canvas,0,top,w,end-top);
+    const padded=photoCanvas(w+12,strip.height+10),ctx=padded.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,padded.width,padded.height);
+    ctx.drawImage(contrastImage(strip,1,0),6,5);
+    return padded;
+  });
+}
+
 async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const h=row.height,w=row.width;
 
@@ -4756,12 +4791,28 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
     return {name,confidence:data.confidence||0,match:orderMatch(name,prices)};
   };
   const initial=await recognizeName(nameCrop,6,2,0),identity=orderIdentity(initial.name),attempts=[initial];
-  const variableVolume=prices.some((p,i)=>i!==initial.match.index&&p.volume!==identity.volume&&
-    orderIdentity(p.name,p.volume).brand===identity.brand&&orderIdentity(p.name,p.volume).flavor===identity.flavor);
+  const variableVolume=prices.some((p,i)=>{
+    const target=orderIdentity(p.name,p.volume,p.unit);
+    return i!==initial.match.index&&p.volume!==identity.volume&&target.brand===identity.brand&&target.flavor===identity.flavor&&
+      (!identity.container||identity.container===target.container)&&identity.traits.every(trait=>target.traits.includes(trait));
+  });
   if(force||initial.confidence<75||initial.match.review||variableVolume){
     for(const [crop,psm,scale,mode] of [[photoSlice(nameCrop,0,0,nameCrop.width,nameCrop.height*.62),7,3,0],[nameCrop,6,3,1],[nameCrop,11,3,0],[nameCrop,6,1,0]]){
       attempts.push(await recognizeName(crop,psm,scale,mode));
       if(!force&&attempts.filter(a=>a.match.index===initial.match.index&&!a.match.review&&a.confidence>=75).length>=2)break;
+    }
+  }
+  if(force||attempts.every(a=>a.match.review||a.confidence<70)){
+    const names=[];
+    for(const crop of orderNameLineCrops(nameCrop)){
+      await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
+      const data=(await worker.recognize(photoSlice(crop,0,0,crop.width,crop.height,3))).data;
+      if(clean(data.text))names.push(data);
+    }
+    if(names.length){
+      const name=clean(names.map(n=>n.text).join(' '));
+      const confidence=names.reduce((sum,n)=>sum+n.confidence,0)/names.length;
+      attempts.push({name,confidence,match:orderMatch(name,prices)});
     }
   }
   const votesByProduct=new Map();
@@ -4796,16 +4847,43 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
       if(!force&&numbers.length>=2&&numbers[0].qty===numbers[1].qty&&Math.min(numbers[0].confidence,numbers[1].confidence)>=70)break;
     }
   }
+  const alignedDigits=near.filter(g=>near.every(k=>
+    Math.abs((g.top+g.bottom)-(k.top+k.bottom))<w*.022
+  )).sort((a,b)=>a.left-b.left);
+  const separateDigits=alignedDigits.length>1&&alignedDigits.length<=4&&alignedDigits.every((g,i)=>
+    !i||g.left>alignedDigits[i-1].right&&g.left-alignedDigits[i-1].right<w*.025);
+  if(!blank&&separateDigits&&(force||!numbers.some(r=>String(r.qty).length===alignedDigits.length)||
+    numbers.some(r=>String(r.qty).length!==alignedDigits.length))){
+    const pieces=[];
+    for(const digit of alignedDigits){
+      const x=Math.max(0,digit.left-1),y=Math.max(0,digit.top-3);
+      const patch=photoSlice(row,x,y,digit.right-x+2,Math.min(h,digit.bottom+4)-y);
+      const padded=photoCanvas(patch.width+2*pad,patch.height+2*pad),ctx=padded.getContext('2d');
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,padded.width,padded.height);
+      ctx.drawImage(contrastImage(patch,1,1),pad,pad);
+      await worker.setParameters({tessedit_pageseg_mode:'10',tessedit_char_whitelist:'0123456789'});
+      const data=(await worker.recognize(photoSlice(padded,0,0,padded.width,padded.height,4))).data;
+      const value=data.text.trim();
+      if(!/^\d$/.test(value)||data.confidence<65)break;
+      pieces.push({value,confidence:data.confidence});
+    }
+    if(pieces.length===alignedDigits.length){
+      const qty=Number(pieces.map(piece=>piece.value).join(''));
+      const confidence=Math.min(...pieces.map(piece=>piece.confidence));
+      if(qty>0)numbers.push({qty,confidence});
+    }
+  }
   const votes=new Map();
   for(const n of numbers){const v=votes.get(n.qty)||{qty:n.qty,count:0,confidence:0};v.count++;v.confidence=Math.max(v.confidence,n.confidence);votes.set(n.qty,v)}
   const ranked=[...votes.values()].sort((a,b)=>b.count-a.count||b.confidence-a.confidence),best=ranked[0];
   const qty=best?.qty??null,qtyReview=!blank&&(!best||best.count<2||best.confidence<65||ranked[1]?.count===best.count);
-  return {name,qty,...match,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
+  return {name,qty,...match,skuEvidence:attempts.filter(a=>a.name).map(a=>({name:a.name,index:a.match.index,confidence:a.confidence})),qtyEvidence:ranked,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
 }
 function orderVolumeFragment(row){
   if(row.index>=0)return false;
   const text=orderName(row.name);
-  return /^(?:[.\s]*\d+\.\d+\s*(?:л|l)?[.\s]*)$/i.test(text);
+  return /^(?:(?:бут|бан|pet|пэт)\.?\s*)?[.\s]*\d+\.\d+\s*(?:л|l)?[.\s]*$/i.test(text);
 }
 
 async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.priceBook?.rows||[]) {
@@ -4871,7 +4949,7 @@ function orderSkuKey(row,prices,allowTentative=false) {
   if(!price||row.skuReview&&!allowTentative)return null;
   const identity=orderIdentity(price.name,price.volume,price.unit);
   return JSON.stringify([price.sku??price.id??price.name.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' '),identity.flavor,identity.volume,
-    identity.container,identity.variant,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
+    identity.container,identity.variant,identity.traits,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
 }
 
 function orderReference(receipts,key,tolerance=0) {
@@ -5016,7 +5094,7 @@ async function readOrderPhotos(files){
         for(const row of targets){
           if(photoOrder!==order)break;
           const retry=await reread(row);
-          if(row.review&&!retry.review&&orderSkuKey(row,prices)===orderSkuKey(retry,prices)){
+          if(row.review&&!retry.review&&orderSkuKey(row,prices,true)===orderSkuKey(retry,prices)){
             Object.assign(row,retry);
           }else if(!row.review&&!retry.review&&(retry.index!==row.index||retry.qty!==row.qty)){
             row.review=true;

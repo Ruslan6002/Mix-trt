@@ -98,4 +98,36 @@ async function testOrderCatalogue(){
   assert.equal(run('photoTotals().review'),0);
   console.log('PASS catalogue packaging, Zatecky variants and automatic pricing after import');
 }
-testOrderSeries().then(testOrderCatalogue).catch(error=>{console.error(error);process.exitCode=1});
+function testOrderOverlapAndLearning(){
+  run(`var framePrices=[
+    {name:'Holsten Pilsener',volume:.43,unit:'бан.'},
+    {name:'Holsten Pilsener',volume:.5,unit:'бут.'},
+    {name:'Pepsi ПЭТ',volume:2.5},
+    {name:'7UP ПЭТ',volume:2}
+  ];
+  var frameA={cost:5800,dal:3,rows:[
+    {index:0,name:'Хольстен Пилзнер бан. 0.43',qty:12},
+    {index:1},{index:2},{index:3}
+  ]};
+  var frameB={cost:5800,dal:3,rows:[
+    {index:-1,name:'Хольстен Пилзнер бан. 0.45',qty:24,skuReview:true,qtyReview:false},
+    {index:1},{index:2},{index:3}
+  ]};`);
+  assert.equal(run('orderOverlapRows(frameA,frameB,framePrices).length'),1);
+  assert.equal(run('orderOverlapRows(frameB,frameA,framePrices).length'),1);
+  assert.equal(run('orderOverlapRows(frameA,{...frameB,cost:5900},framePrices).length'),0);
+  run('reconcileOrderFrames([frameB,frameA],framePrices)');
+  assert.equal(run('frameB.rows[0].index'),0);
+  assert.equal(run('frameB.rows[0].qty'),24);
+  run(`var corrected={name:'Хольстен Пилзнер бан. 0.43 примечание',image:'volatile',qty:24};
+    var revisedPrice={...framePrices[0],price:777};
+    rememberOrderAlias(corrected,0,framePrices);
+    orderAliases=undefined;`);
+  assert.equal(run('orderMatch(corrected.name,[framePrices[1],revisedPrice]).index'),1);
+  assert.equal(run('orderAliasMap().size'),1);
+  assert.equal(run("localStorage.getItem(orderAliasStorage).includes('volatile')"),false);
+  assert.equal(run('orderMatch(corrected.name,[framePrices[1]]).index'),-1);
+  assert.equal(run("orderMatch(corrected.name+' Sell-In',[framePrices[1]]).index"),-1);
+  console.log('PASS overlapping OCR frames and local aliases validated against the current catalogue');
+}
+testOrderSeries().then(testOrderCatalogue).then(testOrderOverlapAndLearning).catch(error=>{console.error(error);process.exitCode=1});

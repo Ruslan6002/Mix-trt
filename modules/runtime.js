@@ -4539,18 +4539,29 @@ function imageRuns(flags,gap=0) {
 function orderImageGeometry(src) {
   const w=src.width,h=src.height,p=src.getContext('2d').getImageData(0,0,w,h).data;
   const green=(x,y)=>{const i=4*(y*w+x);return p[i+1]>p[i]+30 && p[i+1]>p[i+2]+23};
-  const columns=new Uint32Array(w);
-  for(let y=0;y<h;y+=2)for(let x=0;x<w;x++)if(green(x,y))columns[x]++;
-  const axis=columns.indexOf(Math.max(...columns));
+  const red=(x,y)=>{
+    const i=4*(y*w+x),r=p[i],g=p[i+1],b=p[i+2];
+    return r>110&&r-g>48&&r>1.5*g&&r-b>51;
+  };
+  const greenColumns=new Uint32Array(w),redColumns=new Uint32Array(w);
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x++){
+    if(green(x,y))greenColumns[x]++;
+    else if(red(x,y))redColumns[x]++;
+  }
+  const greenHeight=Math.max(...greenColumns),redHeight=Math.max(...redColumns);
+  const stockColumns=greenHeight>=h*.01&&greenHeight>=redHeight*.1?greenColumns:redColumns;
+  const axis=stockColumns.indexOf(Math.max(...stockColumns));
   const radius=Math.ceil(w*.075),stripeRows=Array.from({length:h},(_,y)=>{
-    const runs=imageRuns(Array.from({length:Math.min(w,axis+radius)-Math.max(0,axis-radius)},(_,i)=>green(Math.max(0,axis-radius)+i,y)),2)
+    const left=Math.max(0,axis-radius),right=Math.min(w,axis+radius);
+    const runs=imageRuns(Array.from({length:right-left},(_,i)=>green(left+i,y)||red(left+i,y)),2)
       .filter(([a,b])=>b-a>=Math.max(5,w*.007));
-    const run=runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
-    return run?.map(x=>x+Math.max(0,axis-radius));
+    const distance=([a,b])=>Math.max(0,a+left-axis,axis-b-left);
+    const run=runs.sort((a,b)=>distance(a)-distance(b)||(b[1]-b[0])-(a[1]-a[0]))[0];
+    return run?.map(x=>x+left);
   });
   const runs=imageRuns(stripeRows.map(Boolean),Math.ceil(h*.009));
   const band=runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
-  if(!band||band[1]-band[0]<h*.025)throw Error('Не найдена зелёная колонка строк заказа');
+  if(!band||band[1]-band[0]<h*.025)throw Error('Не найдена цветовая колонка строк заказа');
   const [top,bottom]=band,height=bottom-top+1;
   const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
   function edges(y){
@@ -4613,7 +4624,7 @@ function orderImageGeometry(src) {
     }
     ctx.putImageData(corrected,0,0);
   }
-  // Separators are horizontal colour transitions across the green stock strip.
+  // Separators are horizontal colour transitions across the stock strip.
   // They remain visible even when the order quantity is blank or illegible.
   const stripe=[];
   for(let y=0;y<height;y++){
@@ -4647,6 +4658,25 @@ function orderImageGeometry(src) {
   const aligned=candidates.filter(g=>g.right<=right+width*.017&&g.right>=right-width*.07);
   const qtyRight=Math.min(width-3,Math.ceil(right+width*.013));
   const qtyLeft=Math.max(Math.floor(width*.56),Math.floor(Math.min(right-width*.055,...aligned.map(g=>g.left))-width*.009));
+  // Deskewing the top of the screen does not perfectly align the bottom
+  // rows under perspective. Recover the lead-in when digits touch a cut.
+  for(let i=1;i<rows.length;i++){
+    if(glyphs[i].some(g=>g.left>=qtyLeft&&g.right<qtyRight&&g.top<=Math.max(4,width*.010))){
+      const lead=Math.min(starts[i],Math.ceil(width*.022));
+      rows[i]=photoSlice(table,0,starts[i]-lead,width,rows[i].height+lead);
+    }
+  }
+  for(let i=0;i<rows.length-1;i++){
+    const y=starts[i+1]-3,span=Math.floor(qtyLeft*.8);
+    const pixels=ctx.getImageData(0,y,span,3).data;
+    let ink=0;
+    for(let j=1;j<pixels.length;j+=4)if(pixels[j]<130)ink++;
+    if(ink>span*.035){
+      const extra=Math.min(height-starts[i+1],Math.ceil(width*.028));
+      const lead=rows[i].height-(starts[i+1]-starts[i]);
+      rows[i]=photoSlice(table,0,starts[i]-lead,width,rows[i].height+extra);
+    }
+  }
   const footerX=Math.max(0,limits[1][1]+width*.75);
   return {table,rows,qtyLeft,qtyRight,footer:photoSlice(src,footerX,bottom+1,Math.min(w-footerX,limits[1][2]-footerX+18),Math.max(1,h-bottom-1))};
 }
@@ -4675,7 +4705,7 @@ function contrastImage(src,scale=2,mode=0) {
   const hist=new Uint32Array(256);
   for(let i=1;i<p.length;i+=4)hist[p[i]]++;
   const percentile=q=>{let n=0;for(let i=0;i<256;i++){n+=hist[i];if(n>=q*out.width*out.height)return i;}return 255};
-  const low=percentile(mode ? .10 : .025),high=percentile(mode ? .92 : .72);
+  const low=percentile(mode ? .008 : .025),high=percentile(mode ? .91 : .72);
   for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=(p[i+1]-low)*255/Math.max(1,high-low);
   ctx.putImageData(img,0,0);return out;
 }
@@ -4686,15 +4716,16 @@ async function orderWorker(){
 }
 function orderName(name){
   return String(name).normalize('NFKC').toLowerCase().replace(/,/g,'.')
-    .replace(/6ah|6aн|6ан/gi,'бан').replace(/6yt|6ут/gi,'бут').replace(/nueo|nubo|nuво/gi,' ').replace(/(\d)[nлl](?![a-zа-яё])/gi,'$1')
+    .replace(/[б6][aа][hн]/gi,'бан').replace(/[б6][yу][tт]/gi,'бут').replace(/nueo|nubo|nuво/gi,' ').replace(/(\d)[nлl](?![a-zа-яё])/gi,'$1')
     .replace(/жатецкий\s+г\s+усь/gi,'жатецкий гусь')
-    .replace(/\b(?:im|uz|le|kz|v3)\b|пиво|черный чай|чёрный чай|шт\.?/gi,' ')
+    .replace(/\b(?:im|uz|le|kz|v3)\b|\b(?:ut|lt|wr|tw)\b\.?|пиво|черный чай|чёрный чай|шт\.?/gi,' ')
     .replace(/[^a-zа-яё0-9.]+/gi,' ').trim().replace(/\s+/g,' ');
 }
 function orderIdentity(name,volume,unit=''){
   // Catalogue names often omit the packaging, which is stored in «Ед.».
   const text=orderName(name),info=productInfo(text);
-  const container=info.container||productInfo(unit).container;
+  const container=/\bglass\b|стекл/u.test(text+' '+orderName(unit))?'glass':info.container||productInfo(unit).container;
+  const brand=info.brand||(/жигул[её]вск/.test(text)?'Жигулевское':/дербес/.test(text)?'Дербес':'');
   const variant=info.brand==='Жатецкий Гусь'
     ?String(name).normalize('NFKC').toLowerCase().match(/(?:жатецкий\s+г\s*усь|zatecky\s+gus)\s*\(?\s*[vв]?(3|7|9)(?![\d.,])/iu)?.[1]||''
     :'';
@@ -4705,15 +4736,48 @@ function orderIdentity(name,volume,unit=''){
   if(/new year/.test(text))flavor='new year';
   const words=text
     .replace(/жатецкий гусь/g,'zatecky gus').replace(/хольстен/g,'holsten').replace(/пепси/g,'pepsi')
+    .replace(/\bpepsi\s+cola\b/g,'pepsi').replace(/\bpepsi\s+кола(?=\s|$)/g,'pepsi')
+    .replace(/карлсберг/g,'carlsberg').replace(/импорт|import/g,'import').replace(/\sуз\b/gu,' ')
     .replace(/экспортн\p{L}*/gu,'export').replace(/мягк\p{L}*|muzyaku/gu,'soft')
-    .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle)\b|пэт|бан\.?|бут\.?/gi,' ')
-    .replace(/\s+/g,' ').trim();
+    .replace(/\b\d+(?:\.\d+)?\b|\b(?:pet|can|bottle|glass)\b|стекло|пэт|бан\.?|бут\.?/gi,' ')
+    .replace(/[.\s]+/g,' ').trim();
   if(info.brand==='Жатецкий Гусь'&&/muzyaku/.test(text))flavor='мягкое';
-  return {brand:info.brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container,words,variant};
+  const traits=['foil','football','qr'].filter(word=>new RegExp('\\b'+word+'\\b','i').test(text));
+  return {traits,brand,flavor,volume:volume??(explicit?Number(explicit[1]):info.volume),container,words,variant};
 }
 function orderSellIn(name){return /sell[\s-]*in/i.test(name)}
+const orderAliasStorage='mix.monolit.price-aliases.v1';
+let orderAliases;
+function orderAliasKey(name){
+  const observed=orderIdentity(name);
+  if(!observed.brand||!observed.container||!(observed.volume>0))return null;
+  return JSON.stringify([orderName(name),observed.variant,observed.traits,orderSellIn(name)]);
+}
+function orderAliasMap(){
+  if(orderAliases)return orderAliases;
+  try{orderAliases=new Map(JSON.parse(localStorage.getItem(orderAliasStorage)||'[]'))}
+  catch{orderAliases=new Map()}
+  return orderAliases;
+}
+function rememberOrderAlias(row,index,prices){
+  const key=orderAliasKey(row.name),p=prices[index];
+  if(!row.image||!key||!p||p.multi||orderSellIn(p.name)&&!row.sellIn)return;
+  const observed=orderIdentity(row.name),target=orderIdentity(p.name,p.volume,p.unit);
+  if(observed.brand!==target.brand||observed.volume!==target.volume||observed.container!==target.container||
+    observed.variant&&target.variant!==observed.variant||observed.traits.some(trait=>!target.traits.includes(trait)))return;
+  const aliases=orderAliasMap();
+  aliases.delete(key);
+  aliases.set(key,orderSkuKey({index,sellIn:row.sellIn},prices));
+  if(aliases.size>256)aliases.delete(aliases.keys().next().value);
+  try{localStorage.setItem(orderAliasStorage,JSON.stringify([...aliases]))}catch{}
+}
 function orderMatch(name,prices){
   const sellIn=orderSellIn(name),source=orderIdentity(name.replace(/sell[\s-]*in/gi,''));
+  const learned=orderAliasMap().get(orderAliasKey(name));
+  if(learned){
+    const matches=prices.flatMap((p,index)=>orderSkuKey({index,sellIn},prices)===learned?[index]:[]);
+    if(matches.length===1)return {index:matches[0],review:false,skuReview:false,matchScore:1,sellIn};
+  }
   const ranked=prices.flatMap((p,index)=>{
     const promo=orderSellIn(p.name),target=orderIdentity(p.name.replace(/sell[\s-]*in/gi,''),p.volume,p.unit);
     if(p.multi || promo&&!sellIn || source.variant&&target.variant&&source.variant!==target.variant || source.volume!=null&&target.volume!==source.volume ||
@@ -4722,9 +4786,11 @@ function orderMatch(name,prices){
       source.brand&&target.brand&&source.flavor!==target.flavor)return [];
     const score=fuzzySimilarity(source.words,target.words);
     const variantMatch=Boolean(source.variant&&source.variant===target.variant);
+    if(source.traits.some(trait=>!target.traits.includes(trait)))return [];
+    const extraTraits=target.traits.filter(trait=>!source.traits.includes(trait)).length;
     const identity=source.brand&&source.brand===target.brand&&source.flavor===target.flavor&&
       source.volume!=null&&source.volume===target.volume&&source.container&&source.container===target.container;
-    return [{index,score:Math.max(score,identity&&(source.flavor||score>=.72) ? .91 : 0)+(promo ? .11 : 0)+(variantMatch ? .16 : 0),identity:identity&&(Boolean(source.flavor)||score>=.72)}];
+    return [{index,score:Math.max(score,identity&&(source.flavor||score>=.72) ? .91 : 0)+(promo ? .11 : 0)+(variantMatch ? .16 : 0)-extraTraits*.17,identity:identity&&(Boolean(source.flavor)||score>=.72)}];
   }).sort((a,b)=>b.score-a.score);
   const best=ranked[0];
   if(!best||best.score<.43)return {index:-1,review:true,skuReview:true,matchScore:0,sellIn};
@@ -4732,6 +4798,28 @@ function orderMatch(name,prices){
   const review=!(best.identity&&margin>=.07 || source.brand&&best.score>=.89&&margin>=.10&&source.volume!=null&&source.container);
   return {index:best.index,review,skuReview:review,matchScore:best.score,sellIn};
 }
+function orderNameLineCrops(canvas){
+  const w=canvas.width,h=canvas.height;
+  const p=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  const lines=imageRuns(Array.from({length:h},(_,y)=>{
+    let ink=0;
+    for(let x=0;x<w;x++){
+      const i=4*(y*w+x);
+      if(p[i+1]<139&&Math.max(p[i],p[i+1],p[i+2])-Math.min(p[i],p[i+1],p[i+2])<85)ink++;
+    }
+    return ink>=Math.max(3,w*.012);
+  }),2);
+  return lines.filter(([a,b])=>b-a>=3&&b-a<h*.62).slice(0,4).map(([a,b])=>{
+    const top=Math.max(0,a-3),end=Math.min(h,b+4);
+    const strip=photoSlice(canvas,0,top,w,end-top);
+    const padded=photoCanvas(w+12,strip.height+10),ctx=padded.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,padded.width,padded.height);
+    ctx.drawImage(contrastImage(strip,1,0),6,5);
+    return padded;
+  });
+}
+
 async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const h=row.height,w=row.width;
 
@@ -4750,23 +4838,109 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
     await worker.setParameters({tessedit_pageseg_mode:String(psm),tessedit_char_whitelist:whitelist});
     return (await worker.recognize(contrastImage(crop,scale,mode))).data;
   };
-  const clean=text=>text.replace(/(?:^|\n)\s*\d{3,}[^\n]*$/gm,'').replace(/(?:^|\s)(?:шт|ш[ит]|w[tr]|wr)[.,:]?(?=\s|$)/gi,' ').trim().replace(/\s+/g,' ');
+  const retryVolume=async crop=>{
+    // Tesseract can misread the last digit when a litre suffix touches it.
+    const image=contrastImage(crop,3,0);
+    await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
+    const data=(await worker.recognize(image,{}, {text:true,blocks:true})).data;
+    const lines=(data.blocks||[]).flatMap(block=>block.paragraphs.flatMap(paragraph=>paragraph.lines));
+    const found=lines.flatMap(line=>line.words.flatMap(word=>{
+      const part=word.text.match(/(\d+[.,]\d{1,2})(?!\d)/);
+      const symbols=part&&word.symbols?.slice(part.index,part.index+part[1].length);
+      return symbols&&symbols.length===part[1].length?[{word,part,symbols}]:[];
+    }));
+    if(found.length!==1)return null;
+    const {word,part,symbols}=found[0],first=symbols[0].bbox,last=symbols.at(-1).bbox;
+    const x=Math.max(0,first.x0-1),y=Math.max(0,Math.min(...symbols.map(symbol=>symbol.bbox.y0))-3);
+    const right=Math.min(image.width,last.x1+1),bottom=Math.min(image.height,Math.max(...symbols.map(symbol=>symbol.bbox.y1))+3);
+    const patch=photoSlice(image,x,y,right-x,bottom-y),padded=photoCanvas(patch.width+24,patch.height+24),ctx=padded.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,padded.width,padded.height);
+    ctx.drawImage(patch,12,12);
+    const digit=(await read(padded,7,'0123456789.,',2,0));
+    const volume=digit.text.trim().replace(',','.');
+    const candidates=[];
+    const withVolume=(value,confidence)=>{
+      const name=clean(lines.map(line=>line.words.map(item=>item===word?item.text.replace(part[1],value):item.text).join(' ')).join(' '));
+      candidates.push({name,confidence,match:orderMatch(name,prices),isolatedVolume:true});
+    };
+    if(/^\d+\.\d{1,2}$/.test(volume)&&digit.confidence>=70)withVolume(volume,digit.confidence);
+    const chars=part[1].split(''),scores=[];
+    // Re-read the fractional glyphs without punctuation, suffix or packaging.
+    const decimal=chars.findIndex(char=>char==='.'||char===',');
+    for(let i=decimal+1;i<chars.length;i++){
+      const box=symbols[i].bbox;
+      const patch=photoSlice(image,box.x0,box.y0,box.x1-box.x0,box.y1-box.y0);
+      const padded=photoCanvas(patch.width+24,patch.height+24),ctx=padded.getContext('2d');
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,padded.width,padded.height);
+      ctx.drawImage(patch,12,12);
+      const data=await read(padded,10,'0123456789',2,1),value=data.text.trim();
+      if(/^\d$/.test(value)&&data.confidence>=75){chars[i]=value;scores.push(data.confidence)}
+    }
+    if(scores.length&&chars.join('')!==part[1])withVolume(chars.join(''),Math.min(...scores));
+    return candidates.sort((a,b)=>Number(a.match.review)-Number(b.match.review)||b.confidence-a.confidence)[0];
+
+  };
+  const clean=text=>{
+    const lines=text.split('\n').map(line=>line.trim()).filter(Boolean);
+    const first=lines[0]||'';
+    // The small coloured icon below a single-line product can OCR as one letter.
+    // Leave the main product line and all longer continuation lines intact.
+    const complete=orderIdentity(first);
+    const title=lines.filter((line,i)=>!/^\d{3,}\b/.test(line)&&
+      !(i>0&&complete.brand&&complete.container&&complete.volume&&/^\p{L}(?:[.,|])?$/u.test(line))).join(' ');
+    return title.replace(/(?:^|\s)(?:шт|ш[ит]|w[tr]|wr)[.,:]?(?=\s|$)/gi,' ').trim().replace(/\s+/g,' ');
+  };
   const recognizeName=async(crop,psm,scale,mode)=>{
     const data=await read(crop,psm,'',scale,mode),name=clean(data.text);
     return {name,confidence:data.confidence||0,match:orderMatch(name,prices)};
   };
   const initial=await recognizeName(nameCrop,6,2,0),identity=orderIdentity(initial.name),attempts=[initial];
-  const variableVolume=prices.some((p,i)=>i!==initial.match.index&&p.volume!==identity.volume&&
-    orderIdentity(p.name,p.volume).brand===identity.brand&&orderIdentity(p.name,p.volume).flavor===identity.flavor);
+  const volumes=new Set(prices.filter(p=>{
+    const target=orderIdentity(p.name,p.volume,p.unit);
+    return !p.multi&&target.volume>0&&target.brand===identity.brand&&target.flavor===identity.flavor&&
+      (!identity.container||identity.container===target.container)&&identity.traits.every(trait=>target.traits.includes(trait));
+  }).map(p=>p.volume));
+  const variableVolume=volumes.size>1;
   if(force||initial.confidence<75||initial.match.review||variableVolume){
     for(const [crop,psm,scale,mode] of [[photoSlice(nameCrop,0,0,nameCrop.width,nameCrop.height*.62),7,3,0],[nameCrop,6,3,1],[nameCrop,11,3,0],[nameCrop,6,1,0]]){
       attempts.push(await recognizeName(crop,psm,scale,mode));
       if(!force&&attempts.filter(a=>a.match.index===initial.match.index&&!a.match.review&&a.confidence>=75).length>=2)break;
     }
   }
+  if(force||attempts.every(a=>a.match.review||a.confidence<70)){
+    const names=[];
+    for(const crop of orderNameLineCrops(nameCrop)){
+      await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
+      const data=(await worker.recognize(photoSlice(crop,0,0,crop.width,crop.height,3))).data;
+      if(clean(data.text))names.push(data);
+    }
+    if(names.length){
+      const name=clean(names.map(n=>n.text).join(' '));
+      const confidence=names.reduce((sum,n)=>sum+n.confidence,0)/names.length;
+      attempts.push({name,confidence,match:orderMatch(name,prices)});
+    }
+  }
+  if(!attempts.some(a=>!a.match.review&&a.confidence>=75)){
+    const numeric=await retryVolume(nameCrop);
+    if(numeric)attempts.push(numeric);
+  }
   const votesByProduct=new Map();
-  for(const a of attempts)if(a.match.index>=0){const group=votesByProduct.get(a.match.index)||[];group.push(a);votesByProduct.set(a.match.index,group)}
-  const choices=[...votesByProduct.values()].map(group=>({group,weight:group.reduce((n,a)=>n+a.confidence*a.match.matchScore,0)})).sort((a,b)=>b.weight-a.weight);
+  const evidence=attempts.filter(a=>a.confidence>=75).map(a=>orderIdentity(a.name));
+  for(const a of attempts){
+    if(a.match.index<0)continue;
+    const observed=orderIdentity(a.name);
+    // An omitted marker in a noisy pass cannot override the same explicit
+    // marker read independently twice for the same product family.
+    if(evidence.some(candidate=>candidate.brand&&candidate.brand===observed.brand&&
+      candidate.flavor===observed.flavor&&candidate.traits.some(trait=>!observed.traits.includes(trait)&&
+        evidence.filter(item=>item.brand===candidate.brand&&item.flavor===candidate.flavor&&item.traits.includes(trait)).length>=2)))continue;
+    const group=votesByProduct.get(a.match.index)||[];
+    group.push(a);
+    votesByProduct.set(a.match.index,group);
+  }
+  const choices=[...votesByProduct.values()].map(group=>({group,weight:group.reduce((n,a)=>n+a.confidence*a.match.matchScore*(a.match.review?.4:1),0)})).sort((a,b)=>b.weight-a.weight);
   const winner=choices[0];
   // A short single-line pass can be more legible while omitting the volume on the second line.
   const bestName=(winner?.group||attempts).slice().sort((a,b)=>
@@ -4775,7 +4949,8 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
   const name=bestName.name,match={...bestName.match};
   if(winner?.group.some(attempt=>attempt.match.sellIn))match.sellIn=true;
   if(choices[1]&&choices[1].weight>=winner.weight*.65)match.review=true;
-  if(variableVolume&&winner&&winner.group.filter(a=>a.confidence>=65).length<2)match.review=true;
+  if(variableVolume&&winner&&winner.group.filter(a=>a.confidence>=65).length<2&&
+    !winner.group.some(a=>a.isolatedVolume&&a.confidence>=75&&!a.match.review))match.review=true;
   const probe=photoSlice(row,Math.max(0,anchor-w*.026),Math.max(2,h*.06),w*.038,h*.78);
   const pixels=probe.getContext('2d').getImageData(0,0,probe.width,probe.height).data;
   const greens=Array.from({length:pixels.length/4},(_,i)=>pixels[4*i+1]).sort((a,b)=>a-b);
@@ -4796,16 +4971,43 @@ async function readOrderRow(row,worker,qtyLeft,qtyRight,prices,force=false){
       if(!force&&numbers.length>=2&&numbers[0].qty===numbers[1].qty&&Math.min(numbers[0].confidence,numbers[1].confidence)>=70)break;
     }
   }
+  const alignedDigits=near.filter(g=>near.every(k=>
+    Math.abs((g.top+g.bottom)-(k.top+k.bottom))<w*.022
+  )).sort((a,b)=>a.left-b.left);
+  const separateDigits=alignedDigits.length>0&&alignedDigits.length<=4&&alignedDigits.every((g,i)=>
+    !i||g.left>alignedDigits[i-1].right&&g.left-alignedDigits[i-1].right<w*.025);
+  if(!blank&&separateDigits&&(force||numbers.length<2||!numbers.some(r=>String(r.qty).length===alignedDigits.length)||
+    numbers.some(r=>String(r.qty).length!==alignedDigits.length))){
+    const pieces=[];
+    for(const digit of alignedDigits){
+      const x=Math.max(0,digit.left-1),y=Math.max(0,digit.top-3);
+      const patch=photoSlice(row,x,y,digit.right-x+2,Math.min(h,digit.bottom+4)-y);
+      const padded=photoCanvas(patch.width+2*pad,patch.height+2*pad),ctx=padded.getContext('2d');
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,padded.width,padded.height);
+      ctx.drawImage(contrastImage(patch,1,1),pad,pad);
+      await worker.setParameters({tessedit_pageseg_mode:'10',tessedit_char_whitelist:'0123456789'});
+      const data=(await worker.recognize(photoSlice(padded,0,0,padded.width,padded.height,4))).data;
+      const value=data.text.trim();
+      if(!/^\d$/.test(value)||data.confidence<65)break;
+      pieces.push({value,confidence:data.confidence});
+    }
+    if(pieces.length===alignedDigits.length){
+      const qty=Number(pieces.map(piece=>piece.value).join(''));
+      const confidence=Math.min(...pieces.map(piece=>piece.confidence));
+      if(qty>0)numbers.push({qty,confidence});
+    }
+  }
   const votes=new Map();
   for(const n of numbers){const v=votes.get(n.qty)||{qty:n.qty,count:0,confidence:0};v.count++;v.confidence=Math.max(v.confidence,n.confidence);votes.set(n.qty,v)}
   const ranked=[...votes.values()].sort((a,b)=>b.count-a.count||b.confidence-a.confidence),best=ranked[0];
-  const qty=best?.qty??null,qtyReview=!blank&&(!best||best.count<2||best.confidence<65||ranked[1]?.count===best.count);
-  return {name,qty,...match,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
+  const qty=best?.qty??null,qtyReview=!blank&&(!best||best.count<2||best.confidence<65||ranked[1]?.count===best.count||separateDigits&&String(qty).length!==alignedDigits.length);
+  return {name,qty,...match,skuEvidence:attempts.filter(a=>a.name).map(a=>({name:a.name,index:a.match.index,confidence:a.confidence})),qtyEvidence:ranked,review:match.review||qtyReview||bestName.confidence<60,skuReview:match.review||bestName.confidence<60,qtyReview,blank,crop:{left:qtyLeft,right:qtyRight},image:row.toDataURL('image/jpeg',.8)};
 }
 function orderVolumeFragment(row){
   if(row.index>=0)return false;
   const text=orderName(row.name);
-  return /^(?:[.\s]*\d+\.\d+\s*(?:л|l)?[.\s]*)$/i.test(text);
+  return /^(?:(?:бут|бан|pet|пэт)\.?\s*)?[.\s]*\d+\.\d+\s*(?:л|l)?[.\s]*$/i.test(text);
 }
 
 async function recognizeOrderPhoto(file,worker,cancelled=()=>false,prices=s.priceBook?.rows||[]) {
@@ -4871,7 +5073,7 @@ function orderSkuKey(row,prices,allowTentative=false) {
   if(!price||row.skuReview&&!allowTentative)return null;
   const identity=orderIdentity(price.name,price.volume,price.unit);
   return JSON.stringify([price.sku??price.id??price.name.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' '),identity.flavor,identity.volume,
-    identity.container,identity.variant,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
+    identity.container,identity.variant,identity.traits,price.pack,price.multi,Boolean(row.sellIn||orderSellIn(price.name))]);
 }
 
 function orderReference(receipts,key,tolerance=0) {
@@ -4967,9 +5169,50 @@ function reconcileOrderDuplicates(order,prices) {
   order.duplicates+=possible.size;
 }
 
+function orderOverlapRows(first,second,prices){
+  if(!Number.isFinite(first.cost)||first.cost!==second.cost||
+    !Number.isFinite(first.dal)||Math.abs(first.dal-second.dal)>.01)return [];
+  const a=first.rows.map(row=>orderSkuKey(row,prices)),b=second.rows.map(row=>orderSkuKey(row,prices));
+  const offsets=new Map();
+  a.forEach((key,i)=>{
+    if(key==null||a.indexOf(key)!==a.lastIndexOf(key))return;
+    const j=b.indexOf(key);
+    if(j>=0&&j===b.lastIndexOf(key))offsets.set(i-j,(offsets.get(i-j)||0)+1);
+  });
+  const ranked=[...offsets].sort((x,y)=>y[1]-x[1]);
+  if(!ranked.length||ranked[0][1]<3||ranked[1]?.[1]===ranked[0][1])return [];
+  const offset=ranked[0][0],pairs=[];
+  for(let j=0;j<b.length;j++){
+    const i=j+offset;
+    if(i<0||i>=a.length)continue;
+    if(a[i]&&b[j]&&a[i]!==b[j])return [];
+    if(Boolean(a[i])!==Boolean(b[j]))pairs.push(a[i]?[first.rows[i],second.rows[j]]:[second.rows[j],first.rows[i]]);
+  }
+  return pairs;
+}
+function reconcileOrderFrames(frames,prices){
+  for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++){
+    for(const [known,unresolved] of orderOverlapRows(frames[i],frames[j],prices)){
+      if(known.sellIn!==unresolved.sellIn||unresolved.index>=0&&unresolved.index!==known.index)continue;
+      const target=orderIdentity(known.name),observed=orderIdentity(unresolved.name);
+      // Matching item labels with a single misread volume digit can borrow
+      // the independently read SKU from the aligned, verified overlap.
+      const a=String(target.volume),b=String(observed.volume);
+      if(!target.brand||target.brand!==observed.brand||target.flavor!==observed.flavor||
+        target.container!==observed.container||target.variant!==observed.variant||
+        target.traits.join()!==observed.traits.join()||target.words!==observed.words||
+        a.length!==b.length||[...a].filter((c,k)=>c!==b[k]).length>1)continue;
+      unresolved.index=known.index;
+      unresolved.skuReview=false;
+      unresolved.review=unresolved.qtyReview;
+    }
+  }
+}
+
 async function readOrderPhotos(files){
   if(photoOrder.busy)return;
-  const order=photoOrder,priceBook=s.priceBook,prices=priceBook?.rows||[];
+  const order=photoOrder,priceBook=s.priceBook,prices=priceBook?.rows||[],frames=[];
+  const started=performance.now();
   const cancelled=()=>photoOrder!==order||s.priceBook?.rows!==priceBook?.rows;
   order.busy=true;
   order.pending=files.slice();
@@ -4998,16 +5241,24 @@ async function readOrderPhotos(files){
       }
       if(cancelled())break;
       order.errors=order.errors.filter(e=>e.name!==file.name);
+      const cost=orderReference(order.receipts,'cost').value;
+      const volume=orderReference(order.receipts,'dal',.05).value;
+      if(cost!=null&&receipt.cost!=null&&cost!==receipt.cost&&volume!=null&&receipt.dal!=null&&Math.abs(volume-receipt.dal)>.05){
+        order.errors.push({name:file.name,message:'На снимке другой заказ. Откройте «Новый заказ» для его расчёта.'});
+        continue;
+      }
       order.detected+=receipt.detected;
       order.blank+=receipt.blank;
-      for(const row of receipt.rows){
-        if(photoOrder!==order)break;
-        await mergeOrderRow(order,row,prices,reread);
-      }
+      frames.push(receipt);
       order.receipts.push({cost:receipt.cost,dal:receipt.dal});
       order.hashes.add(key);
     }
     if(!cancelled()&&worker){
+      reconcileOrderFrames(frames,prices);
+      for(const frame of frames)for(const row of frame.rows){
+        if(cancelled())break;
+        await mergeOrderRow(order,row,prices,reread);
+      }
       reconcileOrderDuplicates(order,prices);
       const totals=photoTotals();
       if(totals.dal!=null&&totals.discrepancy){
@@ -5016,7 +5267,7 @@ async function readOrderPhotos(files){
         for(const row of targets){
           if(photoOrder!==order)break;
           const retry=await reread(row);
-          if(row.review&&!retry.review&&orderSkuKey(row,prices)===orderSkuKey(retry,prices)){
+          if(row.review&&!retry.review&&orderSkuKey(row,prices,true)===orderSkuKey(retry,prices)){
             Object.assign(row,retry);
           }else if(!row.review&&!retry.review&&(retry.index!==row.index||retry.qty!==row.qty)){
             row.review=true;
@@ -5029,20 +5280,44 @@ async function readOrderPhotos(files){
   }catch(e){order.message=e.message}
   finally{
     try{if(worker)await worker.terminate()}finally{
+      order.lastBatchMs=Math.round(performance.now()-started);
+      frames.length=0;
       order.pending.length=0;
       order.busy=false;
       if(photoOrder===order)refreshPhotoOrder();
     }
   }
 }
+function orderCalculationRows(rows,prices){
+  const known=new Map(),excluded=new Set(),conflicts=new Set();
+  for(const row of rows){
+    const key=orderSkuKey(row,prices);
+    if(key==null)continue;
+    const previous=known.get(key);
+    if(!previous){known.set(key,row);continue}
+    if(previous.qty!==row.qty||previous.conflict||row.conflict){
+      conflicts.add(key);
+      continue;
+    }
+    if(previous.review&&!row.review){excluded.add(previous);known.set(key,row)}
+    else excluded.add(row);
+  }
+  return rows.filter(row=>!excluded.has(row)).map(row=>
+    conflicts.has(orderSkuKey(row,prices))?{...row,qty:null,review:true}:row);
+}
+
+function orderUnitPrice(row,product){
+  return product&&(row.sellIn||orderSellIn(product.name)?1:product.price);
+}
 function photoTotals(){
   const prices=s.priceBook?.rows||[];
-  const tentative=new Set(tentativeOrderDuplicates(photoOrder.rows,prices));
+  const rows=orderCalculationRows(photoOrder.rows,prices);
+  const tentative=new Set(tentativeOrderDuplicates(rows,prices));
   let cost=0,confirmed=0,litres=0,unknown=0,review=0,recognized=0;
-  for(const r of photoOrder.rows){
-    const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0;
+  for(const r of rows){
+    const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0;
     if(!valid)unknown++;else if(!tentative.has(r)){
-      recognized++;const sum=Math.round(p.price*r.qty*100)/100;
+      recognized++;const sum=Math.round(unitPrice*r.qty*100)/100;
       cost+=sum;litres+=p.volume*r.qty;if(!r.review)confirmed+=sum;
     }
     if(r.review||!valid)review++;
@@ -5072,6 +5347,25 @@ async function updatePhotoOrderPrices(prices) {
   photoPriceRows=prices;
 }
 
+async function copyOrderDiagnostics(){
+  const prices=s.priceBook?.rows||[],totals=photoTotals();
+  const data={
+    positions:totals.recognized,review:totals.review,missing:totals.unknown,
+    detected:photoOrder.detected,duplicates:photoOrder.duplicates,repeatPhotos:photoOrder.duplicatePhotos,
+    timeMs:photoOrder.lastBatchMs,discrepancy:totals.discrepancy,dal:totals.dal,litres:totals.litres,
+    rows:photoOrder.rows.map(row=>({
+      // Diagnostics omit raw text, images, file names and the order amount.
+      product:prices[row.index]?.name,volume:prices[row.index]?.volume,qty:row.qty,sellIn:row.sellIn,
+      match:row.matchScore,skuReview:row.skuReview,qtyReview:row.qtyReview,
+      reasons:[!prices[row.index]?'no-price-match':row.skuReview?'ambiguous-sku':null,
+        row.conflict?'quantity-conflict':row.qtyReview?'uncertain-quantity':null].filter(Boolean),
+      nameConfidence:row.skuEvidence?.map(attempt=>attempt.confidence),quantityEvidence:row.qtyEvidence,
+      conflictingQty:row.conflict?.map(candidate=>candidate.qty)
+    }))
+  };
+  await navigator.clipboard.writeText(JSON.stringify(data,null,2));
+}
+
 function photoOrderUI(){
   const prices=s.priceBook?.rows||[];
   if(photoPriceRows&&photoPriceRows!==s.priceBook?.rows)for(const row of photoOrder.rows){
@@ -5089,9 +5383,9 @@ function photoOrderUI(){
     (!prices.length?'<button type="button" onclick="openOrderPriceImport()" '+locked+'>Загрузить прайс для расчёта</button>':'<small>Прайс: '+esc(s.priceBook.name||'Загружен')+' · '+prices.length+' поз.</small>')+
     (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
     snap.rows.map((r,i)=>{
-      const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0,review=r.review||!valid;
+      const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';
-      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?.name||r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':!prices.length?'Количество '+fmt(r.qty)+' · загрузите прайс':!p?'Количество '+fmt(r.qty)+' · позиция не найдена в прайсе':'В прайсе нет цены или объёма'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
+      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?p.name+(p.volume?' · '+fmt(p.volume)+' л':''):r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(unitPrice)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':!prices.length?'Количество '+fmt(r.qty)+' · загрузите прайс':!p?'Количество '+fmt(r.qty)+' · позиция не найдена в прайсе':'В прайсе нет цены или объёма'))+'</span><strong>'+(valid?fmt(Math.round(unitPrice*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
         (r.conflict?'<small>Количество на снимках: '+r.conflict.map(x=>x.qty??'—').join(' / ')+'</small>':'')+
         (review?'<small style="color:#e8b14a">Требуется проверка · '+esc(r.name||'')+'</small>'+(r.conflict||[r]).filter(x=>x.image).map(x=>'<img style="width:100%;border-radius:6px" alt="Фрагмент строки" src="'+x.image+'">').join(''):'')+
         '<details '+(r.edit?'open':'')+'><summary>'+(review?'Проверить или исправить':'Изменить')+'</summary>'+
@@ -5108,7 +5402,7 @@ function photoOrderUI(){
     (t.tentative?'<p>Возможные дубли ('+t.tentative+') ожидают проверки и исключены из суммы.</p>':'')+
     (t.discrepancy&&(t.dal==null||t.refCost==null&&orderReference(snap.receipts,'cost').conflict)?'<p>Контрольные итоги на снимках различаются. Проверьте, что это один заказ.</p>':t.discrepancy?'<p style="color:#e8b14a">Литраж отличается от итога Monolit на '+fmt(t.litres-10*t.dal)+' л. Возможно, снята часть заказа. Проверьте состав.</p>':t.dal!=null?' · Литраж совпадает':'<small>Контрольный литраж не распознан. Ввод необязателен.</small>')+
     (t.refCost!=null?' · Разница с Monolit '+fmt(t.cost-t.refCost)+' ₸':'')+
-    '<details><summary>Подробности расчёта</summary><p>Действующий прайс без акций · подтверждено '+fmt(t.confirmed)+' ₸</p><small>Дубли позиций: '+snap.duplicates+' · Повторные снимки: '+snap.duplicatePhotos+'</small></details>'+
+    '<details><summary>Подробности расчёта</summary><p>Обычные позиции по прайсу · Sell-In по 1 ₸/шт. · подтверждено '+fmt(t.confirmed)+' ₸</p><small>Дубли позиций: '+snap.duplicates+' · Повторные снимки: '+snap.duplicatePhotos+'</small><div><button onclick="copyOrderDiagnostics()">Копировать диагностику</button></div></details>'+
     '<button onclick="copyPhotoOrder()" '+(!t.complete?'disabled':'')+'>Копировать итог</button><button onclick="finishPhotoOrder()">Новый заказ</button></footer>':'')+'</section>';
 }
 function editPhotoRow(i){photoOrder.rows[i].edit=true;refreshPhotoOrder()}
@@ -5126,7 +5420,9 @@ function confirmPhotoRow(i){
 function removePhotoRow(i){if(confirm('Удалить позицию из расчёта?')){photoOrder.rows.splice(i,1);refreshPhotoOrder()}}
 function setPhotoItem(i,value){
   const row=photoOrder.rows[i],prices=s.priceBook?.rows||[];
-  row.index=Number(value);
+  const corrected=Number(value);
+  if(row.skuReview||corrected!==row.index)rememberOrderAlias(row,corrected,prices);
+  row.index=corrected;
   row.skuReview=row.index<0;
   row.review=row.skuReview||!Number.isSafeInteger(row.qty)||row.qty<=0;
   row.edit=false;
@@ -5146,7 +5442,19 @@ function setPhotoItem(i,value){
   refreshPhotoOrder();
 }
 function refreshPhotoOrder(){const el=$('photoOrder');if(el)el.outerHTML=photoOrderUI()}
-async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(photoOrder.rows.map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
+async function copyPhotoOrder(){
+  const order=photoOrder,t=photoTotals();
+  if(!t.complete)return;
+  const prices=s.priceBook.rows;
+  const lines=orderCalculationRows(order.rows,prices).map(row=>{
+    const product=prices[row.index],unitPrice=orderUnitPrice(row,product);
+    const name=product.name+(row.sellIn&&!orderSellIn(product.name)?' · Sell-In':'');
+    return name+' · '+fmt(product.volume)+' л · '+row.qty+' × '+fmt(unitPrice)+' ₸ · '+fmt(Math.round(unitPrice*row.qty*100)/100)+' ₸';
+  });
+  await navigator.clipboard.writeText(lines.concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'));
+  for(const row of order.rows)row.image='';
+  if(photoOrder===order)refreshPhotoOrder();
+}
 function finishPhotoOrder(){
   if(!confirm('Начать новый заказ? Снимки и расчёт текущего заказа будут очищены.'))return;
   closeOrderCamera();

@@ -46,16 +46,16 @@ async function testOrderSeries(){
   await run('mergeOrderRow(photoOrder,promo,seriesPrices,unchanged)');
   await run('mergeOrderRow(photoOrder,{...regular},seriesPrices,unchanged)');
   assert.equal(run('photoOrder.rows.length'),4);
-  assert.equal(run('photoTotals().cost'),18000);
+  assert.equal(run('photoTotals().cost'),13212);
   assert.equal(run('reads'),0);
   await run('mergeOrderRow(photoOrder,{...regular,qty:24},seriesPrices,unchanged)');
   assert.equal(run('reads'),2);
   assert.equal(run('photoOrder.rows[0].qty'),null);
   assert.deepEqual(json('photoOrder.rows[0].conflict.map(row=>row.qty)'),[12,24]);
-  assert.equal(run('photoTotals().cost'),13200);
+  assert.equal(run('photoTotals().cost'),8412);
   assert.equal(run('photoTotals().complete'),false);
   run('photoOrder.rows[0].qty=12;setPhotoItem(0,0)');
-  assert.equal(run('photoTotals().cost'),18000);
+  assert.equal(run('photoTotals().cost'),13212);
   assert.deepEqual(json("orderReference([{cost:5800},{cost:5800},{cost:null}],'cost')"),{value:5800,conflict:false});
   assert.deepEqual(json("orderReference([{cost:5800},{cost:6400}],'cost')"),{value:null,conflict:true});
   run('photoOrder=newPhotoOrder()');
@@ -67,7 +67,15 @@ async function testOrderSeries(){
   await run('mergeOrderRow(photoOrder,{...regular},seriesPrices,unchanged)');
   assert.equal(run('photoTotals().cost'),4800);
   assert.equal(run('photoOrder.duplicates'),0);
+  run('photoOrder.rows.push({...regular})');
+  assert.equal(run('photoTotals().cost'),4800);
+  run('photoOrder.rows.push({...regular,qty:24})');
+  assert.equal(run('photoTotals().cost'),0);
+  assert.equal(run('photoTotals().complete'),false);
+
   assert.equal(run("orderMatch('Flash Ultra бан. 0.43 Sell-In',seriesPrices).sellIn"),true);
+  assert.equal(run("orderUnitPrice({sellIn:false},{name:'Sell-In Flash Ultra',price:400})"),1);
+  assert.equal(run("orderUnitPrice({sellIn:false},{name:'Flash Ultra',price:400})"),400);
   console.log('PASS Monolit SKU deduplication, Sell-In, quantity rechecks, control totals and new orders');
 }
 
@@ -92,4 +100,36 @@ async function testOrderCatalogue(){
   assert.equal(run('photoTotals().review'),0);
   console.log('PASS catalogue packaging, Zatecky variants and automatic pricing after import');
 }
-testOrderSeries().then(testOrderCatalogue).catch(error=>{console.error(error);process.exitCode=1});
+function testOrderOverlapAndLearning(){
+  run(`var framePrices=[
+    {name:'Holsten Pilsener',volume:.43,unit:'бан.'},
+    {name:'Holsten Pilsener',volume:.5,unit:'бут.'},
+    {name:'Pepsi ПЭТ',volume:2.5},
+    {name:'7UP ПЭТ',volume:2}
+  ];
+  var frameA={cost:5800,dal:3,rows:[
+    {index:0,name:'Хольстен Пилзнер бан. 0.43',qty:12},
+    {index:1},{index:2},{index:3}
+  ]};
+  var frameB={cost:5800,dal:3,rows:[
+    {index:-1,name:'Хольстен Пилзнер бан. 0.45',qty:24,skuReview:true,qtyReview:false},
+    {index:1},{index:2},{index:3}
+  ]};`);
+  assert.equal(run('orderOverlapRows(frameA,frameB,framePrices).length'),1);
+  assert.equal(run('orderOverlapRows(frameB,frameA,framePrices).length'),1);
+  assert.equal(run('orderOverlapRows(frameA,{...frameB,cost:5900},framePrices).length'),0);
+  run('reconcileOrderFrames([frameB,frameA],framePrices)');
+  assert.equal(run('frameB.rows[0].index'),0);
+  assert.equal(run('frameB.rows[0].qty'),24);
+  run(`var corrected={name:'Хольстен Пилзнер бан. 0.43 примечание',image:'volatile',qty:24};
+    var revisedPrice={...framePrices[0],price:777};
+    rememberOrderAlias(corrected,0,framePrices);
+    orderAliases=undefined;`);
+  assert.equal(run('orderMatch(corrected.name,[framePrices[1],revisedPrice]).index'),1);
+  assert.equal(run('orderAliasMap().size'),1);
+  assert.equal(run("localStorage.getItem(orderAliasStorage).includes('volatile')"),false);
+  assert.equal(run('orderMatch(corrected.name,[framePrices[1]]).index'),-1);
+  assert.equal(run("orderMatch(corrected.name+' Sell-In',[framePrices[1]]).index"),-1);
+  console.log('PASS overlapping OCR frames and local aliases validated against the current catalogue');
+}
+testOrderSeries().then(testOrderCatalogue).then(testOrderOverlapAndLearning).catch(error=>{console.error(error);process.exitCode=1});

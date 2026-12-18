@@ -91,9 +91,7 @@ function stockUI() {
     "<details " +
     (report ? "" : "open") +
     '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSettingsUI() + stockSummary() +
-    stockExclusionEditor() +
-    excludedStockUI() +
+    stockSummary() +
     stockChanges() +
     '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
     esc(stockQuery) +
@@ -509,9 +507,7 @@ function refreshStock() {
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
   $("stocksummary").innerHTML =
-    stockSettingsUI() + stockSummary() +
-    stockExclusionEditor() +
-    excludedStockUI() +
+    stockSummary() +
     stockChanges();
   $("stockresults").innerHTML = stockResults();
 }

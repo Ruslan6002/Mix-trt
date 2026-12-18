@@ -13,32 +13,39 @@ function kpiGoalSelect(cat,value) {
 
 function kpiProjectionUI() {
   const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
-  if(!p) return '<section><h3>Прогноз KPI</h3><p>Ожидается датированная детализация текущего месяца.</p><button onclick="go(6)">Загрузить отчёт</button></section>';
-  const cards=p.items.map(x=>{
-    const goals=[90,100,120].map(v=>'<button aria-pressed="'+(v===x.goal)+'" class="'+(v===x.goal?'selected':'')+'" onclick="kpiGoalSelect(\''+x.cat+'\','+v+')">'+v+'%</button>').join('');
-    return '<article class="task forecast-card"><div class="stocktop"><h3>'+(x.cat==='CSD'?'CSD / Pepsi':x.cat)+'</h3><b>'+forecastPct(x.now)+'</b></div>'+
-      '<small>Цель '+forecastPct(x.goal)+'</small><div class="stockchips">'+goals+'</div>'+
-      '<div class="grid"><div><small>После вывоза</small><h3>'+forecastPct(x.next)+'</h3></div><div><small>Конец месяца</small><h3>'+forecastPct(x.end)+'</h3></div></div>'+
-      '<p>'+forecastLit(x.fact)+' из '+forecastLit(x.plan)+' · '+signedChange(x.deltaLit,'л')+'</p>'+
-      '<details><summary>Темп, заявки и сценарии</summary>'+reconciliationUI(x.reconciliation)+'<p>Заявки сегодня · '+(x.hasToday?forecastLit(x.todayLit):'Нет отчёта')+
-      '<br>Ожидаемый вывоз завтра · '+forecastLit(x.tomorrowLit)+'<br>Ожидается в этом месяце · '+forecastLit(x.pending)+' (Sell-in '+forecastLit(x.sellin)+')'+
-      '<br>Предположительно учтено · '+forecastLit(x.uncertain)+'<br>Вывоз подтверждён · '+forecastLit(x.confirmed)+' · отменено '+forecastLit(x.cancelled)+' · требует сверки '+forecastLit(x.disputed)+'</p><p>До цели от факта · '+forecastLit(x.leftFromFact)+'<br>С учётом ожидаемого · '+forecastLit(x.left)+
-      '<br>Достоверность · '+esc(x.confidence)+'<br>Изменение темпа (3 против 10 рабочих дней) · '+signedChange(x.trend,'л/день')+'<br>Темп итоговых заявок · '+forecastLit(x.orderRate)+'<br>Актуальный темп · '+forecastLit(x.rate)+'/раб. день<br>Нужно в день для новых заявок · '+(x.days===0 && x.left>0?'Рабочие дни закончились':forecastLit(x.need))+'</p><p>Среднее с начала месяца · '+forecastLit(x.pace.monthToDate)+'<br>Последние 3 / 5 / 10 рабочих дней · '+[x.pace.last3,x.pace.last5,x.pace.last10].map(forecastLit).join(' / ')+'</p>'+
-      (x.end===null?'<p>Недостаточно данных для прогноза закрытия.</p>':'<p>Консервативный · '+forecastPct(x.low)+'<br>Наиболее вероятный · '+forecastPct(x.end)+'<br>Оптимистичный · '+forecastPct(x.high)+'<br>К цели · '+signedChange(x.variance,'л')+'</p>')+
-      '<label>Своя цель, %<input type="number" min="0" max="300" value="'+x.goal+'" onchange="if(this.value)kpiGoalSelect(\''+x.cat+'\',this.value)"></label>'+
-      categoryUnitsUI(x.cat,x.left??0,x.days)+'</details></article>';
-  });
-  return '<section><h3>Прогноз KPI</h3><small>Факт на '+p.asOf+' · рабочих дней для новых заявок '+p.days+'</small>'+cards.join('')+
-    '<details><summary>Сравнение детализаций</summary>'+kpiComparisonUI(p)+'</details>'+
-    '<details><summary>Как рассчитан прогноз</summary><p>Даты вывоза и отражения задаются в настройках. Заявка исключается из ожидаемых, когда её расчётная дата отражения достигнута в загруженной детализации. Спорные отчёты можно уточнить в истории Monolit.</p>'+
-    '<p>Заявки относятся к месяцу вывоза. В прогноз после завтрашнего вывоза входят ожидаемые заявки этого месяца со сроком до завтра. Sell-in входит в объём один раз.</p>'+
-    '<p>При наличии трёх проверочных интервалов выбирается наименьшая суммарная абсолютная ошибка последовательных прогнозов между общим средним, пятидневным средним и медианой окон. При короткой истории темп — медиана доступных средних по всем интервалам и окнам в 3, 5 и 10 рабочих дней. При трёх итоговых Monolit за последние 14 дней темп усредняется с медианой до пяти последних итоговых заявок. При трёх проверочных интервалах доля Monolit подбирается по наименьшей ошибке на предшествующих данных. До этого используются равные веса. Заявки за сегодня вычитаются из оставшейся возможности сегодняшнего дня. Разброс — медианное абсолютное отклонение интервальных темпов. Это расчётные сценарии без оценки вероятности. Для новых заявок остаются рабочие дни без итогового Monolit, если вывоз успевает до конца месяца.</p></details>'+
-    '<details><summary>История прогнозов</summary>'+forecastHistoryUI()+'<button onclick="saveForecast()">Сохранить прогноз</button></details></section>';
+  return '<section class="kpi-overview"><h2>KPI</h2>'+(p?'<small>Факт на '+esc(p.asOf)+'</small>':'<p>Загрузите детализацию текущего месяца для прогноза.</p>')+
+    ['BEER','CSD','Flash','Lipton'].map(cat=>{
+      const x=p?.items.find(row=>row.cat===cat),goal=x?.goal??goalFor(cat);
+      const value=x??{};
+      const line=(name,text)=>'<div><dt>'+name+'</dt><dd>'+text+'</dd></div>';
+      const increase=x&&Number.isFinite(x.need)&&Number.isFinite(x.rate)?Math.max(0,x.need-x.rate):null;
+      const advice=x?.left===0?'Цель закрыта':x?.days===0?'Рабочие дни закончились':
+        increase===null?'Недостаточно данных для оценки темпа':
+        increase>0?'Добавьте '+forecastLit(increase)+' в рабочий день':'Текущего темпа достаточно';
+      return '<article class="simple-kpi"><header><b>'+cat+'</b><button class="goal-button" data-category="'+cat+'" onclick="openKpiGoal(this.dataset.category)">Цель '+forecastPct(goal)+'</button></header>'+
+        '<strong>'+forecastPct(value.now)+'</strong><p>'+forecastLit(value.fact)+' / '+forecastLit(value.plan)+'</p><dl>'+
+        line('Прогноз месяца',forecastPct(value.end))+line('До цели с учётом отгрузок',forecastLit(value.left))+
+        line('Нужно в день',forecastLit(value.need))+line('Текущий темп',forecastLit(value.rate))+
+        line('Вывоз завтра',forecastLit(value.tomorrowLit))+line('Рабочие дни',value.days==null?'—':fmt(value.days))+
+        '</dl><p class="kpi-advice">'+advice+'</p></article>';
+    }).join('')+'</section>';
 }
 
-function kpiComparisonUI(p){
-  if(!p?.previousDate) return '<p>Нет предыдущей датированной детализации за этот месяц.</p>';
-  return '<p>'+esc(p.previousDate)+' → '+esc(p.asOf)+'</p>'+p.items.map(x=>'<p><b>'+x.cat+'</b> · '+forecastLit(x.previousFact)+' → '+forecastLit(x.fact)+' ('+signedChange(x.deltaLit,'л')+')<br>'+forecastPct(x.previousPct)+' → '+forecastPct(x.now)+' ('+signedChange(x.deltaPP,'п.п.')+')</p>').join('');
+function openKpiGoal(cat) {
+  const form=document.createElement('dialog');
+  form.className='goal-dialog';
+  form.innerHTML='<form method="dialog"><label>Цель '+esc(cat)+', %<input type="number" min="0" max="300" step="any" required value="'+goalFor(cat)+'"></label><div class="stockchips"><button type="button">Отмена</button><button type="submit">Сохранить</button></div></form>';
+  const input=form.querySelector('input');
+  form.querySelector('[type=button]').onclick=()=>form.close();
+  form.querySelector('form').onsubmit=event=>{
+    event.preventDefault();
+    if(!input.reportValidity())return;
+    form.close();
+    kpiGoalSelect(cat,input.value);
+  };
+  form.addEventListener('close',()=>form.remove(),{once:true});
+  document.body.append(form);
+  form.showModal();
 }
 
 function goalFor(name) {
@@ -161,96 +168,7 @@ function kpiProjection(state,today,route,horizon) {
       next:pct(fact+pendingSum(eligible)),afterPending:baseline,left,leftFromFact:target===null?null:Math.max(0,target-fact),
       days,rate,pace,orderRate,orderWeight:blend.weight,orderTrials:blend.trials,trend,confidence,reconciliation,need:requiredDailyVolume(target,fact,pending,days),
       end:monthLit===null?null:pct(monthLit),monthLit,
-      low:estimable?pct(baseline+future(rate-pace.spread)):null,
-      high:estimable?pct(baseline+future(rate+pace.spread)):null,
       uncertain,disputed,cancelled,confirmed,sellin:sum(pendingOrders,true),samples:samples.length,variance:monthLit!==null&&target!==null?monthLit-target:null}];
   });
   return {asOf,previousDate,today,tomorrow,endDate,workDates,days:available,items};
-}
-
-function updateKpi() {
-  s.kpi.forEach((k, i) => {
-    k.fact = Math.max(0, +$("f" + i).value);
-    k.plan = Math.max(0, +$("p" + i).value);
-  });
-  save();
-  render();
-}
-
-function setCategorySku(category, id) {
-  if (!s.kpi.some((k) => k.name === category)) return;
-  if (
-    id &&
-    !currentStock().some(
-      (r) =>
-        r.cat.toLowerCase() === category.toLowerCase() && stockKey(r) === id,
-    )
-  )
-    return;
-  if (commitState({ ...s, categorySku: { ...s.categorySku, [category]: id } }))
-    render();
-}
-
-function categoryUnits(category, litres, days) {
-  const row = currentStock().find(
-    (r) => stockKey(r) === s.categorySku?.[category],
-  );
-  if (!row || !(row.volume > 0) || !(row.pack > 0) || !(days > 0)) return null;
-  const units = Math.ceil(Math.max(0, litres) / days / row.volume - 1e-9);
-  return {
-    units,
-    packs: Math.ceil(units / row.pack),
-    pack: row.pack,
-    volume: row.volume,
-    name: row.name,
-  };
-}
-
-function categoryUnitsUI(category, left, days) {
-  const rows = currentStock().filter(
-      (r) => r.cat.toLowerCase() === category.toLowerCase() && r.volume > 0,
-    ),
-    value = s.categorySku?.[category] || "",
-    x = categoryUnits(category, left, days);
-  return (
-    "<details><summary>Штуки и упаковки в день</summary><label>SKU для расчёта " +
-    esc(category) +
-    '</label><select onchange="setCategorySku(' +
-    esc(JSON.stringify(category)) +
-    ',this.value)"><option value="">Выберите товар со склада</option>' +
-    rows
-      .map(
-        (r) =>
-          '<option value="' +
-          esc(stockKey(r)) +
-          '" ' +
-          (stockKey(r) === value ? "selected" : "") +
-          ">" +
-          esc(r.name) +
-          "</option>",
-      )
-      .join("") +
-    "</select>" +
-    (x
-      ? "<p>" +
-        x.units +
-        " шт. · " +
-        x.packs +
-        " полных уп. по " +
-        x.pack +
-        " шт. в день · " +
-        fmt(x.volume) +
-        " л/шт.</p>"
-      : "<small>Укажите доступный SKU и рабочие дни для точного перевода литров в штуки и упаковки.</small>") +
-    (value ? '<label>Симулятор · упаковки<input type="number" min="0" step="1" data-category="'+esc(category)+'" oninput="simulatePacks(this)"></label><output></output>' : '') +
-    "</details>"
-  );
-}
-
-function simulatePacks(input) {
-  const category=input.dataset.category, row=currentStock().find(r=>stockKey(r)===s.categorySku?.[category]);
-  const k=s.detail?.kpi.find(k=>k.name===category), count=input.valueAsNumber;
-  const litres=row?.pack*row?.volume*count;
-  input.parentElement.nextElementSibling.textContent=Number.isInteger(count)&&count>=0&&row?.pack>0&&row?.volume>0 ?
-    fmt(litres)+' л'+(k?.plan?' · факт с условной продажей '+fmt(100*(k.fact+litres)/k.plan)+'%':'') : '';
 }

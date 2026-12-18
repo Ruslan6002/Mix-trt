@@ -132,33 +132,6 @@ function reconciliationUI(r) {
     (r.within?'В пределах допуска. Совпадение агрегатов не подтверждает отдельную отгрузку.':'Проверьте сроки вывоза, возвраты и статус учёта.')+'</p>';
 }
 
-function monoForecast(){
-  const p=currentProjection(new Date().toLocaleDateString('sv-SE'));
-  return (p?.items||[]).map(x=>({cat:x.cat,goal:x.goal,a:x.now,b:x.next,c:x.next,left:x.left,plan:x.plan,uncertain:x.uncertain}));
-}
-
-function monoSummary() {
-  let f = monoForecast();
-  return (
-    "<section><h3>Прогноз KPI</h3>" +
-    (f.length
-      ? f
-          .map(
-            (x) =>
-              "<div>" +
-              esc(x.cat) +
-              " · <b>" +
-              fmt(x.c) +
-              "%</b> · " +
-              fmt(x.c - x.a) +
-              " п.п.</div>",
-          )
-          .join("")
-      : "<small>Загрузите детализацию и подтвердите её дату.</small>") +
-    '<p><button onclick="go(2)">Открыть прогноз</button></p></section>'
-  );
-}
-
 function savePartialShipment(button) {
   const day=button.dataset.day,cat=kpiCategory(button.dataset.cat),report=s.monolit?.[day];
   if(!report||!cat)return;
@@ -188,20 +161,24 @@ function setMonoStage(day,final) {
 
 function monoUI() {
   const reports=Object.values(s.monolit||{}).sort((a,b)=>b.date.localeCompare(a.date));
-  return '<section><h3>Отчёты Monolit</h3><small>Литры с учётом Sell-in. Учёт в детализации можно уточнить для отдельного отчёта.</small>'+
+  return '<section><h2>Monolit</h2>'+
     (reports.length ? reports.map(r => {
       const day=r.date,status=s.shipmentStatus?.[day]||'unknown';
-      return '<details><summary>'+day+' · '+fmt(r.total)+' ₸</summary>'+
+      const label=s.monoIncluded?.[day]?'Учтён':({cancelled:'Отменён',shippedNotIncluded:'Отгружен',notIncluded:'Не учтён'})[status]||(r.stage==='final'?'Итоговый':'Промежуточный');
+      return '<details><summary>'+day+' · '+forecastLit(r.rows.reduce((n,row)=>n+row.lit,0))+' · '+label+'</summary>'+
         '<label><input type="checkbox" '+(r.stage==='final'?'checked':'')+' onchange="setMonoStage(\''+day+'\',this.checked)"> Итоговый отчёт дня</label>' +
         partialShipmentUI(r)+(r.review?'<p>Объём изменился. Проверьте статус учёта отгрузки.</p>':'')+
-        (r.versions||[]).map(v=>'<small>'+esc(v.at)+' · '+(v.stage==='final'?'итоговый':'промежуточный')+' · строк '+fmt(v.rows)+' · '+fmt(v.total)+' ₸</small>').join('')+
         ['BEER','Flash','CSD','Lipton','Прочее'].map(cat=>'<p>'+cat+' · '+forecastLit(salesVolume(r,cat))+'</p>').join('')+
         '<p>В том числе Sell-in · '+forecastLit(r.rows.reduce((n,x)=>n+(x.promo?x.lit:0),0))+'</p>'+
         '<label><input type="checkbox" style="width:auto" '+(s.monoIncluded?.[day]?'checked':'')+' onchange="setMonoIncluded(\''+day+'\',this.checked)"> Уже учтён в факте KPI</label>'+
         '<label>Учёт заявки<select onchange="setShipmentStatus(\''+day+'\',this.value)">'+
         [['unknown','По датам отчётов'],['notIncluded','Точно ещё не учтена'],['shippedNotIncluded','Отгружена и ещё не учтена'],['cancelled','Заявка отменена']].map(([v,label])=>'<option value="'+v+'" '+(status===v?'selected':'')+'>'+label+'</option>').join('')+
         '</select></label></details>';
-    }).join('') : '<p>Пока нет загруженных отчётов.</p>')+'</section>';
+    }).join('') : '<p>Пока нет загруженных отчётов.</p>')+'</section><section><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)fillMonolitReconciliation(this.lastElementChild)"><summary>Сверка с KPI</summary><div></div></details></section>';
+}
+function fillMonolitReconciliation(el) {
+  const items=currentProjection(new Date().toLocaleDateString('sv-SE'))?.items||[];
+  el.innerHTML=items.map(x=>'<b>'+x.cat+'</b>'+reconciliationUI(x.reconciliation)).join('')||'<p>Нет данных для сверки.</p>';
 }
 
 function partialShipmentUI(report) {

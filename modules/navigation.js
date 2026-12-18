@@ -26,12 +26,6 @@ function shortcut(i, label) {
   );
 }
 
-function manualKpiUI() {
-  return '<details><summary>Ручной ввод KPI</summary>' + s.kpi.map((k,i) =>
-    '<label>'+esc(k.name)+' · факт / план, л</label><div class="grid"><input type="number" min="0" id="f'+i+'" value="'+k.fact+'"><input type="number" min="0" id="p'+i+'" value="'+k.plan+'"></div>').join('') +
-    '<button onclick="updateKpi()">Сохранить</button></details>';
-}
-
 function compactHomeUI() {
   const today = new Date().toLocaleDateString('sv-SE');
   const projection = currentProjection(today);
@@ -42,12 +36,12 @@ function compactHomeUI() {
     const k = s.kpi.find(k => k.name === cat);
     const fact = valid ? s.detail.kpi.find(k => k.name===cat) : k;
     const current = fact?.plan ? 100*fact.fact/fact.plan : null;
-    const older = valid && s.detailPrevious?.period===s.detail.period && s.detailPrevious.kpi?.find(k => k.name===cat);
-    const delta = current!=null && older?.plan ? current-100*older.fact/older.plan : null;
-    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
+    return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><strong>'+percent(current)+'</strong><footer>Прогноз <b>'+percent(item?.end)+'</b></footer></article>';
   }).join('');
-  const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+""+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><div class="sales-kpis">'+cards+'</div>'+
+    '<section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])">'+
+    '<p id="salesImportStatus" role="status"></p><div id="noticeList"></div>'+freshnessUI()+'</section>';
+
 }
 
 function render() {
@@ -80,7 +74,7 @@ function render() {
   } else if (tab === 11) {
     h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+photoOrderUI()+priceCalcUI();
   } else if (tab === 12) {
-    h = '<div class="pagehead">FIT</div><button onclick="go(9)">← Инструменты</button>'+salesFitGuideUI();
+    h = currentFitUI();
   } else if (tab === 9) {
     h =
       '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
@@ -89,7 +83,7 @@ function render() {
   } else if (tab === 16) {
     h = debtUI();
   } else if (tab === 14) {
-    h=iosSettingsUI();setTimeout(checkPWA,0);
+    h=iosSettingsUI()+'<details><summary>Прогноз KPI</summary>'+forecastControls()+'</details><details><summary>Настройки склада</summary>'+stockSettingsUI()+'</details>';setTimeout(checkPWA,0);
   } else if (tab === 15) {
     h=dataToolsUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
@@ -131,7 +125,7 @@ function render() {
   } else if (tab === 8) {
     h = chatUI();
   } else if (tab === 7) {
-    h = kpiProjectionUI() + chartUI() + '<section><p id="detailstatus" role="status"></p>'+manualKpiUI()+'</section>'+reportHistoryUI()+'<button onclick="undoImport()">Отменить последний импорт</button>';
+    h = kpiProjectionUI()+chartUI()+'<section><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=forecastAccuracyUI()"><summary>Точность прогноза</summary><div></div></details></section>';
   } else if (tab === 4) {
     h = stockUI();
   } else if (tab === 6) {

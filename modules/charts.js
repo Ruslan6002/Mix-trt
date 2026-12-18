@@ -41,8 +41,8 @@ function buildChartUI(today) {
     (goalLit!==null && work.length ? path('M34 '+y(0)+' '+goalPath,'#ae7918','2 4') : '')+
     (p && p.days>0?path(anchor+' L302 '+y(Math.max(p.afterPending,p.plan*p.goal/100)),'#bf672c','4 3'):'')+path(line,'#29886e')+(p?.next!=null && proj.tomorrow.startsWith(month)?path(anchor+' L'+x(proj.tomorrow)+' '+y(p.next*p.plan/100),'#9376ce','2 3'):'')+
     (p?.monthLit!=null?path(anchor+' L302 '+y(p.monthLit),'#4385c0','7 4'):'')+observed+'</svg>'+
-    '<small>Зелёный — факт · золотой — первоначальная цель по рабочим дням · оранжевый — текущая траектория к цели · фиолетовый — вывоз · синий — закрытие месяца</small><p id="chartPoint" role="status">Нажмите на дату на графике</p>':'<p>Нет снимков KPI за этот месяц.</p>';
-  return '<section id="kpiCharts">'+header+chart+'<details><summary>Ежедневные продажи и заявки</summary>'+dailySalesChart(month,cat,points,p)+'</details></section>';
+    '<small>Факт · цель · вывоз · прогноз</small><p id="chartPoint" role="status">Нажмите на дату на графике</p>':'<p>Нет снимков KPI за этот месяц.</p>';
+  return '<section id="kpiCharts">'+header+chart+'<details><summary>Дневной план</summary>'+dailySalesChart(month,cat,points,p)+'</details></section>';
 }
 
 function dailySalesChart(month,cat,points,p) {
@@ -79,7 +79,7 @@ function dailySalesChart(month,cat,points,p) {
     previousDay=day; return path;
   }).join(' ');
   return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(originalRate,'#596777')+line(p?.rate,'#8c6bc4')+'<path fill="none" stroke="#be8220" stroke-width="2.5" d="'+steps+'"/>'+hitAreas+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
-    '<small>Зелёный — прирост между снимками · синий — заявки · серый — первоначальный план · фиолетовый — темп факта · золотой — необходимый темп</small>'+
+    '<small>Прирост · заявки · план · темп</small>'+
     (p?'<p>Средний темп '+forecastLit(p.rate)+' · необходимый '+forecastLit(p.need)+' за рабочий день.</p>':'')+
     '<details><summary>Данные по датам</summary>'+data.map(r=>'<details id="plan-'+r.day+'"><summary>'+r.day+'</summary><p>'+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>'+planDayDetails(plans.get(r.day),r.from && monoDay(r.from,1)===r.day?r.actual:null)+'</details>').join('')+'</details>';
 }

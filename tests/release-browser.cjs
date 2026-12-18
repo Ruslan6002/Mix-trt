@@ -34,49 +34,16 @@ const server=http.createServer((req,res)=>{
     await p.waitForFunction(version=>APP_VERSION===version,require("../package.json").version);
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
-    await p.reload();await p.click('nav button[onclick="go(10)"]');
-    const row=i=>p.locator('[data-route-index="'+i+'"]');
-    await row(0).locator('.route-note-toggle').click();
-    await row(0).locator('textarea').fill("Заметка");
-    await p.waitForFunction(()=>Object.values(s.routeNotes||{}).includes("Заметка"));
-    assert.equal(await p.evaluate(()=>!!s.activeVisit),false);
-    await row(2).locator('.route-open').click();
-    await p.waitForSelector('.visit-finish');
-    const started=await p.evaluate(()=>s.activeVisit.startedAt);
-    assert.equal(await p.locator('#visitClock').count(),0);
-    await p.reload();assert.equal(await p.evaluate(()=>s.activeVisit.startedAt),started);
-    await p.locator('.visit-finish').click();
-    const trip=await p.evaluate(()=>s.travelStarted);assert.ok(trip);
-    await row(2).locator('.route-open').click();assert.equal(await p.evaluate(()=>s.travelStarted),trip);
-    await p.locator('.route-back').click();await row(0).locator('.route-open').click();
-    assert.equal(await p.evaluate(()=>s.travelHistory.length),1);
-    await p.locator('.route-back').click();await row(1).locator('.route-open').click();
-    assert.equal(await p.locator('#visitConflict [data-choice]').count(),3);
-    await p.locator('[data-choice=continue]').click();
-    await p.locator('.route-back').click();await row(1).locator('.route-open').click();
-    await p.locator('[data-choice=now]').click();await p.locator('.visit-finish').click();
-    assert.equal(await p.evaluate(()=>s.visitHistory.length),3);
-    assert.equal(await p.evaluate(()=>!!(s.activeVisit||s.travelStarted)),false);
-    await p.evaluate(()=>{const day=routeDate();s.routes[day].push({name:"Тест Г"},{name:"Тест Д"});save();render()});
-    await row(3).locator('.route-open').click();await p.locator('.route-back').click();
-    await row(4).locator('.route-open').click();await p.locator('[data-choice=edit]').click();
-    await p.evaluate(()=>{const date=new Date();document.getElementById("visitCorrectEnd").value=new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,-1)});
-    await p.locator('#applyVisitEnd').click();
-    await p.waitForFunction(()=>s.activeVisit && outletLabel(s.activeVisit.key)==="Тест Д");
-    await p.locator('.visit-stop').click();
-    assert.equal(await p.evaluate(()=>!!(s.activeVisit||s.travelStarted)),false);
-    assert.equal(await p.evaluate(()=>s.visitHistory.length),5);
-    await p.evaluate(()=>{const day=routeDate();s.routes[day].push({name:"Тест Е"},{name:"Тест Ж"});save();render()});
-    await row(5).locator('.route-open').click();await p.locator('.visit-finish').click();
-    await p.locator('.visit-stop').click();
-    assert.equal(await p.evaluate(()=>s.visitHistory.length),6);
-    assert.equal(await p.evaluate(()=>!!s.travelStarted),false);
-    for (const tab of [0,1,2,3,4,6,7,8,9,10,11,12]){
+    await p.reload();
+    assert.equal(await p.locator('nav button').count(),4);
+    assert.equal(await p.locator('nav button[onclick="go(10)"]').count(),0);
+    assert.equal(await p.evaluate(()=>Object.values(s.routes).some(rows=>rows.length===3)),true);
+    for (const tab of [0,1,2,3,4,6,7,8,9,11,12]){
       await p.evaluate(i=>go(i),tab);
       assert.ok((await p.locator('#view').innerText()).trim());
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'tab '+tab);
     }
     assert.deepEqual(errors,[]);
-    console.log("PASS production PWA upgrade and offline restart, 12 screens, note persistence, automatic visits, conflict, hidden clock, travel and unordered final stop");
+    console.log("PASS production PWA upgrade and offline restart, 11 screens, preserved data and removed route navigation");
   }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

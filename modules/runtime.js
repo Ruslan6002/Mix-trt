@@ -3692,6 +3692,7 @@ function morningCard(row,fit,day) {
 // navigation.js
 
 function go(i) {
+  if(i===10)i=0;
   if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
   rememberView();
   tab = i;
@@ -3701,9 +3702,7 @@ function go(i) {
 function ico(i) {
   return (
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    (i === 10
-      ? '<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/>'
-      : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
+    (i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
     "</svg>"
   );
 }
@@ -3740,7 +3739,7 @@ function compactHomeUI() {
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><small>Цель '+goalFor(cat)+'%</small><strong>'+percent(current)+'</strong><span>'+ (delta==null?'Нет истории':(delta>0?'+':'')+fmt(delta)+' п.п.')+'</span><footer>Завтра <b>'+percent(item?.next)+'</b><br>Конец месяца <b>'+percent(item?.end)+'</b><br>Нужно в день <b>'+forecastLit(item?.need)+'</b></footer></article>';
   }).join('');
   const stamp = valid ? s.detail.dataAsOf || "Дата неизвестна" : 'Ожидается отчёт за '+today.slice(0,7);
-  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div><button onclick="homeRoute()">Маршрут сегодня · '+routeRows(today).length+' ТТ →</button>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
+  return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><section class="sales-today"><div>Детализация <b>'+esc(stamp)+'</b></div><div>Склад <b>'+esc(s.stockReport?(s.stockReport.sourceDate||'Дата неизвестна'):'Нет отчёта')+'</b></div>'+freshnessUI()+'</section><div class="sales-kpis">'+cards+'</div><section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"><p id="salesImportStatus" role="status"></p><details class="home-fold"><summary>Изменения FIT</summary><div class="fold-body">'+fitChangeSummaryUI()+'</div></details><details class="home-fold"><summary>Другие способы импорта</summary><div class="fold-body">'+shortcut(6,'Файлы и буфер обмена')+'</div></details><div id="noticeList"></div></section>';
 }
 
 function render() {
@@ -3748,11 +3747,11 @@ function render() {
   if(tab!==11)closeOrderCamera();
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 10, 7, 12, 9]
+  $("nav").innerHTML = [0, 7, 12, 9]
     .map(
       (i) =>
         '<button class="' +
-        (tab === i || (i === 9 && ![0, 10, 7, 12].includes(tab))
+        (tab === i || (i === 9 && ![0, 7, 12].includes(tab))
           ? "active"
           : "") +
         '" onclick="go(' +
@@ -3834,8 +3833,6 @@ function render() {
     h = reportHistoryUI()+monthArchiveUI()+closeMonthUI()+
       '<section><details open><summary>Сохранить исходные документы</summary><label>Тип документа</label><select id="doctype"><option>Детализация KPI</option><option>Складские остатки</option><option>Клиентская база</option><option>Дневные продажи</option><option>Накладные</option></select><input type="file" id="docfile" multiple accept=".xlsx,.xls,.csv,.pdf,.txt,.html,.htm,image/*"><textarea id="pastezone" placeholder="Нажми сюда и выбери Вставить или Ctrl+V" onpaste="pasteDocs(event)" ondragover="event.preventDefault()" ondrop="dropDocs(event)"></textarea><button onclick="readClipboard()">Вставить из буфера</button> <button onclick="uploadDocs()">Сохранить файлы</button><button onclick="if($(\'docfile\').files[0])importSelected($(\'docfile\').files[0])">Распознать выбранный отчёт</button><p id="docstatus"></p><small>Файлы сохраняются на устройстве. Анализ складского PDF доступен в разделе Склад. Анализ KPI доступен в разделе Детализация.</small></details></section><section id="doclist">Загрузка списка…</section>';
     setTimeout(listDocs, 0);
-  } else if (tab === 10) {
-    h = routeUI();
   } else if (tab === 3) {
     h =
       clientEditIndex !== null && s.clients[clientEditIndex]
@@ -3888,9 +3885,6 @@ function render() {
   bindLabels();
   restoreView();
   bindHomeAccordion();
-  updateRouteClock();
-  syncRouteGeo();
-  syncRouteClock();
   priceCalcTotals();
   priceBookSearch('');
 }
@@ -3917,9 +3911,7 @@ function viewScope() {
   return (
     String(tab) +
     "|" +
-    (tab === 10
-      ? routeDate() + "|" + (routePoint?.key || "")
-      : tab === 3 && clientEditIndex != null
+    (tab === 3 && clientEditIndex != null
         ? routeKey({
             name: s.clients[clientEditIndex]?.a,
             address: s.clients[clientEditIndex]?.b,
@@ -4022,9 +4014,6 @@ function bindHomeAccordion(){
 // notifications.js
 function notificationPrefs() {
   return {
-    visit10: false,
-    visit13: false,
-    travel: false,
     tasks: true,
     detail: true,
     stock: true,
@@ -4036,19 +4025,7 @@ function notificationPrefs() {
 function notices(now = Date.now()) {
   const p = notificationPrefs(),
     today = new Date(now).toLocaleDateString("sv-SE"),
-    timer = timerState(now),
     items = [];
-  if (p.visit10 && timer.visit && timer.sec >= 600)
-    items.push("Визит длится более 10 минут");
-  if (p.visit13 && timer.visit && timer.sec >= 780)
-    items.push("Визит длится более 13 минут");
-  if (
-    p.travel &&
-    timer.active &&
-    !timer.visit &&
-    timer.sec >= (s.travelLimit || 15) * 60
-  )
-    items.push("Длительный переезд");
   if (p.tasks && s.tasks.some((t) => !t.done && t.due && t.due <= today))
     items.push("Есть незавершённые задачи со сроком сегодня или раньше");
 
@@ -4079,7 +4056,7 @@ function setReportLimit(key,value) {
 function updateNotices() {
   const el=$('noticeList'); if(!el)return;
   const now=new Date(),day=now.toLocaleDateString('sv-SE');
-  const active=timeAnomalies(s,now.getTime());
+  const active=[];
   for(const r of reportHealth(s)) if(['Устаревший','Ошибка','Отсутствует'].includes(r.status))
     active.push({id:'report/'+r.key,category:r.name,subject:r.date||r.name,description:r.status,action:'Проверьте дату исходного отчёта и загрузите свежую версию',level:'Требует внимания'});
   for(const msg of notices()) active.push({id:'notice/'+msg,category:'Напоминание',subject:day,description:msg,action:'Откройте связанный раздел',level:'Информация'});
@@ -4099,7 +4076,7 @@ function updateNotices() {
     if(!old || !row || (old.criterionHeaders && row.criterionHeaders && !contentSame(old.criterionHeaders,row.criterionHeaders)))continue;
     if(['beer','non'].some(k=>{const delta=fitMetric(old,row,k).delta;return delta!==null && delta<=-(s.fitThreshold||5)}))drops++;
   }
-  if(drops)add('fit/drops','FIT','Существенное ухудшение у '+drops+' ТТ','В маршруте выберите фильтр существенного ухудшения FIT');
+  if(drops)add('fit/drops','FIT','Существенное ухудшение у '+drops+' ТТ','Посмотрите изменения FIT на главной');
   const p=currentProjection(day);
   for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
     active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
@@ -4124,9 +4101,6 @@ function setSourceDate(key,date) {
 
 function setNotice(k, v) {
   const valid = [
-    "visit10",
-    "visit13",
-    "travel",
     "tasks",
     "detail",
     "stock",
@@ -5995,11 +5969,8 @@ function fitModel(key, day, groups) {
 function iosSettingsUI() {
   const p = notificationPrefs();
   return (
-    "<section><details><summary>iPhone · уведомления, PWA и таймер</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована. Для визита используйте системный таймер через команду iPhone.</p>" +
+    "<section><details><summary>iPhone · уведомления и автономный режим</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована.</p>" +
     Object.entries({
-      visit10: "Визит более 10 минут",
-      visit13: "Визит более 13 минут",
-      travel: "Длительный переезд",
       tasks: "Задачи",
       detail: "Актуальная детализация",
       stock: "Склад",
@@ -6016,9 +5987,7 @@ function iosSettingsUI() {
           "</label>",
       )
       .join("") +
-    '<label>Порог длинного визита, мин<input type="number" min="1" max="240" value="'+(s.visitLimit||13)+'" onchange="if(+this.value>=1 && +this.value<=240 && commitState({...s,visitLimit:+this.value}))render()"></label><label>Лимит переезда, мин</label><input type="number" min="1" max="180" value="' +
-    (s.travelLimit || 15) +
-    '" onchange="if(+this.value>=1&&+this.value<=180){s.travelLimit=+this.value;save()}"><p><a href="shortcuts://run-shortcut?name=MIX%20Timer">Запустить команду MIX Timer</a></p><small>Сначала создайте команду: «Спросить число» → «Запустить таймер» на введённое количество минут. Системный таймер виден на экране блокировки. Название точки и прогресс маршрута в Dynamic Island веб-приложение передать не может.</small><p>Установка: Safari → Поделиться → На экран «Домой». Откройте установленное приложение онлайн, дождитесь статуса автономной готовности и импортируйте данные в этом же экземпляре.</p><p id="pwaStatus">Проверка автономности…</p><button onclick="checkPWA(true)">Проверить обновление</button><button id="pwaUpdate" hidden onclick="applyPWAUpdate()">Установить доступное обновление</button></details></section>'
+    '<p>Установка: Safari → Поделиться → На экран «Домой». Откройте установленное приложение онлайн, дождитесь статуса автономной готовности и импортируйте данные в этом же экземпляре.</p><p id="pwaStatus">Проверка автономности…</p><button onclick="checkPWA(true)">Проверить обновление</button><button id="pwaUpdate" hidden onclick="applyPWAUpdate()">Установить доступное обновление</button></details></section>'
   );
 }
 
@@ -6324,21 +6293,6 @@ function routeRefresh() {
   if (!flushInlineNote()) return;
   const el = $("routeCards");
   if (el) el.innerHTML = routeCards();
-}
-
-function routeUI() {
-  const day = routeDate(), rows = routeRows(day);
-  if (routePoint?.day === day) {
-    const i = rows.findIndex(r=>routeKey(r)===routePoint.key);
-    if (i >= 0) return pointCardUI(rows[i],i);
-  }
-  return '<section class="sales-route-controls"><div class="rttop"><h2>Маршрут</h2><small>'+rows.length+' ТТ</small></div><div class="rttop"><small>'+routeDateLabel(day)+'</small><button onclick="chooseRouteDay(new Date().toLocaleDateString(\'sv-SE\'))">Сегодня</button></div>'+
-    '<div id="routeDays">'+routeDateOptions(day)+'</div><div class="route-search"><input id="routeQuery" type="search" aria-label="Поиск по маршруту" placeholder="Название, адрес или ID" value="'+esc(routeQuery)+'" oninput="routeQuery=this.value;routeRefresh()">'+
-    '<select id="routeFilter" aria-label="Фильтр точек" onchange="routeFilter=this.value;routeRefresh()">'+Object.entries(routeFilterLabels).map(([val,label])=>'<option value="'+val+'"'+(routeFilter===val?' selected':'')+'>'+label+'</option>').join("")+'</select></div>'+
-    '<details><summary>Настройки маршрута</summary><label>Дата<input type="date" value="'+day+'" onchange="chooseRouteDay(this.value)"></label>'+
-    '<label>Порядок точек<select onchange="setRouteSort(this.value)">'+[["default","Как в маршруте"],["name","По названию"],["distance","По расстоянию"],["potential","По потенциалу"]].map(([val,label])=>'<option value="'+val+'"'+((s.nearby?"distance":s.routeSort || "default")===val?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
-    '<label>Порог ухудшения FIT, п.п.<input type="number" min="0.1" max="100" step="0.1" value="'+(s.fitThreshold||5)+'" onchange="if(+this.value>0 && +this.value<=100 && commitState({...s,fitThreshold:+this.value}))render()"></label><small id="geoStatus"></small><label><input id="routeShowTimer" type="checkbox" onchange="if(commitState({...s,showRouteTimer:this.checked}))render()"'+(s.showRouteTimer?' checked':'')+'> Показывать таймер</label>'+
-    routePicker()+'</details></section>'+visitConflictUI()+currentRouteActivity()+'<div id="routeCards">'+routeCards()+'</div>'+dayStatsUI(day);
 }
 
 function routeGetNote(r) {
@@ -6755,30 +6709,19 @@ function routeDateOptions(day) {
   }).join("");
 }
 
-function currentRouteActivity(card = false) {
-  const active = visitCurrent(), travel = Boolean(s.travelStarted);
-  if (!active && !travel) return "";
-  return '<div class="route-activity">'+(active?'<small>Визит · '+esc(outletLabel(active.key))+'</small>':'<small>Переезд</small>')+
-    (s.showRouteTimer?'<strong id="visitClock"></strong>':'')+
-    (active?'<button class="visit-finish" onclick="finishPointVisit()">Завершить визит</button>':'')+
-    (active && !card?'<button onclick="resumePointVisit()">К текущей точке</button>':'')+
-    '<button class="visit-stop" onclick="stopRouteTracking()">Остановить учёт времени</button></div>';
-}
-
 function pointHistoryUI(r) {
   const history = (s.visitHistory || []).filter(v=>v.key===routeKey(r) && !v.voided);
   return '<details><summary>История визитов · '+history.length+'</summary>'+history.slice().reverse().map(v=>
-    '<p>'+esc(v.day)+' · '+fmt(Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt))/60000)+' мин <button data-id="'+esc(v.id)+'" onclick="editVisit(this.dataset.id)">Исправить время</button><button data-id="'+esc(v.id)+'" onclick="reopenVisit(this.dataset.id)">Отменить завершение</button><button data-id="'+esc(v.id)+'" onclick="confirmVisitOrder(this.dataset.id)">'+(v.orderConfirmed?'Отменить подтверждение заказа':'Подтвердить заказ')+'</button></p>').join("")+'</details>';
+    '<p>'+esc(v.day)+' · '+fmt(Math.max(0,Date.parse(v.endedAt)-Date.parse(v.startedAt))/60000)+' мин <button data-id="'+esc(v.id)+'" onclick="editVisit(this.dataset.id)">Исправить время</button><button data-id="'+esc(v.id)+'" onclick="confirmVisitOrder(this.dataset.id)">'+(v.orderConfirmed?'Отменить подтверждение заказа':'Подтвердить заказ')+'</button></p>').join("")+'</details>';
 }
 
 function pointCardUI(r,i) {
   const key = routeKey(r), day = i === null ? new Date().toLocaleDateString("sv-SE") : routeDate();
-  const active = visitCurrent(), c = pointClient(r), profile = s.clientProfiles?.[key] || {}, fit = getReportFit(r,day.slice(0,7));
+  const c = pointClient(r), profile = s.clientProfiles?.[key] || {}, fit = getReportFit(r,day.slice(0,7));
   const note = routeGetNote(r), coords = s.pointCoords?.[key], monoId = c?.monolitId;
   const rowData = i===null?' data-client="'+clientEditIndex+'"':' data-row="'+i+'"';
   return '<section class="sales-client-card"'+rowData+'><button class="route-back" onclick="'+(i === null?'clientEditIndex=null;render()':'closeRoutePoint()')+'">← '+(i===null?'Клиенты':'Маршрут')+'</button><h2>'+esc(r.name)+'</h2><p>'+esc(pointAddress(r)||"Адрес не указан")+'</p>'+
     '<small>ID KPI · '+esc(fit.id || "Нет данных")+(monoId?' · ID Monolit '+esc(monoId):'')+'</small>'+
-    (i!==null && active?.day === day && active.key === key?currentRouteActivity(true):'')+
     morningCard(r,fit,day)+pointFitUI(fit)+routeNavLinks(r)+
     '<details><summary>Заметки</summary>'+noteEditorUI(r,i,note)+'</details>'+
     (c?'<details><summary>Идентификаторы источников</summary><small>Локальный ID '+esc(c.localId||'—')+'</small><label>Название<input id="outletName" value="'+esc(c.a)+'"></label><label>Адрес<input id="outletAddress" value="'+esc(c.b)+'"></label><button data-id="'+esc(c.localId)+'" onclick="renameOutlet(this.dataset.id)">Сохранить название и адрес</button><label>ID KPI<input id="cardKpiId" value="'+esc(c.kpiId||'')+'"></label><label>ID Monolit<input id="cardMonoId" value="'+esc(c.monolitId||'')+'"></label><button data-key="'+esc(routeKey({name:c.a,address:c.b}))+'" onclick="saveClientIds(this.dataset.key)">Сохранить подтверждённые ID</button></details>':'')+
@@ -6915,15 +6858,6 @@ function routeMigrateNotes() {
       if (r.note?.trim()) s.routeNotes[routeNoteKey(r)] = r.note.trim();
   s.routeNotesMigrated = true;
   save();
-}
-
-function homeRoute() {
-  routePoint = null; visitConflict = null;
-  delete s.routeDay;
-  routeFilter = "all";
-  routeQuery = "";
-  save();
-  go(10);
 }
 
 function persistVisit() {
@@ -7151,45 +7085,6 @@ function dayStatsUI(day) {
   const clock = t=>new Date(t).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
   return '<section><details><summary>Статистика маршрута</summary><p>Визиты · '+x.visits+' · '+minutes(x.visitTotal)+' всего · '+(x.visits?minutes(x.visitAvg):"—")+' в среднем</p><p>Переезды · '+x.travels+' · '+minutes(x.travelTotal)+' всего · '+(x.travels?minutes(x.travelAvg):"—")+' в среднем</p><details><summary>История за день</summary>'+
     (log.map(v=>'<p>'+esc(v.name)+' · '+clock(v.from)+'–'+clock(v.end)+' · '+minutes(v.end-v.from)+'</p>').join("") || '<p>Нет записей</p>')+'</details></details></section>';
-}
-
-function travelReminder() {
-  const visit=visitCurrent(), start=visit?Date.parse(visit.startedAt):s.travelStarted;
-  const key=visit?(visit.id||start):start, kind=visit?"visit":"travel";
-  const overdue=!document.hidden&&start&&Date.now()-start>(visit?780000:300000)&&(visit?dismissedVisitReminder:dismissedTravelReminder)!==key;
-  let banner=document.getElementById("travelReminder");
-  if(banner&&(!overdue||banner.dataset.key!==kind+":"+key)){banner.remove();banner=null;}
-  if(!overdue)return;
-  if(!banner){
-    banner=document.createElement("aside");
-    banner.id="travelReminder";
-    banner.dataset.key=kind+":"+key;
-    banner.setAttribute("role","alert");
-    banner.style.cssText="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 8px);left:12px;right:12px;max-width:480px;margin:auto;z-index:9999;background:#792b32;color:white;padding:12px;border-radius:12px;box-shadow:0 4px 16px #0005";
-    banner.innerHTML='<b>'+(visit?'Визит больше 13 минут':'Переезд больше 5 минут')+'</b><div id="travelReminderTime"></div><button type="button" style="margin-top:6px;color:#222;background:#fff">Понятно</button>';
-    banner.querySelector("button").onclick=()=>{if(visit)dismissedVisitReminder=key;else dismissedTravelReminder=key;banner.remove();};
-    document.body.appendChild(banner);
-  }
-  const seconds=Math.floor((Date.now()-start)/1000);
-  banner.querySelector("#travelReminderTime").textContent=(visit?"В точке: ":"В пути: ")+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
-}
-
-function updateRouteClock() {
-  const el = $("visitClock");
-  if (!el || !s.showRouteTimer) return;
-  const x = timerState();
-  el.textContent = x.active ? Math.floor(x.sec / 60) + ":" + String(x.sec % 60).padStart(2,"0") : "";
-}
-
-function syncRouteClock() {
-  if (routeClockInterval !== null) {
-    clearInterval(routeClockInterval);
-    routeClockInterval = null;
-  }
-  if (!document.hidden && s.showRouteTimer && $("visitClock") && (visitCurrent() || s.travelStarted)) {
-    updateRouteClock();
-    routeClockInterval = setInterval(updateRouteClock,1000);
-  }
 }
 
 function editVisit(id) {
@@ -8891,12 +8786,9 @@ async function restoreMix(file) {
     activeVisit = v.activeVisit || null;
     routePoint = null; visitConflict = null;
     const ui = v.uiState || {};
-    tab =
-      Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab <= 12
-        ? ui.tab
-        : activeVisit
-          ? 10
-          : 0;
+    tab = Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab < tabs.length && ![5, 10].includes(ui.tab)
+      ? ui.tab
+      : 0;
     viewStates = ui.views || {};
     renderedScope = null;
     routeFilter = Object.hasOwn(routeFilterLabels,ui.routeFilter)?ui.routeFilter:"all";

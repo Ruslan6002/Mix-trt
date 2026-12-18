@@ -51,17 +51,12 @@ async function scenarios(engine, browser, url) {
     assert.deepEqual(both.map(x=>100*x.fact/x.plan),[40,50]);
     assert.equal(both[1].fact-both[0].fact,20);
   });
-  await check(engine,"FIT +5 and −10 p.p.; point belongs to both route filters",async()=>{
-    await p.evaluate(()=>go(10));
-    for(const filter of ["up","down"]){
-      await p.locator("#routeFilter").selectOption(filter);
-      assert.equal(await p.locator(".sales-route-row").count(),1);
-      const text=await p.locator(".sales-route-row").innerText();
-      assert.match(text,/85/);assert.match(text,/65/);
-    }
-    await p.locator("#routeFilter").selectOption("missing");
-    assert.equal(await p.locator(".sales-route-row").count(),0);
-    await p.locator("#routeFilter").selectOption("all");
+  await check(engine,"FIT changes are visible on the home screen",async()=>{
+    await p.evaluate(()=>go(0));
+    await p.getByText("Изменения FIT",{exact:true}).click();
+    const text=await p.locator(".home-fold").first().innerText();
+    assert.match(text,/FIT Beer[\s\S]*↑ 1/);
+    assert.match(text,/FIT NonAlco[\s\S]*↓ 1/);
   });
   await check(engine,"renamed duplicate preserves dates, facts and previous FIT",async()=>{
     await importExcel({...second,name:"same-data-new-name.xlsx"});
@@ -125,7 +120,7 @@ async function scenarios(engine, browser, url) {
     if(process.env.MIX_SCREENSHOT_DIR){
       const dir=process.env.MIX_SCREENSHOT_DIR;fs.mkdirSync(dir,{recursive:true});
       await p.locator("#kpiCharts").screenshot({path:path.join(dir,engine+"-kpi-chart.png")});
-      for(const [tab,label] of [[0,"home"],[10,"route"],[12,"fit"]]){
+      for(const [tab,label] of [[0,"home"],[12,"fit"]]){
         await p.evaluate(i=>{go(i);scrollTo(0,0)},tab);
         await p.screenshot({path:path.join(dir,engine+"-"+label+".png")});
       }

@@ -921,15 +921,18 @@ function orderCalculationRows(rows,prices){
     conflicts.has(orderSkuKey(row,prices))?{...row,qty:null,review:true}:row);
 }
 
+function orderUnitPrice(row,product){
+  return product&&(row.sellIn||orderSellIn(product.name)?1:product.price);
+}
 function photoTotals(){
   const prices=s.priceBook?.rows||[];
   const rows=orderCalculationRows(photoOrder.rows,prices);
   const tentative=new Set(tentativeOrderDuplicates(rows,prices));
   let cost=0,confirmed=0,litres=0,unknown=0,review=0,recognized=0;
   for(const r of rows){
-    const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0;
+    const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0;
     if(!valid)unknown++;else if(!tentative.has(r)){
-      recognized++;const sum=Math.round(p.price*r.qty*100)/100;
+      recognized++;const sum=Math.round(unitPrice*r.qty*100)/100;
       cost+=sum;litres+=p.volume*r.qty;if(!r.review)confirmed+=sum;
     }
     if(r.review||!valid)review++;
@@ -995,9 +998,9 @@ function photoOrderUI(){
     (!prices.length?'<button type="button" onclick="openOrderPriceImport()" '+locked+'>Загрузить прайс для расчёта</button>':'<small>Прайс: '+esc(s.priceBook.name||'Загружен')+' · '+prices.length+' поз.</small>')+
     (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
     snap.rows.map((r,i)=>{
-      const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0,review=r.review||!valid;
+      const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';
-      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?p.name+(p.volume?' · '+fmt(p.volume)+' л':''):r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(p.price)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':!prices.length?'Количество '+fmt(r.qty)+' · загрузите прайс':!p?'Количество '+fmt(r.qty)+' · позиция не найдена в прайсе':'В прайсе нет цены или объёма'))+'</span><strong>'+(valid?fmt(Math.round(p.price*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
+      return '<article style="padding:.65rem 0;'+(review?'border-left:3px solid #e8b14a;padding-left:.55rem':'')+'"><b>'+esc(p?p.name+(p.volume?' · '+fmt(p.volume)+' л':''):r.name||'Название не распознано')+(r.sellIn&&!orderSellIn(p?.name||r.name)?' · Sell-In':'')+'</b><div style="display:flex;justify-content:space-between;gap:.5rem"><span>'+ (valid?fmt(r.qty)+' × '+fmt(unitPrice)+' ₸':(r.conflict?'Количество различается':r.qty==null?'Количество не распознано':!prices.length?'Количество '+fmt(r.qty)+' · загрузите прайс':!p?'Количество '+fmt(r.qty)+' · позиция не найдена в прайсе':'В прайсе нет цены или объёма'))+'</span><strong>'+(valid?fmt(Math.round(unitPrice*r.qty*100)/100)+' ₸':'—')+'</strong></div>'+
         (r.conflict?'<small>Количество на снимках: '+r.conflict.map(x=>x.qty??'—').join(' / ')+'</small>':'')+
         (review?'<small style="color:#e8b14a">Требуется проверка · '+esc(r.name||'')+'</small>'+(r.conflict||[r]).filter(x=>x.image).map(x=>'<img style="width:100%;border-radius:6px" alt="Фрагмент строки" src="'+x.image+'">').join(''):'')+
         '<details '+(r.edit?'open':'')+'><summary>'+(review?'Проверить или исправить':'Изменить')+'</summary>'+
@@ -1014,7 +1017,7 @@ function photoOrderUI(){
     (t.tentative?'<p>Возможные дубли ('+t.tentative+') ожидают проверки и исключены из суммы.</p>':'')+
     (t.discrepancy&&(t.dal==null||t.refCost==null&&orderReference(snap.receipts,'cost').conflict)?'<p>Контрольные итоги на снимках различаются. Проверьте, что это один заказ.</p>':t.discrepancy?'<p style="color:#e8b14a">Литраж отличается от итога Monolit на '+fmt(t.litres-10*t.dal)+' л. Возможно, снята часть заказа. Проверьте состав.</p>':t.dal!=null?' · Литраж совпадает':'<small>Контрольный литраж не распознан. Ввод необязателен.</small>')+
     (t.refCost!=null?' · Разница с Monolit '+fmt(t.cost-t.refCost)+' ₸':'')+
-    '<details><summary>Подробности расчёта</summary><p>Действующий прайс без акций · подтверждено '+fmt(t.confirmed)+' ₸</p><small>Дубли позиций: '+snap.duplicates+' · Повторные снимки: '+snap.duplicatePhotos+'</small><div><button onclick="copyOrderDiagnostics()">Копировать диагностику</button></div></details>'+
+    '<details><summary>Подробности расчёта</summary><p>Обычные позиции по прайсу · Sell-In по 1 ₸/шт. · подтверждено '+fmt(t.confirmed)+' ₸</p><small>Дубли позиций: '+snap.duplicates+' · Повторные снимки: '+snap.duplicatePhotos+'</small><div><button onclick="copyOrderDiagnostics()">Копировать диагностику</button></div></details>'+
     '<button onclick="copyPhotoOrder()" '+(!t.complete?'disabled':'')+'>Копировать итог</button><button onclick="finishPhotoOrder()">Новый заказ</button></footer>':'')+'</section>';
 }
 function editPhotoRow(i){photoOrder.rows[i].edit=true;refreshPhotoOrder()}
@@ -1059,8 +1062,9 @@ async function copyPhotoOrder(){
   if(!t.complete)return;
   const prices=s.priceBook.rows;
   const lines=orderCalculationRows(order.rows,prices).map(row=>{
-    const price=prices[row.index];
-    return price.name+' · '+fmt(price.volume)+' л × '+row.qty+' · '+fmt(price.price*row.qty)+' ₸';
+    const product=prices[row.index],unitPrice=orderUnitPrice(row,product);
+    const name=product.name+(row.sellIn&&!orderSellIn(product.name)?' · Sell-In':'');
+    return name+' · '+fmt(product.volume)+' л · '+row.qty+' × '+fmt(unitPrice)+' ₸ · '+fmt(Math.round(unitPrice*row.qty*100)/100)+' ₸';
   });
   await navigator.clipboard.writeText(lines.concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'));
   for(const row of order.rows)row.image='';

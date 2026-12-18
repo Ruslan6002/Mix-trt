@@ -114,7 +114,18 @@ async function run(engine){
       assert.equal(promo.totals.litres,63);
       assert.equal(promo.totals.dal,6.3);
       assert.equal(promo.totals.refCost,24588);
-      assert.equal(promo.totals.cost,28686);
+      assert.equal(promo.totals.cost,24594);
+      assert.equal(promo.totals.confirmed,24594);
+      assert.match(await page.locator('#photoOrder article').first().innerText(),/6 × 1 ₸/);
+      await page.evaluate(()=>{
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+          writeText:async text=>{window.testOrderClipboard=text}
+        }});
+      });
+      await page.getByRole('button',{name:'Копировать итог'}).click();
+      const copied=await page.evaluate(()=>window.testOrderClipboard);
+      assert.match(copied,/Sell-In.*6 × 1 ₸ · 6 ₸/);
+      assert.match(copied,/24\s594 ₸/);
       await reset();
     }
     console.log(engine,'offline and session checks completed');

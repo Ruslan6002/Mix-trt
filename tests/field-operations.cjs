@@ -67,6 +67,12 @@ async function testOrderSeries(){
   await run('mergeOrderRow(photoOrder,{...regular},seriesPrices,unchanged)');
   assert.equal(run('photoTotals().cost'),4800);
   assert.equal(run('photoOrder.duplicates'),0);
+  run('photoOrder.rows.push({...regular})');
+  assert.equal(run('photoTotals().cost'),4800);
+  run('photoOrder.rows.push({...regular,qty:24})');
+  assert.equal(run('photoTotals().cost'),0);
+  assert.equal(run('photoTotals().complete'),false);
+
   assert.equal(run("orderMatch('Flash Ultra бан. 0.43 Sell-In',seriesPrices).sellIn"),true);
   console.log('PASS Monolit SKU deduplication, Sell-In, quantity rechecks, control totals and new orders');
 }

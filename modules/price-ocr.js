@@ -650,11 +650,30 @@ async function readOrderPhotos(files){
     }
   }
 }
+function orderCalculationRows(rows,prices){
+  const known=new Map(),excluded=new Set(),conflicts=new Set();
+  for(const row of rows){
+    const key=orderSkuKey(row,prices);
+    if(key==null)continue;
+    const previous=known.get(key);
+    if(!previous){known.set(key,row);continue}
+    if(previous.qty!==row.qty||previous.conflict||row.conflict){
+      conflicts.add(key);
+      continue;
+    }
+    if(previous.review&&!row.review){excluded.add(previous);known.set(key,row)}
+    else excluded.add(row);
+  }
+  return rows.filter(row=>!excluded.has(row)).map(row=>
+    conflicts.has(orderSkuKey(row,prices))?{...row,qty:null,review:true}:row);
+}
+
 function photoTotals(){
   const prices=s.priceBook?.rows||[];
-  const tentative=new Set(tentativeOrderDuplicates(photoOrder.rows,prices));
+  const rows=orderCalculationRows(photoOrder.rows,prices);
+  const tentative=new Set(tentativeOrderDuplicates(rows,prices));
   let cost=0,confirmed=0,litres=0,unknown=0,review=0,recognized=0;
-  for(const r of photoOrder.rows){
+  for(const r of rows){
     const p=prices[r.index],valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(p.price)&&p.volume>0;
     if(!valid)unknown++;else if(!tentative.has(r)){
       recognized++;const sum=Math.round(p.price*r.qty*100)/100;
@@ -761,7 +780,7 @@ function setPhotoItem(i,value){
   refreshPhotoOrder();
 }
 function refreshPhotoOrder(){const el=$('photoOrder');if(el)el.outerHTML=photoOrderUI()}
-async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(photoOrder.rows.map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
+async function copyPhotoOrder(){const t=photoTotals();if(!t.complete)return;const prices=s.priceBook.rows;await navigator.clipboard.writeText(orderCalculationRows(photoOrder.rows,prices).map(r=>prices[r.index].name+' × '+r.qty+' · '+fmt(prices[r.index].price*r.qty)+' ₸').concat('Итого '+fmt(t.cost)+' ₸ · '+forecastLit(t.litres)).join('\n'))}
 function finishPhotoOrder(){
   if(!confirm('Начать новый заказ? Снимки и расчёт текущего заказа будут очищены.'))return;
   closeOrderCamera();

@@ -945,7 +945,8 @@ function photoTotals(){
 function openOrderPriceImport(){
   const input=$('priceBookFile');
   if(!input)return;
-  input.closest('details').open=true;
+  const panel=input.closest('details');
+  if(panel)panel.open=true;
   input.click();
 }
 
@@ -996,7 +997,7 @@ function photoOrderUI(){
     orderShotThumbnails()+(orderShots.length?'<button type="button" onclick="recognizeQueuedOrderPhotos()">Распознать все ('+orderShots.length+')</button>':'')+'<p role="status">'+esc(snap.message)+'</p>'+
     (snap.errors?.length?'<p style="color:#e8b14a">Не обработано снимков: '+snap.errors.length+'. '+snap.errors.map(e=>esc(e.name+' · '+e.message)).join('<br>')+'</p>':'')+
     (!prices.length?'<button type="button" onclick="openOrderPriceImport()" '+locked+'>Загрузить прайс для расчёта</button>':'<small>Прайс: '+esc(s.priceBook.name||'Загружен')+' · '+prices.length+' поз.</small>')+
-    (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
+    (snap.detected?'<details><summary>Распознавание</summary><small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small></details>':'')+
     snap.rows.map((r,i)=>{
       const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';

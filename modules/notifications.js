@@ -20,10 +20,6 @@ function notices(now = Date.now()) {
   return items;
 }
 
-function freshnessUI() {
-  const rows=reportHealth(s);
-  return '<details ontoggle="if(this.open && !this.lastElementChild.children.length)this.lastElementChild.innerHTML=freshnessControls()"><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary><div></div></details>';
-}
 function freshnessControls() {
   const rows=reportHealth(s);
   return (
@@ -57,7 +53,7 @@ function updateNotices() {
   }
   const p=currentProjection(day);
   for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
-    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
+    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в Monolit',level:'Требует внимания'});
   if(storageProblem)active.unshift({id:'storage',category:'Хранилище',subject:day,description:storageProblem,action:'Откройте резервные копии',level:'Критическая ошибка'});
   const old=s.warningLog||{},next={...old},ids=new Set(active.map(w=>w.id));
   for(const w of active){const prev=old[w.id];next[w.id]={...w,first:prev?.open?prev.first:day,open:true};}
@@ -82,9 +78,7 @@ function setNotice(k, v) {
     "tasks",
     "detail",
     "stock",
-    "day",
     "month",
-    "salary",
   ];
   if (
     valid.includes(k) &&

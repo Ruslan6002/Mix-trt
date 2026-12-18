@@ -105,7 +105,15 @@ function buildChartUI(today) {
     (p && p.days>0?path(anchor+' L302 '+y(Math.max(p.afterPending,p.plan*p.goal/100)),'#bf672c','4 3'):'')+path(line,'#29886e')+(p?.next!=null && proj.tomorrow.startsWith(month)?path(anchor+' L'+x(proj.tomorrow)+' '+y(p.next*p.plan/100),'#9376ce','2 3'):'')+
     (p?.monthLit!=null?path(anchor+' L302 '+y(p.monthLit),'#4385c0','7 4'):'')+observed+'</svg>'+
     '<small>Факт · цель · вывоз · прогноз</small><p id="chartPoint" role="status">Нажмите на дату на графике</p>':'<p>Нет снимков KPI за этот месяц.</p>';
-  return '<section id="kpiCharts">'+header+chart+'<details><summary>Дневной план</summary>'+dailySalesChart(month,cat,points,p)+'</details></section>';
+  return '<section id="kpiCharts">'+header+chart+'<details id="dayPlan" ontoggle="if(this.open&&!this.lastElementChild.innerHTML)fillDailySalesChart(this.lastElementChild)"><summary>Дневной план</summary><div></div></details></section>';
+}
+
+function fillDailySalesChart(el) {
+  const today=new Date().toLocaleDateString('sv-SE');
+  const month=$('kpiCharts').querySelector('select').value;
+  const cat=kpiCategory(s.chartCat)||'BEER';
+  const item=month===today.slice(0,7)?currentProjection(today)?.items.find(r=>r.cat===cat):null;
+  el.innerHTML=dailySalesChart(month,cat,datedKpiPoints(s,month,cat),item);
 }
 
 function dailySalesChart(month,cat,points,p) {
@@ -143,24 +151,22 @@ function dailySalesChart(month,cat,points,p) {
   }).join(' ');
   return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(originalRate,'#596777')+line(p?.rate,'#8c6bc4')+'<path fill="none" stroke="#be8220" stroke-width="2.5" d="'+steps+'"/>'+hitAreas+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
     '<small>Прирост · заявки · план · темп</small>'+
-    (p?'<p>Средний темп '+forecastLit(p.rate)+' · необходимый '+forecastLit(p.need)+' за рабочий день.</p>':'')+
-    '<details><summary>Данные по датам</summary>'+data.map(r=>'<details id="plan-'+r.day+'"><summary>'+r.day+'</summary><p>'+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>'+planDayDetails(plans.get(r.day),r.from && monoDay(r.from,1)===r.day?r.actual:null)+'</details>').join('')+'</details>';
+    '<p id="dailyPlanPoint" role="status">Нажмите на день на графике</p>'+
+    data.map(r=>'<template id="plan-'+r.day+'">'+planDayDetails(plans.get(r.day),r.actual,r.orders)+'</template>').join('');
+
 }
 
 function openDailyPlan(day) {
-  const el=$('plan-'+day);if(!el)return;
-  for(let node=el;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
-  el.scrollIntoView?.({block:'nearest'});
+  const point=$('dailyPlanPoint');
+  const data=$('plan-'+day);
+  if(point&&data)point.textContent=day+' · '+data.innerHTML;
 }
 
-function planDayDetails(entry,actual) {
-  if(!entry) return '<small>Снимка плана за этот день нет.</small>';
-  const {opening,latest,reason}=entry;
-  return '<p>Первый снимок дня · '+forecastLit(opening.need)+' · факт '+forecastLit(opening.fact)+
-    ' · ожидалось '+forecastLit(opening.pending)+'<br>Прирост факта за день '+forecastLit(actual)+' · отклонение факта от плана '+(Number.isFinite(actual)&&Number.isFinite(opening.need)?signedChange(actual-opening.need,'л'):'—')+'<br>Заявки '+forecastLit(latest.todayLit)+
-    ' · отклонение заявок от плана '+(opening.need===null?'—':latest.hasToday?signedChange(latest.todayLit-opening.need,'л'):'нет отчёта')+
-    '<br>Остаток '+forecastLit(latest.left)+' · рабочих дней '+fmt(latest.days)+
-    ' · новый темп '+forecastLit(latest.need)+' · '+esc(reason)+'</p>';
+function planDayDetails(entry,actual,orders) {
+  const values=entry?['План '+forecastLit(entry.opening.need),'Новый темп '+forecastLit(entry.latest.need)]:[];
+  if(Number.isFinite(actual))values.push('Прирост '+forecastLit(actual));
+  if(Number.isFinite(orders))values.push('Заявки '+forecastLit(orders));
+  return values.join(' · ');
 }
 
 function showChartPoint(day,lit,plan) {
@@ -785,26 +791,24 @@ async function prepareImage(file, max = 1600, rotation = 0) {
 }
 
 // fit.js
-let currentFitQuery='', currentFitFilter='all';
-function currentFitRows(){
-  const query=currentFitQuery.trim().toLocaleLowerCase('ru');
+function currentFitRows(search = "", filter = "all"){
+  const query=search.trim().toLocaleLowerCase('ru');
   return (s.detail?.fit||[]).filter(r=>{
     const hasBeer=Number.isFinite(r.beer),hasNon=Number.isFinite(r.non);
     return (!query||[r.name,r.id,shopAddress(r)].some(v=>String(v||'').toLocaleLowerCase('ru').includes(query))) &&
-      (currentFitFilter==='all'||currentFitFilter==='beer'&&hasBeer||currentFitFilter==='non'&&hasNon||currentFitFilter==='missing'&&(!hasBeer||!hasNon));
+      (filter==='all'||filter==='beer'&&hasBeer||filter==='non'&&hasNon||filter==='missing'&&(!hasBeer||!hasNon));
   }).map(r=>'<div class="fit-current-row"><b>'+esc(r.name)+'</b><span>Beer '+routeFitValue(r.beer)+' · NonAlco '+routeFitValue(r.non)+'</span></div>').join('')||'<p>Нет данных по запросу.</p>';
 }
-function currentFitUI(){
-  return '<section><h2>FIT</h2><small>'+esc(s.detail?.dataAsOf||'Нет отчёта')+'</small><input type="search" aria-label="Поиск точки" placeholder="Название, адрес или ID" value="'+esc(currentFitQuery)+'" oninput="currentFitQuery=this.value;refreshCurrentFit()">'+
-    '<select aria-label="Фильтр FIT" onchange="currentFitFilter=this.value;refreshCurrentFit()">'+[['all','Все точки'],['beer','С Beer'],['non','С NonAlco'],['missing','Есть пропуски']].map(([value,label])=>'<option value="'+value+'" '+(value===currentFitFilter?'selected':'')+'>'+label+'</option>').join('')+'</select><div id="currentFitRows">'+currentFitRows()+'</div></section>'+
-    '<section><details '+(fitMatricesOpened?'open':'')+' ontoggle="if(this.open)openFitMatrices(this)"><summary>Матрицы ассортимента</summary><div>'+ (fitMatricesOpened?salesFitGuideUI():'')+'</div></details></section>';
+function currentFitUI() {
+  const options=[['all','Все точки'],['beer','С Beer'],['non','С NonAlco'],['missing','Есть пропуски']];
+  return '<h2 class="pagehead">FIT</h2><section><div class="stocktop"><small>'+esc(s.detail?.dataAsOf||'Нет отчёта')+'</small><button onclick="go(18)">Матрицы</button></div>'+
+    '<div class="list-filters"><input id="currentFitQuery" type="search" aria-label="Поиск точки" placeholder="Название, адрес или ID" oninput="refreshCurrentFit()">'+
+    '<select id="currentFitFilter" aria-label="Фильтр FIT" onchange="refreshCurrentFit()">'+options.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></div>'+
+    '<div id="currentFitRows">'+currentFitRows()+'</div></section>';
 }
-let fitMatricesOpened=false;
-function openFitMatrices(details){
-  fitMatricesOpened=true;
-  if(!details.lastElementChild.children.length)details.lastElementChild.innerHTML=salesFitGuideUI();
+function refreshCurrentFit() {
+  $("currentFitRows").innerHTML=currentFitRows($("currentFitQuery").value,$("currentFitFilter").value);
 }
-function refreshCurrentFit(){ $("currentFitRows").innerHTML=currentFitRows(); }
 
 function fitRules(type, beer) {
   const rules = [],
@@ -2697,7 +2701,6 @@ function setMonoIncluded(day, value) {
 function go(i) {
   if(i===10)i=0;
   if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
-  rememberView();
   tab = i;
   render();
 }
@@ -2705,7 +2708,7 @@ function go(i) {
 function ico(i) {
   return (
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    (i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
+    (i === 17 ? '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M7 12h10"/>' : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
     "</svg>"
   );
 }
@@ -2728,57 +2731,56 @@ function compactHomeUI() {
   const valid = periodMonth(s.detail?.period) === today.slice(0,7);
   const cards = ['BEER','Flash','CSD','Lipton'].map(cat => {
     const item = projection?.items.find(k => k.cat === cat);
-    const k = s.kpi.find(k => k.name === cat);
-    const fact = valid ? s.detail.kpi.find(k => k.name===cat) : k;
+    const fact = valid ? s.detail.kpi.find(k => kpiCategory(k.name) === cat) : null;
     const current = fact?.plan ? 100*fact.fact/fact.plan : null;
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><strong>'+percent(current)+'</strong><footer>Прогноз <b>'+percent(item?.end)+'</b></footer></article>';
   }).join('');
   return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><div class="sales-kpis">'+cards+'</div>'+
-    '<section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])">'+
-    '<p id="salesImportStatus" role="status"></p><div id="noticeList"></div>'+freshnessUI()+'</section>';
+    '<section><label class="quick-import">Загрузить отчёт<input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"></label>'+
+    '<p id="salesImportStatus" role="status"></p><div id="noticeList"></div>'+'</section>';
 
 }
 
+const primaryTabs = [0, 7, 17, 12, 9];
+let activeNavigation;
+
 function render() {
-  if(tab!==11)closeOrderCamera();
+  if (tab !== 17) closeOrderCamera();
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 7, 12, 9]
-    .map(
-      (i) =>
-        '<button class="' +
-        (tab === i || (i === 9 && ![0, 7, 12].includes(tab))
-          ? "active"
-          : "") +
-        '" onclick="go(' +
-        i +
-        ')" aria-label="' +
-        tabs[i] +
-        '">' +
-        ico(i) +
-        "<span>" +
-        ({ 7: "KPI", 3: "Клиенты", 9: "Ещё" }[i] || tabs[i]) +
-        "</span></button>",
-    )
-    .join("");
+  const active = primaryTabs.includes(tab) ? tab : 9;
+  if (active !== activeNavigation) {
+    $("nav").innerHTML = primaryTabs.map(i =>
+      '<button class="' + (active === i ? 'active" aria-current="page' : '') +
+      '" onclick="go(' + i + ')">' + ico(i) + '<span>' + tabs[i] + '</span></button>'
+    ).join('');
+    activeNavigation = active;
+  }
   let h = "";
   if (tab === 0) {
     h = compactHomeUI();
   } else if (tab === 2) {
     h = monoUI();
   } else if (tab === 11) {
-    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+photoOrderUI()+priceCalcUI();
+    h = '<h2 class="pagehead">Прайс</h2>'+priceBookUI()+
+      '<section><details id="manualPriceCalc"><summary>Калькулятор</summary>'+priceCalcUI()+'</details></section>';
+  } else if (tab === 17) {
+    h = '<h2 class="pagehead">Сканер</h2><input hidden id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])">'+photoOrderUI();
   } else if (tab === 12) {
     h = currentFitUI();
+  } else if (tab === 18) {
+    h = '<h2 class="pagehead">Матрицы</h2>'+salesFitGuideUI();
   } else if (tab === 9) {
-    h =
-      '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
-      [4, 11, 16, 6, 2, 3, 1, 8, 13, 14, 15].map((i) => shortcut(i)).join("") +
-      '</div></section>';
+    const group=(title,items)=>'<section class="tool-group"><h3>'+title+'</h3>'+items.map(i=>shortcut(i)).join('')+'</section>';
+    h = '<h2 class="pagehead">Ещё</h2>'+
+      group('Продажи', [4,11,16,2])+
+      group('Клиенты и задачи', [3,1,18,8])+
+      group('Отчёты и данные', [6,13,14,15])+
+      '<section><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=flashDistUI()"><summary>Дистрибуция Flash</summary><div></div></details></section>';
   } else if (tab === 16) {
     h = debtUI();
   } else if (tab === 14) {
-    h=iosSettingsUI()+'<details><summary>Прогноз KPI</summary>'+forecastControls()+'</details><details><summary>Настройки склада</summary>'+stockSettingsUI()+'</details>';setTimeout(checkPWA,0);
+    h=iosSettingsUI()+'<details><summary>Прогноз KPI</summary>'+forecastControls()+'</details><details><summary>Настройки склада</summary>'+stockSettingsUI()+'</details><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=freshnessControls()"><summary>Актуальность отчётов</summary><div></div></details>';setTimeout(checkPWA,0);
   } else if (tab === 15) {
     h=dataToolsUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
@@ -2835,51 +2837,17 @@ function render() {
           ' ТТ</h3><label>Импорт списка (название; адрес; ИП)</label><input type="file" id="clientfile" accept=".csv,.txt"><button onclick="importClients()">Импортировать</button><input id="clientsearch" placeholder="Поиск точки" oninput="filterClients(this.value)"><label>Название</label><input id="a"><label>Адрес / ИП</label><input id="b"><button onclick="addRow(\'clients\')">Добавить</button></section><section id="clientlist">' +
           clientRows("") +
           "</section>";
-  } else {
-    let [key, title, a, b] = {
-      2: ["sales", "Продажа", "Торговая точка", "Объём, л"],
-      3: ["clients", "Клиент", "Название", "Адрес / заметка"],
-      4: ["stock", "Остаток", "Товар", "Количество / единица"],
-    }[tab];
-    h =
-      "<section><h3>" +
-      title +
-      "</h3><label>" +
-      a +
-      '</label><input id="a"><label>' +
-      b +
-      '</label><input id="b"><button onclick="addRow(\'' +
-      key +
-      "')\">Добавить</button></section><section>" +
-      (s[key]
-        .map(
-          (r, i) =>
-            '<div class="task"><b>' +
-            esc(r.a) +
-            "</b><br>" +
-            esc(r.b) +
-            "<br><small>" +
-            esc(r.date) +
-            "</small><br><button onclick=\"del('" +
-            key +
-            "'," +
-            i +
-            ')">Удалить</button></div>',
-        )
-        .join("") || "Нет записей") +
-      "</section>";
   }
   $("view").innerHTML =
     (storageProblem
       ? '<section role="alert">' + esc(storageProblem) + "</section>"
       : "") + h;
-  modernUI();
+  updateNotices();
   $("view").dataset.screen=String(tab);
   bindLabels();
   restoreView();
-  bindHomeAccordion();
   priceCalcTotals();
-  priceBookSearch('');
+  if ($('priceQuery')) priceBookSearch($('priceQuery').value);
 }
 
 function bindLabels() {
@@ -2905,6 +2873,7 @@ function viewScope() {
 }
 
 function detailPath(el) {
+  if (el.id) return "#" + el.id;
   const parts = [];
   for (let node = el; node && node.id !== "view"; node = node.parentElement) {
     if (node.matches?.("details")) {
@@ -2926,7 +2895,7 @@ function rememberView() {
   const drafts = {};
   $("view")
     .querySelectorAll(
-      "textarea,input[type=search],#task,#boss,#due,#a,#b,#clientsearch",
+      "textarea,input[type=search],#task,#boss,#due,#a,#b,#clientsearch,#priceCategory,#currentFitFilter",
     )
     .forEach((el) => {
       if (el.id) drafts[el.id] = el.value;
@@ -2944,13 +2913,7 @@ function persistUI() {
       "mix-ui",
       JSON.stringify({
         tab,
-
-
-
-
         views: viewStates,
-
-
       }),
     );
   } catch {}
@@ -2958,7 +2921,8 @@ function persistUI() {
 
 function restoreView() {
   renderedScope = viewScope();
-  const saved = viewStates[renderedScope];
+  const scope = renderedScope;
+  const saved = viewStates[scope];
   if (saved) {
     $("view")
       .querySelectorAll("details")
@@ -2971,21 +2935,14 @@ function restoreView() {
       if (el && typeof value === "string") el.value = value;
     }
   }
+  if ($("currentFitFilter")) refreshCurrentFit();
   if ($("clientlist") && $("clientsearch"))
     filterClients($("clientsearch").value);
   persistUI();
   if (typeof requestAnimationFrame === "function")
-    requestAnimationFrame(() => window.scrollTo(0, saved?.y || 0));
-}
-
-function modernUI() {
-  if(tab===9)$("view").insertAdjacentHTML("beforeend",flashDistUI());
-  updateNotices();
-}
-
-function bindHomeAccordion(){
- const folds=Array.from(document.querySelectorAll('#view .home-fold'));let active=folds.find(x=>x.open)||null;folds.forEach(x=>{if(x!==active)x.open=false;});
- folds.forEach(el=>{const summary=el.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();const opening=!el.open;for(const other of folds){other.getAnimations?.().forEach(a=>a.cancel());other.style.height='';other.style.overflow='';if(other!==el)other.open=false;}el.open=opening;active=opening?el:null;});});
+    requestAnimationFrame(() => {
+      if (renderedScope === scope) window.scrollTo(0, saved?.y || 0);
+    });
 }
 
 // notifications.js
@@ -3011,10 +2968,6 @@ function notices(now = Date.now()) {
   return items;
 }
 
-function freshnessUI() {
-  const rows=reportHealth(s);
-  return '<details ontoggle="if(this.open && !this.lastElementChild.children.length)this.lastElementChild.innerHTML=freshnessControls()"><summary>Актуальность отчётов · '+rows.filter(r=>r.status==='Актуальный').length+' из '+rows.length+'</summary><div></div></details>';
-}
 function freshnessControls() {
   const rows=reportHealth(s);
   return (
@@ -3048,7 +3001,7 @@ function updateNotices() {
   }
   const p=currentProjection(day);
   for(const x of p?.items||[])if(x.reconciliation && !x.reconciliation.within)
-    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в разделе KPI',level:'Требует внимания'});
+    active.push({id:'kpi/'+p.asOf+'/'+x.cat,category:'KPI / Monolit',subject:x.cat,description:'Расхождение '+forecastLit(x.reconciliation.difference),action:'Откройте сверку в Monolit',level:'Требует внимания'});
   if(storageProblem)active.unshift({id:'storage',category:'Хранилище',subject:day,description:storageProblem,action:'Откройте резервные копии',level:'Критическая ошибка'});
   const old=s.warningLog||{},next={...old},ids=new Set(active.map(w=>w.id));
   for(const w of active){const prev=old[w.id];next[w.id]={...w,first:prev?.open?prev.first:day,open:true};}
@@ -3073,9 +3026,7 @@ function setNotice(k, v) {
     "tasks",
     "detail",
     "stock",
-    "day",
     "month",
-    "salary",
   ];
   if (
     valid.includes(k) &&
@@ -4192,7 +4143,8 @@ function photoTotals(){
 function openOrderPriceImport(){
   const input=$('priceBookFile');
   if(!input)return;
-  input.closest('details').open=true;
+  const panel=input.closest('details');
+  if(panel)panel.open=true;
   input.click();
 }
 
@@ -4243,7 +4195,7 @@ function photoOrderUI(){
     orderShotThumbnails()+(orderShots.length?'<button type="button" onclick="recognizeQueuedOrderPhotos()">Распознать все ('+orderShots.length+')</button>':'')+'<p role="status">'+esc(snap.message)+'</p>'+
     (snap.errors?.length?'<p style="color:#e8b14a">Не обработано снимков: '+snap.errors.length+'. '+snap.errors.map(e=>esc(e.name+' · '+e.message)).join('<br>')+'</p>':'')+
     (!prices.length?'<button type="button" onclick="openOrderPriceImport()" '+locked+'>Загрузить прайс для расчёта</button>':'<small>Прайс: '+esc(s.priceBook.name||'Загружен')+' · '+prices.length+' поз.</small>')+
-    (snap.detected?'<small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small>':'')+
+    (snap.detected?'<details><summary>Распознавание</summary><small>Обнаружено строк: '+snap.detected+' · Без заказа: '+snap.blank+' · Распознано позиций: '+t.recognized+' из '+snap.rows.length+' · Проверить: '+t.review+'</small></details>':'')+
     snap.rows.map((r,i)=>{
       const p=prices[r.index],unitPrice=orderUnitPrice(r,p),valid=p&&Number.isSafeInteger(r.qty)&&r.qty>0&&Number.isFinite(unitPrice)&&p.volume>0,review=r.review||!valid;
       const options=()=>'<input type="search" placeholder="Поиск товара" aria-label="Поиск товара" oninput="filterPhotoProducts(this,'+i+')"><select aria-label="Товар" id="photoProduct'+i+'"><option value="-1">Выберите товар</option>'+prices.map((p,j)=>'<option value="'+j+'" '+(j===r.index?'selected':'')+'>'+esc(p.name+' '+(p.volume??'')+' л')+'</option>').join('')+'</select>';
@@ -4423,9 +4375,9 @@ async function savePriceRows(rows,name) {
 function priceImport(file) { return importSelected(file); }
 
 function priceBookUI() {
-  return '<section><h3>Прайс</h3><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
+  return '<section><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
     ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
-    '<label for="priceQuery">Поиск товара</label><input type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><label for="priceCategory">Категория</label><select id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select><div id="priceBookResults"></div></section>';
+    '<div class="list-filters"><input aria-label="Поиск товара" type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><select aria-label="Категория" id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select></div><div id="priceBookResults"></div></section>';
 }
 
 function priceSearchText(value) {
@@ -4449,9 +4401,9 @@ function priceBookSearch(q,limit = 30) {
     const info = productInfo(r.name);
     return !info.discontinued && (category === "Все" || category === priceGroup(r)) && tokens.every(token => text.includes(token));
   });
-  el.innerHTML = rows.slice(0,limit).map(({r,i}) => '<div class="task"><b>' + esc(r.name) + ' ' + esc(r.volume ?? "") +
-    '</b><small> · ' + (r.price==null?'Цена не указана':fmt(r.price)+' ₸') + (r.pack ? ' · ' + r.pack + ' шт./уп.' : '') +
-    '</small><button onclick="priceBookAdd(' + i + ')">+ Добавить</button></div>').join("") || "<small>Нет товаров</small>";
+  el.innerHTML = rows.slice(0,limit).map(({r,i}) => '<div class="task price-row"><b>' + esc(r.name) + ' ' + esc(r.volume ?? "") +
+    '</b><small>' + (r.price==null?'Цена не указана':fmt(r.price)+' ₸') +
+    '</small><button aria-label="Добавить товар" onclick="priceBookAdd(' + i + ')">+</button></div>').join("") || "<small>Нет товаров</small>";
   if (rows.length > limit) el.insertAdjacentHTML('beforeend','<button onclick="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value,' + (limit + 30) + ')">Ещё товары</button>');
 }
 
@@ -4460,6 +4412,8 @@ function priceBookAdd(i){
  const item={name:r.name+" "+(r.volume??"")+(r.multi?" (комплект)":""),price:r.price==null?"":String(r.price),qty:"1",pack:r.multi||!r.pack?"":String(r.pack),mode:"unit",multi:r.multi,unknownPack:!r.pack||r.multi};
  if(priceCalcRows.length===1&&!priceCalcRows[0].name&&!priceCalcRows[0].price)priceCalcRows[0]=item;else priceCalcRows.push(item);
  priceCalcRefresh();
+ const calculator=$('manualPriceCalc');
+ if(calculator)calculator.open=true;
 }
 
 function priceCalcUI(){
@@ -5957,107 +5911,37 @@ function stockPrefs() {
   };
 }
 
-function stockUI() {
-  let f = stockPrefs(),
-    report = s.stockReport;
-  return (
-    '<div class="pagehead">Склад</div><section><small>Последний отчёт</small><h3>' +
-    esc(report?.name || "Нет отчёта") +
-    "</h3>" +
-    (report
-      ? "<small>Загружено: " +
-        esc(new Date(report.date).toLocaleString("ru-RU")) +
-        " · " +
-        report.rows.length +
-        " позиций</small>"
-      : "") +
-    "<details " +
-    (report ? "" : "open") +
-    '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
-    stockChanges() +
-    '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
-    esc(stockQuery) +
-    '" oninput="stockQuery=this.value;refreshStock()"><div class="stockchips">' +
-    ["Все", "FLASH", "CSD", "BEER", "LIPTON", "KEG", "BIB"]
-      .map(
-        (x) =>
-          '<button data-cat="' +
-          x +
-          '" class="' +
-          (x === f.cat ? "selected" : "") +
-          "\" onclick=\"stockSet('cat','" +
-          x +
-          "')\">" +
-          x +
-          "</button>",
-      )
-      .join("") +
-    '</div><div class="stockchips">' +
-    [
-      ["shortage", "Дефицит"],
-      ["all", "Все товары"],
-      ["available", "В наличии"],
-      ["critical", "Критично"],
-      ["low", "Мало"],
-      ["sufficient", "Достаточно"],
-      ["zero", "Нет"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<button data-mode="' +
-          k +
-          '" class="' +
-          (k === f.mode ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\">" +
-          n +
-          "</button>",
-      )
-      .join("") +
-    '</div><label>Сортировка</label><select id="stocksort" onchange="stockSet(\'sort\',this.value)">' +
-    [
-      ["brand", "По категориям и брендам"],
-      ["name", "По названию"],
-      ["asc", "Сначала мало"],
-      ["desc", "Сначала много"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<option value="' +
-          k +
-          '" ' +
-          (f.sort === k ? "selected" : "") +
-          ">" +
-          n +
-          "</option>",
-      )
-      .join("") +
-    '</select><details><summary>Дополнительные фильтры</summary><label>Малый остаток — менее упаковок</label><input type="number" min="1" value="' +
-    f.limit +
-    '" onchange="stockSet(\'limit\',Math.max(1,+this.value))">' +
-    [
-      ["keg", "Показывать кеги"],
-      ["bib", "Показывать БИБ"],
+const stockCategories = ["Все", "FLASH", "CSD", "BEER", "LIPTON", "KEG", "BIB"];
+const stockModes = [
+  ["all", "Все товары"], ["available", "В наличии"], ["shortage", "Малые и нулевые"],
+  ["critical", "Критично"], ["low", "Мало"], ["sufficient", "Достаточно"], ["zero", "Нет"],
+];
+const stockSorts = [
+  ["brand", "По категориям и брендам"], ["name", "По названию"],
+  ["asc", "Сначала мало"], ["desc", "Сначала много"],
+];
 
-      ["dis", "Скрывать снятые Flash"],
-    ]
-      .map(
-        ([k, t]) =>
-          '<label style="display:block"><input style="width:auto" type="checkbox" ' +
-          (f[k] ? "checked" : "") +
-          " onchange=\"stockSet('" +
-          k +
-          "',this.checked)\"> " +
-          t +
-          "</label>",
-      )
-      .join("") +
-    '</details><button onclick="copyStock()">Копировать выбранный список</button></section><div id="stockresults">' +
-    stockResults() +
-    "</div>"
-  );
+function stockOptions(options, selected) {
+  return options.map(([value,label])=>'<option value="'+value+'" '+(value===selected?'selected':'')+'>'+label+'</option>').join('');
+}
+
+function stockUI() {
+  const f=stockPrefs(), report=s.stockReport;
+  return '<h2 class="pagehead">Склад</h2><section><small>'+esc(report?.name||'Нет отчёта')+
+    (report?' · '+report.rows.length+' поз.':'')+'</small>'+
+    '<details '+(report?'':'open')+'><summary>Загрузить остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])">'+
+    '<textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p>'+
+    '<div id="stockcomparison">'+stockComparisonUI()+'</div>'+
+    '<input type="search" aria-label="Поиск на складе" placeholder="Название или объём" id="stocksearch" value="'+esc(stockQuery)+'" oninput="stockQuery=this.value;refreshStock()">'+
+    '<div class="list-filters"><select aria-label="Категория" onchange="stockSet(\'cat\',this.value)">'+stockOptions(stockCategories.map(cat=>[cat,cat]),f.cat)+'</select>'+
+    '<select aria-label="Наличие" onchange="stockSet(\'mode\',this.value)">'+stockOptions(stockModes,f.mode)+'</select></div>'+
+    '<button onclick="copyStock()">Копировать список</button></section><div id="stockresults">'+stockResults()+'</div>';
+}
+
+function stockComparisonUI() {
+  return s.stockReport && (s.stockPrevious || s.stockHistory?.length)
+    ? '<details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=stockChanges()"><summary>Сравнить с предыдущим отчётом</summary><div></div></details>'
+    : '';
 }
 
 function stockBase() {
@@ -6117,39 +6001,6 @@ function stockChanges() {
   );
 }
 
-function stockSummary() {
-  let f = stockPrefs(),
-    rows = stockBase().filter((r) => f.cat === "Все" || r.cat === f.cat);
-  return (
-    '<div class="grid stockstats">' +
-    [
-      ["all", "Позиций", rows.length],
-      ["available", "В наличии", rows.filter((r) => r.qty > 0).length],
-      ["low", "Мало", rows.filter((r) => stockLevel(r) === "low").length],
-      [
-        "critical",
-        "Критично",
-        rows.filter((r) => stockLevel(r) === "critical").length,
-      ],
-      ["zero", "Нет", rows.filter((r) => r.qty === 0).length],
-    ]
-      .map(
-        ([k, n, v]) =>
-          '<button class="stat ' +
-          (f.mode === k ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\"><small>" +
-          n +
-          "</small><strong>" +
-          v +
-          "</strong></button>",
-      )
-      .join("") +
-    "</div>"
-  );
-}
-
 function filteredStock() {
   let f = stockPrefs(),
     q = stockQuery.toLowerCase().replace(/,/g, ".").trim(),
@@ -6175,87 +6026,26 @@ function filteredStock() {
 
 function stockResults() {
   if (!s.stockReport) return "<section>Загрузите отчёт</section>";
-  let f = stockPrefs(),
-    rows = filteredStock(),
-    prev = new Map((s.stockPrevious?.rows || []).map((r) => [r.name, r.qty]));
-  let last = "";
-  if (f.sort === "brand") rows.sort(
-    (a, b) =>
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(a.cat) -
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(b.cat),
-  );
-  return (
-    "<p><small>Найдено: " +
-    rows.length +
-    "</small></p>" +
-    rows
-      .map((r) => {
-        let low = stockLevel(r) !== "sufficient",
-          tone = ["zero", "critical"].includes(stockLevel(r))
-            ? "#ff929b"
-            : low
-              ? "#f4c36b"
-              : "#66d5ac",
-          delta = prev.has(r.name) ? r.qty - prev.get(r.name) : null;
-        let heading =
-          f.sort === "brand" && last !== r.cat
-            ? '<h3 class="stockheading">' +
-              ({
-                FLASH: "Flash",
-                CSD: "Pepsi / 7UP / Mirinda",
-                LIPTON: "Lipton",
-                BEER: "Пиво",
-                KEG: "Кеги",
-                BIB: "Сиропы BIB",
-              }[r.cat] || r.cat) +
-              "</h3>"
-            : "";
-        last = r.cat;
-        return (
-          heading +
-          '<section class="stockitem"><div class="stocktop"><small>' +
-          esc(r.cat) +
-          '</small><small style="color:' +
-          tone +
-          '">' +
-          (r.qty === 0
-            ? "Нет в наличии"
-            : low
-              ? Math.floor(r.qty / r.pack) === 0
-                ? "Критический остаток"
-                : "Малый остаток"
-              : "В наличии") +
-          "</small></div><b>" +
-          esc(r.name) +
-          '</b><small>'+esc(stockRiskHint(r,r,s.stockReport))+'</small><button onclick="excludeStock(' +
-          s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
-          ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
-          fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
-          "</strong><small> " +
-          (r.keg ? "кег" : r.cat === "BIB" ? "BIB" : "уп.") +
-          "</small></div>" +
-          (r.keg || r.cat === "BIB"
-            ? ""
-            : "<div><strong>" +
-              fmt(r.qty % r.pack) +
-              "</strong><small> шт. россыпью</small></div>") +
-          "</div><small>" +
-          (r.keg || r.cat === "BIB" ? "" : r.pack + " шт. в упаковке") +
-          (delta === null
-            ? ""
-            : " · Δ " +
-              (delta > 0 ? "+" : "") +
-              fmt(delta) +
-              (r.keg ? " кег" : r.cat === "BIB" ? " BIB" : " шт.")) +
-          "</small></section>"
-        );
-      })
-      .join("") +
-    (rows.length
-      ? ""
-      : "<section>Нет товаров по выбранным фильтрам</section>") +
-    "<small>Пустое количество в строке товара считается нулём. Отсутствующие строки не считаются нулевыми.</small>"
-  );
+  const f=stockPrefs(), rows=filteredStock(), indexes=new Map();
+  s.stockReport.rows.forEach((row,index)=>{
+    const key=stockKey(row);
+    if(!indexes.has(key))indexes.set(key,index);
+  });
+  if(f.sort==='brand')rows.sort((a,b)=>stockCategories.indexOf(a.cat)-stockCategories.indexOf(b.cat));
+  if(!rows.length)return '<section>Нет товаров по выбранным фильтрам</section>';
+  let last;
+  return '<section class="stock-list">'+rows.map(r=>{
+    const heading=f.sort==='brand'&&last!==r.cat?'<h3>'+esc(r.cat)+'</h3>':'';
+    last=r.cat;
+    const level=stockLevel(r);
+    const label={zero:'Нет в наличии',critical:'Критический остаток',low:'Малый остаток'}[level]||'В наличии';
+    const counted=r.keg||r.bib;
+    const amount=counted?fmt(r.qty)+(r.keg?' кег':' BIB'):fmt(r.qty)+' шт.';
+    const packs=counted?'':fmt(Math.floor(r.qty/r.pack))+' уп.'+(r.qty%r.pack?' + '+fmt(r.qty%r.pack)+' шт.':'');
+    return heading+'<div class="stock-list-row"><div><b>'+esc(r.name)+'</b><small>'+label+'</small></div>'+
+      '<div><strong>'+amount+'</strong><small>'+packs+'</small></div>'+
+      '<button aria-label="Исключить товар" onclick="excludeStock('+indexes.get(stockKey(r))+')">⋯</button></div>';
+  }).join('')+'</section>'+stockExclusionEditor();
 }
 
 function parseStock(lines) {
@@ -6378,20 +6168,10 @@ function openShortage(cat = "Все") {
 function stockSet(k, v) {
   s.stockFilters = { ...stockPrefs(), [k]: v };
   save();
-  refreshStock();
+  if ($("stockresults")) refreshStock();
 }
 
 function refreshStock() {
-  let f = stockPrefs();
-  document
-    .querySelectorAll("[data-cat]")
-    .forEach((b) => b.classList.toggle("selected", b.dataset.cat === f.cat));
-  document
-    .querySelectorAll("[data-mode]")
-    .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
-  $("stocksummary").innerHTML =
-    stockSummary() +
-    stockChanges();
   $("stockresults").innerHTML = stockResults();
 }
 
@@ -6541,7 +6321,12 @@ function excludedStockUI() {
 }
 
 function stockSettingsUI() {
-  return (s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
+  const f=stockPrefs();
+  const filters='<label>Сортировка<select onchange="stockSet(\'sort\',this.value)">'+stockOptions(stockSorts,f.sort)+'</select></label>'+
+    '<label>Малый остаток, уп.<input type="number" min="1" value="'+f.limit+'" onchange="stockSet(\'limit\',Math.max(1,+this.value))"></label>'+
+    [['keg','Показывать кеги'],['bib','Показывать БИБ'],['dis','Скрывать снятые Flash']].map(([key,label])=>
+      '<label><input type="checkbox" '+(f[key]?'checked':'')+' data-key="'+key+'" onchange="stockSet(this.dataset.key,this.checked)"> '+label+'</label>').join('');
+  return filters+excludedStockUI()+(s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
     ['all','FLASH','BEER','CSD','LIPTON','KEG','BIB'].map(cat=>'<label>'+ (cat==='all'?'Общий':cat)+'<input type="number" min="0" step="1" data-cat="'+cat+'" value="'+(s.stockThresholds?.[cat]??'')+'" onchange="saveStockThreshold(this)"></label>').join('')+'</details>';
 }
 function saveStockThreshold(input) {

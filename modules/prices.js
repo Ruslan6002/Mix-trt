@@ -94,9 +94,9 @@ async function savePriceRows(rows,name) {
 function priceImport(file) { return importSelected(file); }
 
 function priceBookUI() {
-  return '<section><h3>Прайс</h3><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
+  return '<section><small>' + esc(s.priceBook?.name || "Прайс не загружен") +
     ' · ' + listedPrices().length + ' позиций</small><details><summary>Обновить прайс Excel или PDF</summary><input id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])"></details><p id="priceImportStatus" role="status"></p>' +
-    '<label for="priceQuery">Поиск товара</label><input type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><label for="priceCategory">Категория</label><select id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select><div id="priceBookResults"></div></section>';
+    '<div class="list-filters"><input aria-label="Поиск товара" type="search" id="priceQuery" placeholder="Название или объём" oninput="priceBookSearch(this.value)"><select aria-label="Категория" id="priceCategory" onchange="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value)"><option>Все</option><option>FLASH</option><option>BEER</option><option>CSD</option><option>LIPTON</option><option>Прочее</option></select></div><div id="priceBookResults"></div></section>';
 }
 
 function priceSearchText(value) {
@@ -120,9 +120,9 @@ function priceBookSearch(q,limit = 30) {
     const info = productInfo(r.name);
     return !info.discontinued && (category === "Все" || category === priceGroup(r)) && tokens.every(token => text.includes(token));
   });
-  el.innerHTML = rows.slice(0,limit).map(({r,i}) => '<div class="task"><b>' + esc(r.name) + ' ' + esc(r.volume ?? "") +
-    '</b><small> · ' + (r.price==null?'Цена не указана':fmt(r.price)+' ₸') + (r.pack ? ' · ' + r.pack + ' шт./уп.' : '') +
-    '</small><button onclick="priceBookAdd(' + i + ')">+ Добавить</button></div>').join("") || "<small>Нет товаров</small>";
+  el.innerHTML = rows.slice(0,limit).map(({r,i}) => '<div class="task price-row"><b>' + esc(r.name) + ' ' + esc(r.volume ?? "") +
+    '</b><small>' + (r.price==null?'Цена не указана':fmt(r.price)+' ₸') +
+    '</small><button aria-label="Добавить товар" onclick="priceBookAdd(' + i + ')">+</button></div>').join("") || "<small>Нет товаров</small>";
   if (rows.length > limit) el.insertAdjacentHTML('beforeend','<button onclick="priceBookSearch(document.getElementById(&quot;priceQuery&quot;).value,' + (limit + 30) + ')">Ещё товары</button>');
 }
 
@@ -131,6 +131,8 @@ function priceBookAdd(i){
  const item={name:r.name+" "+(r.volume??"")+(r.multi?" (комплект)":""),price:r.price==null?"":String(r.price),qty:"1",pack:r.multi||!r.pack?"":String(r.pack),mode:"unit",multi:r.multi,unknownPack:!r.pack||r.multi};
  if(priceCalcRows.length===1&&!priceCalcRows[0].name&&!priceCalcRows[0].price)priceCalcRows[0]=item;else priceCalcRows.push(item);
  priceCalcRefresh();
+ const calculator=$('manualPriceCalc');
+ if(calculator)calculator.open=true;
 }
 
 function priceCalcUI(){

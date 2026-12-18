@@ -74,107 +74,37 @@ function stockPrefs() {
   };
 }
 
-function stockUI() {
-  let f = stockPrefs(),
-    report = s.stockReport;
-  return (
-    '<div class="pagehead">Склад</div><section><small>Последний отчёт</small><h3>' +
-    esc(report?.name || "Нет отчёта") +
-    "</h3>" +
-    (report
-      ? "<small>Загружено: " +
-        esc(new Date(report.date).toLocaleString("ru-RU")) +
-        " · " +
-        report.rows.length +
-        " позиций</small>"
-      : "") +
-    "<details " +
-    (report ? "" : "open") +
-    '><summary>Загрузить новые остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])"><textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p></section><div id="stocksummary">' +
-    stockSummary() +
-    stockChanges() +
-    '</div><section><input type="search" placeholder="Поиск: Pepsi, Ultra, 0.43…" id="stocksearch" value="' +
-    esc(stockQuery) +
-    '" oninput="stockQuery=this.value;refreshStock()"><div class="stockchips">' +
-    ["Все", "FLASH", "CSD", "BEER", "LIPTON", "KEG", "BIB"]
-      .map(
-        (x) =>
-          '<button data-cat="' +
-          x +
-          '" class="' +
-          (x === f.cat ? "selected" : "") +
-          "\" onclick=\"stockSet('cat','" +
-          x +
-          "')\">" +
-          x +
-          "</button>",
-      )
-      .join("") +
-    '</div><div class="stockchips">' +
-    [
-      ["shortage", "Дефицит"],
-      ["all", "Все товары"],
-      ["available", "В наличии"],
-      ["critical", "Критично"],
-      ["low", "Мало"],
-      ["sufficient", "Достаточно"],
-      ["zero", "Нет"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<button data-mode="' +
-          k +
-          '" class="' +
-          (k === f.mode ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\">" +
-          n +
-          "</button>",
-      )
-      .join("") +
-    '</div><label>Сортировка</label><select id="stocksort" onchange="stockSet(\'sort\',this.value)">' +
-    [
-      ["brand", "По категориям и брендам"],
-      ["name", "По названию"],
-      ["asc", "Сначала мало"],
-      ["desc", "Сначала много"],
-    ]
-      .map(
-        ([k, n]) =>
-          '<option value="' +
-          k +
-          '" ' +
-          (f.sort === k ? "selected" : "") +
-          ">" +
-          n +
-          "</option>",
-      )
-      .join("") +
-    '</select><details><summary>Дополнительные фильтры</summary><label>Малый остаток — менее упаковок</label><input type="number" min="1" value="' +
-    f.limit +
-    '" onchange="stockSet(\'limit\',Math.max(1,+this.value))">' +
-    [
-      ["keg", "Показывать кеги"],
-      ["bib", "Показывать БИБ"],
+const stockCategories = ["Все", "FLASH", "CSD", "BEER", "LIPTON", "KEG", "BIB"];
+const stockModes = [
+  ["all", "Все товары"], ["available", "В наличии"], ["shortage", "Малые и нулевые"],
+  ["critical", "Критично"], ["low", "Мало"], ["sufficient", "Достаточно"], ["zero", "Нет"],
+];
+const stockSorts = [
+  ["brand", "По категориям и брендам"], ["name", "По названию"],
+  ["asc", "Сначала мало"], ["desc", "Сначала много"],
+];
 
-      ["dis", "Скрывать снятые Flash"],
-    ]
-      .map(
-        ([k, t]) =>
-          '<label style="display:block"><input style="width:auto" type="checkbox" ' +
-          (f[k] ? "checked" : "") +
-          " onchange=\"stockSet('" +
-          k +
-          "',this.checked)\"> " +
-          t +
-          "</label>",
-      )
-      .join("") +
-    '</details><button onclick="copyStock()">Копировать выбранный список</button></section><div id="stockresults">' +
-    stockResults() +
-    "</div>"
-  );
+function stockOptions(options, selected) {
+  return options.map(([value,label])=>'<option value="'+value+'" '+(value===selected?'selected':'')+'>'+label+'</option>').join('');
+}
+
+function stockUI() {
+  const f=stockPrefs(), report=s.stockReport;
+  return '<h2 class="pagehead">Склад</h2><section><small>'+esc(report?.name||'Нет отчёта')+
+    (report?' · '+report.rows.length+' поз.':'')+'</small>'+
+    '<details '+(report?'':'open')+'><summary>Загрузить остатки</summary><input type="file" id="stockfile" accept=".pdf,.txt,.xlsx,.xls,.html,.htm" onchange="if(this.files[0])importSelected(this.files[0])">'+
+    '<textarea placeholder="Вставить PDF или текст" onpaste="stockPaste(event)"></textarea><button onclick="stockClipboard()">Из буфера</button></details><p id="stockstatus" role="status"></p>'+
+    '<div id="stockcomparison">'+stockComparisonUI()+'</div>'+
+    '<input type="search" aria-label="Поиск на складе" placeholder="Название или объём" id="stocksearch" value="'+esc(stockQuery)+'" oninput="stockQuery=this.value;refreshStock()">'+
+    '<div class="list-filters"><select aria-label="Категория" onchange="stockSet(\'cat\',this.value)">'+stockOptions(stockCategories.map(cat=>[cat,cat]),f.cat)+'</select>'+
+    '<select aria-label="Наличие" onchange="stockSet(\'mode\',this.value)">'+stockOptions(stockModes,f.mode)+'</select></div>'+
+    '<button onclick="copyStock()">Копировать список</button></section><div id="stockresults">'+stockResults()+'</div>';
+}
+
+function stockComparisonUI() {
+  return s.stockReport && (s.stockPrevious || s.stockHistory?.length)
+    ? '<details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=stockChanges()"><summary>Сравнить с предыдущим отчётом</summary><div></div></details>'
+    : '';
 }
 
 function stockBase() {
@@ -234,39 +164,6 @@ function stockChanges() {
   );
 }
 
-function stockSummary() {
-  let f = stockPrefs(),
-    rows = stockBase().filter((r) => f.cat === "Все" || r.cat === f.cat);
-  return (
-    '<div class="grid stockstats">' +
-    [
-      ["all", "Позиций", rows.length],
-      ["available", "В наличии", rows.filter((r) => r.qty > 0).length],
-      ["low", "Мало", rows.filter((r) => stockLevel(r) === "low").length],
-      [
-        "critical",
-        "Критично",
-        rows.filter((r) => stockLevel(r) === "critical").length,
-      ],
-      ["zero", "Нет", rows.filter((r) => r.qty === 0).length],
-    ]
-      .map(
-        ([k, n, v]) =>
-          '<button class="stat ' +
-          (f.mode === k ? "selected" : "") +
-          "\" onclick=\"stockSet('mode','" +
-          k +
-          "')\"><small>" +
-          n +
-          "</small><strong>" +
-          v +
-          "</strong></button>",
-      )
-      .join("") +
-    "</div>"
-  );
-}
-
 function filteredStock() {
   let f = stockPrefs(),
     q = stockQuery.toLowerCase().replace(/,/g, ".").trim(),
@@ -292,87 +189,26 @@ function filteredStock() {
 
 function stockResults() {
   if (!s.stockReport) return "<section>Загрузите отчёт</section>";
-  let f = stockPrefs(),
-    rows = filteredStock(),
-    prev = new Map((s.stockPrevious?.rows || []).map((r) => [r.name, r.qty]));
-  let last = "";
-  if (f.sort === "brand") rows.sort(
-    (a, b) =>
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(a.cat) -
-      ["FLASH", "CSD", "LIPTON", "BEER", "KEG", "BIB"].indexOf(b.cat),
-  );
-  return (
-    "<p><small>Найдено: " +
-    rows.length +
-    "</small></p>" +
-    rows
-      .map((r) => {
-        let low = stockLevel(r) !== "sufficient",
-          tone = ["zero", "critical"].includes(stockLevel(r))
-            ? "#ff929b"
-            : low
-              ? "#f4c36b"
-              : "#66d5ac",
-          delta = prev.has(r.name) ? r.qty - prev.get(r.name) : null;
-        let heading =
-          f.sort === "brand" && last !== r.cat
-            ? '<h3 class="stockheading">' +
-              ({
-                FLASH: "Flash",
-                CSD: "Pepsi / 7UP / Mirinda",
-                LIPTON: "Lipton",
-                BEER: "Пиво",
-                KEG: "Кеги",
-                BIB: "Сиропы BIB",
-              }[r.cat] || r.cat) +
-              "</h3>"
-            : "";
-        last = r.cat;
-        return (
-          heading +
-          '<section class="stockitem"><div class="stocktop"><small>' +
-          esc(r.cat) +
-          '</small><small style="color:' +
-          tone +
-          '">' +
-          (r.qty === 0
-            ? "Нет в наличии"
-            : low
-              ? Math.floor(r.qty / r.pack) === 0
-                ? "Критический остаток"
-                : "Малый остаток"
-              : "В наличии") +
-          "</small></div><b>" +
-          esc(r.name) +
-          '</b><small>'+esc(stockRiskHint(r,r,s.stockReport))+'</small><button onclick="excludeStock(' +
-          s.stockReport.rows.findIndex((x) => stockKey(x) === stockKey(r)) +
-          ')">⋯ Исключить</button><div class="stocktop stocknumbers"><div><strong>' +
-          fmt(r.keg || r.cat === "BIB" ? r.qty : Math.floor(r.qty / r.pack)) +
-          "</strong><small> " +
-          (r.keg ? "кег" : r.cat === "BIB" ? "BIB" : "уп.") +
-          "</small></div>" +
-          (r.keg || r.cat === "BIB"
-            ? ""
-            : "<div><strong>" +
-              fmt(r.qty % r.pack) +
-              "</strong><small> шт. россыпью</small></div>") +
-          "</div><small>" +
-          (r.keg || r.cat === "BIB" ? "" : r.pack + " шт. в упаковке") +
-          (delta === null
-            ? ""
-            : " · Δ " +
-              (delta > 0 ? "+" : "") +
-              fmt(delta) +
-              (r.keg ? " кег" : r.cat === "BIB" ? " BIB" : " шт.")) +
-          "</small></section>"
-        );
-      })
-      .join("") +
-    (rows.length
-      ? ""
-      : "<section>Нет товаров по выбранным фильтрам</section>") +
-    "<small>Пустое количество в строке товара считается нулём. Отсутствующие строки не считаются нулевыми.</small>"
-  );
+  const f=stockPrefs(), rows=filteredStock(), indexes=new Map();
+  s.stockReport.rows.forEach((row,index)=>{
+    const key=stockKey(row);
+    if(!indexes.has(key))indexes.set(key,index);
+  });
+  if(f.sort==='brand')rows.sort((a,b)=>stockCategories.indexOf(a.cat)-stockCategories.indexOf(b.cat));
+  if(!rows.length)return '<section>Нет товаров по выбранным фильтрам</section>';
+  let last;
+  return '<section class="stock-list">'+rows.map(r=>{
+    const heading=f.sort==='brand'&&last!==r.cat?'<h3>'+esc(r.cat)+'</h3>':'';
+    last=r.cat;
+    const level=stockLevel(r);
+    const label={zero:'Нет в наличии',critical:'Критический остаток',low:'Малый остаток'}[level]||'В наличии';
+    const counted=r.keg||r.bib;
+    const amount=counted?fmt(r.qty)+(r.keg?' кег':' BIB'):fmt(r.qty)+' шт.';
+    const packs=counted?'':fmt(Math.floor(r.qty/r.pack))+' уп.'+(r.qty%r.pack?' + '+fmt(r.qty%r.pack)+' шт.':'');
+    return heading+'<div class="stock-list-row"><div><b>'+esc(r.name)+'</b><small>'+label+'</small></div>'+
+      '<div><strong>'+amount+'</strong><small>'+packs+'</small></div>'+
+      '<button aria-label="Исключить товар" onclick="excludeStock('+indexes.get(stockKey(r))+')">⋯</button></div>';
+  }).join('')+'</section>'+stockExclusionEditor();
 }
 
 function parseStock(lines) {
@@ -495,20 +331,10 @@ function openShortage(cat = "Все") {
 function stockSet(k, v) {
   s.stockFilters = { ...stockPrefs(), [k]: v };
   save();
-  refreshStock();
+  if ($("stockresults")) refreshStock();
 }
 
 function refreshStock() {
-  let f = stockPrefs();
-  document
-    .querySelectorAll("[data-cat]")
-    .forEach((b) => b.classList.toggle("selected", b.dataset.cat === f.cat));
-  document
-    .querySelectorAll("[data-mode]")
-    .forEach((b) => b.classList.toggle("selected", b.dataset.mode === f.mode));
-  $("stocksummary").innerHTML =
-    stockSummary() +
-    stockChanges();
   $("stockresults").innerHTML = stockResults();
 }
 
@@ -658,7 +484,12 @@ function excludedStockUI() {
 }
 
 function stockSettingsUI() {
-  return (s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
+  const f=stockPrefs();
+  const filters='<label>Сортировка<select onchange="stockSet(\'sort\',this.value)">'+stockOptions(stockSorts,f.sort)+'</select></label>'+
+    '<label>Малый остаток, уп.<input type="number" min="1" value="'+f.limit+'" onchange="stockSet(\'limit\',Math.max(1,+this.value))"></label>'+
+    [['keg','Показывать кеги'],['bib','Показывать БИБ'],['dis','Скрывать снятые Flash']].map(([key,label])=>
+      '<label><input type="checkbox" '+(f[key]?'checked':'')+' data-key="'+key+'" onchange="stockSet(this.dataset.key,this.checked)"> '+label+'</label>').join('');
+  return filters+excludedStockUI()+(s.stockReport?'<p>'+esc(reportHealth(s).find(r=>r.key==='stock')?.status||'')+' · '+(s.stockReport.complete?'Полный отчёт':'Полнота не подтверждена')+'</p><label><input type="checkbox" '+(s.stockReport.complete?'checked':'')+' onchange="if(commitState({...s,stockReport:{...s.stockReport,complete:this.checked}}))render()"> Подтверждаю полноту отчёта</label>':'')+'<details><summary>Пороги малого остатка, шт.</summary><small>Пустое поле категории использует общий порог. Без настроек действует порог в упаковках.</small>'+
     ['all','FLASH','BEER','CSD','LIPTON','KEG','BIB'].map(cat=>'<label>'+ (cat==='all'?'Общий':cat)+'<input type="number" min="0" step="1" data-cat="'+cat+'" value="'+(s.stockThresholds?.[cat]??'')+'" onchange="saveStockThreshold(this)"></label>').join('')+'</details>';
 }
 function saveStockThreshold(input) {

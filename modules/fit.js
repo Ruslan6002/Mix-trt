@@ -1,23 +1,21 @@
-let currentFitQuery='', currentFitFilter='all';
-function currentFitRows(){
-  const query=currentFitQuery.trim().toLocaleLowerCase('ru');
+function currentFitRows(search = "", filter = "all"){
+  const query=search.trim().toLocaleLowerCase('ru');
   return (s.detail?.fit||[]).filter(r=>{
     const hasBeer=Number.isFinite(r.beer),hasNon=Number.isFinite(r.non);
     return (!query||[r.name,r.id,shopAddress(r)].some(v=>String(v||'').toLocaleLowerCase('ru').includes(query))) &&
-      (currentFitFilter==='all'||currentFitFilter==='beer'&&hasBeer||currentFitFilter==='non'&&hasNon||currentFitFilter==='missing'&&(!hasBeer||!hasNon));
+      (filter==='all'||filter==='beer'&&hasBeer||filter==='non'&&hasNon||filter==='missing'&&(!hasBeer||!hasNon));
   }).map(r=>'<div class="fit-current-row"><b>'+esc(r.name)+'</b><span>Beer '+routeFitValue(r.beer)+' · NonAlco '+routeFitValue(r.non)+'</span></div>').join('')||'<p>Нет данных по запросу.</p>';
 }
-function currentFitUI(){
-  return '<section><h2>FIT</h2><small>'+esc(s.detail?.dataAsOf||'Нет отчёта')+'</small><input type="search" aria-label="Поиск точки" placeholder="Название, адрес или ID" value="'+esc(currentFitQuery)+'" oninput="currentFitQuery=this.value;refreshCurrentFit()">'+
-    '<select aria-label="Фильтр FIT" onchange="currentFitFilter=this.value;refreshCurrentFit()">'+[['all','Все точки'],['beer','С Beer'],['non','С NonAlco'],['missing','Есть пропуски']].map(([value,label])=>'<option value="'+value+'" '+(value===currentFitFilter?'selected':'')+'>'+label+'</option>').join('')+'</select><div id="currentFitRows">'+currentFitRows()+'</div></section>'+
-    '<section><details '+(fitMatricesOpened?'open':'')+' ontoggle="if(this.open)openFitMatrices(this)"><summary>Матрицы ассортимента</summary><div>'+ (fitMatricesOpened?salesFitGuideUI():'')+'</div></details></section>';
+function currentFitUI() {
+  const options=[['all','Все точки'],['beer','С Beer'],['non','С NonAlco'],['missing','Есть пропуски']];
+  return '<h2 class="pagehead">FIT</h2><section><div class="stocktop"><small>'+esc(s.detail?.dataAsOf||'Нет отчёта')+'</small><button onclick="go(18)">Матрицы</button></div>'+
+    '<div class="list-filters"><input id="currentFitQuery" type="search" aria-label="Поиск точки" placeholder="Название, адрес или ID" oninput="refreshCurrentFit()">'+
+    '<select id="currentFitFilter" aria-label="Фильтр FIT" onchange="refreshCurrentFit()">'+options.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></div>'+
+    '<div id="currentFitRows">'+currentFitRows()+'</div></section>';
 }
-let fitMatricesOpened=false;
-function openFitMatrices(details){
-  fitMatricesOpened=true;
-  if(!details.lastElementChild.children.length)details.lastElementChild.innerHTML=salesFitGuideUI();
+function refreshCurrentFit() {
+  $("currentFitRows").innerHTML=currentFitRows($("currentFitQuery").value,$("currentFitFilter").value);
 }
-function refreshCurrentFit(){ $("currentFitRows").innerHTML=currentFitRows(); }
 
 function fitRules(type, beer) {
   const rules = [],

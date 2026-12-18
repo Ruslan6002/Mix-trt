@@ -29,7 +29,7 @@ const restoredUI = readUI();
 let tab =
   Number.isInteger(restoredUI.tab) &&
   restoredUI.tab >= 0 &&
-  restoredUI.tab <= 15
+  restoredUI.tab <= 18
     ? restoredUI.tab
     : 0;
 if(tab===5) tab=9;
@@ -42,12 +42,12 @@ const tabs = [
   "Склад",
   "",
   "Документы",
-  "Детализация",
+  "KPI",
   "ChatGPT",
   "Ещё",
   "",
   "Прайс",
-  "FIT", "Архив отчётов", "Настройки iPhone", "Резервная копия", "Выписка ДЗ",
+  "FIT", "Архив отчётов", "Настройки iPhone", "Резервная копия", "Выписка ДЗ", "Сканер", "Матрицы",
 ];
 const $ = (id) => document.getElementById(id),
   esc = (x) =>
@@ -94,11 +94,6 @@ var indexedClients, indexedRoutes, currentOutletIndex;
 
 let fdWorkerPromise,
   fdCandidates = [];
-
-if (!s.weekRoute) {
-  s.weekRoute = {};
-  save();
-}
 
 const FIT_BUILTIN_PHOTOS = {
   "Большая Кружка Мягкое": "icons/fit/sku-01.jpg",

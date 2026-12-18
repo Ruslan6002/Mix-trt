@@ -42,7 +42,15 @@ function buildChartUI(today) {
     (p && p.days>0?path(anchor+' L302 '+y(Math.max(p.afterPending,p.plan*p.goal/100)),'#bf672c','4 3'):'')+path(line,'#29886e')+(p?.next!=null && proj.tomorrow.startsWith(month)?path(anchor+' L'+x(proj.tomorrow)+' '+y(p.next*p.plan/100),'#9376ce','2 3'):'')+
     (p?.monthLit!=null?path(anchor+' L302 '+y(p.monthLit),'#4385c0','7 4'):'')+observed+'</svg>'+
     '<small>Факт · цель · вывоз · прогноз</small><p id="chartPoint" role="status">Нажмите на дату на графике</p>':'<p>Нет снимков KPI за этот месяц.</p>';
-  return '<section id="kpiCharts">'+header+chart+'<details><summary>Дневной план</summary>'+dailySalesChart(month,cat,points,p)+'</details></section>';
+  return '<section id="kpiCharts">'+header+chart+'<details id="dayPlan" ontoggle="if(this.open&&!this.lastElementChild.innerHTML)fillDailySalesChart(this.lastElementChild)"><summary>Дневной план</summary><div></div></details></section>';
+}
+
+function fillDailySalesChart(el) {
+  const today=new Date().toLocaleDateString('sv-SE');
+  const month=$('kpiCharts').querySelector('select').value;
+  const cat=kpiCategory(s.chartCat)||'BEER';
+  const item=month===today.slice(0,7)?currentProjection(today)?.items.find(r=>r.cat===cat):null;
+  el.innerHTML=dailySalesChart(month,cat,datedKpiPoints(s,month,cat),item);
 }
 
 function dailySalesChart(month,cat,points,p) {
@@ -80,24 +88,22 @@ function dailySalesChart(month,cat,points,p) {
   }).join(' ');
   return '<svg viewBox="0 0 330 148" role="img" aria-label="Прирост KPI, заявки и дневной темп" style="width:100%"><path stroke="#94a3b8" d="M20 '+y(0)+'H318"/>'+bars+line(originalRate,'#596777')+line(p?.rate,'#8c6bc4')+'<path fill="none" stroke="#be8220" stroke-width="2.5" d="'+steps+'"/>'+hitAreas+'<g fill="currentColor" font-size="10"><text x="3" y="13">л</text><text x="18" y="143">01</text><text x="306" y="143">'+lastDay+'</text></g></svg>'+
     '<small>Прирост · заявки · план · темп</small>'+
-    (p?'<p>Средний темп '+forecastLit(p.rate)+' · необходимый '+forecastLit(p.need)+' за рабочий день.</p>':'')+
-    '<details><summary>Данные по датам</summary>'+data.map(r=>'<details id="plan-'+r.day+'"><summary>'+r.day+'</summary><p>'+(r.actual===null?'нет прироста':signedChange(r.actual,'л')+' с '+r.from)+' · заявки '+(r.orders===null?'нет отчёта':forecastLit(r.orders))+'</p>'+planDayDetails(plans.get(r.day),r.from && monoDay(r.from,1)===r.day?r.actual:null)+'</details>').join('')+'</details>';
+    '<p id="dailyPlanPoint" role="status">Нажмите на день на графике</p>'+
+    data.map(r=>'<template id="plan-'+r.day+'">'+planDayDetails(plans.get(r.day),r.actual,r.orders)+'</template>').join('');
+
 }
 
 function openDailyPlan(day) {
-  const el=$('plan-'+day);if(!el)return;
-  for(let node=el;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
-  el.scrollIntoView?.({block:'nearest'});
+  const point=$('dailyPlanPoint');
+  const data=$('plan-'+day);
+  if(point&&data)point.textContent=day+' · '+data.innerHTML;
 }
 
-function planDayDetails(entry,actual) {
-  if(!entry) return '<small>Снимка плана за этот день нет.</small>';
-  const {opening,latest,reason}=entry;
-  return '<p>Первый снимок дня · '+forecastLit(opening.need)+' · факт '+forecastLit(opening.fact)+
-    ' · ожидалось '+forecastLit(opening.pending)+'<br>Прирост факта за день '+forecastLit(actual)+' · отклонение факта от плана '+(Number.isFinite(actual)&&Number.isFinite(opening.need)?signedChange(actual-opening.need,'л'):'—')+'<br>Заявки '+forecastLit(latest.todayLit)+
-    ' · отклонение заявок от плана '+(opening.need===null?'—':latest.hasToday?signedChange(latest.todayLit-opening.need,'л'):'нет отчёта')+
-    '<br>Остаток '+forecastLit(latest.left)+' · рабочих дней '+fmt(latest.days)+
-    ' · новый темп '+forecastLit(latest.need)+' · '+esc(reason)+'</p>';
+function planDayDetails(entry,actual,orders) {
+  const values=entry?['План '+forecastLit(entry.opening.need),'Новый темп '+forecastLit(entry.latest.need)]:[];
+  if(Number.isFinite(actual))values.push('Прирост '+forecastLit(actual));
+  if(Number.isFinite(orders))values.push('Заявки '+forecastLit(orders));
+  return values.join(' · ');
 }
 
 function showChartPoint(day,lit,plan) {

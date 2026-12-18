@@ -2,7 +2,6 @@
 function go(i) {
   if(i===10)i=0;
   if(!Number.isInteger(i)||i<0||i>=tabs.length||i===5)i=9;
-  rememberView();
   tab = i;
   render();
 }
@@ -10,7 +9,7 @@ function go(i) {
 function ico(i) {
   return (
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    (i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
+    (i === 17 ? '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M7 12h10"/>' : i === 11 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h2m4 0h2M8 18h2m4 0h2"/>' : i === 12 ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M4 9h16M4 15h16"/>' : paths[i] || paths[6]) +
     "</svg>"
   );
 }
@@ -33,57 +32,56 @@ function compactHomeUI() {
   const valid = periodMonth(s.detail?.period) === today.slice(0,7);
   const cards = ['BEER','Flash','CSD','Lipton'].map(cat => {
     const item = projection?.items.find(k => k.cat === cat);
-    const k = s.kpi.find(k => k.name === cat);
-    const fact = valid ? s.detail.kpi.find(k => k.name===cat) : k;
+    const fact = valid ? s.detail.kpi.find(k => kpiCategory(k.name) === cat) : null;
     const current = fact?.plan ? 100*fact.fact/fact.plan : null;
     return '<article class="sales-kpi"><b>'+esc(cat==='CSD'?'CSD / Pepsi':cat)+'</b><strong>'+percent(current)+'</strong><footer>Прогноз <b>'+percent(item?.end)+'</b></footer></article>';
   }).join('');
   return '<h2 class="pagehead">'+esc(new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'}))+'</h2><div class="sales-kpis">'+cards+'</div>'+
-    '<section><label for="quickReport"><b>Загрузить отчёт</b></label><input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])">'+
-    '<p id="salesImportStatus" role="status"></p><div id="noticeList"></div>'+freshnessUI()+'</section>';
+    '<section><label class="quick-import">Загрузить отчёт<input id="quickReport" type="file" onchange="if(this.files[0])importSelected(this.files[0])"></label>'+
+    '<p id="salesImportStatus" role="status"></p><div id="noticeList"></div>'+'</section>';
 
 }
 
+const primaryTabs = [0, 7, 17, 12, 9];
+let activeNavigation;
+
 function render() {
-  if(tab!==11)closeOrderCamera();
+  if (tab !== 17) closeOrderCamera();
   rolloverMonth();
   rememberView();
-  $("nav").innerHTML = [0, 7, 12, 9]
-    .map(
-      (i) =>
-        '<button class="' +
-        (tab === i || (i === 9 && ![0, 7, 12].includes(tab))
-          ? "active"
-          : "") +
-        '" onclick="go(' +
-        i +
-        ')" aria-label="' +
-        tabs[i] +
-        '">' +
-        ico(i) +
-        "<span>" +
-        ({ 7: "KPI", 3: "Клиенты", 9: "Ещё" }[i] || tabs[i]) +
-        "</span></button>",
-    )
-    .join("");
+  const active = primaryTabs.includes(tab) ? tab : 9;
+  if (active !== activeNavigation) {
+    $("nav").innerHTML = primaryTabs.map(i =>
+      '<button class="' + (active === i ? 'active" aria-current="page' : '') +
+      '" onclick="go(' + i + ')">' + ico(i) + '<span>' + tabs[i] + '</span></button>'
+    ).join('');
+    activeNavigation = active;
+  }
   let h = "";
   if (tab === 0) {
     h = compactHomeUI();
   } else if (tab === 2) {
     h = monoUI();
   } else if (tab === 11) {
-    h = '<div class="pagehead">Прайс и калькулятор</div><button onclick="go(9)">← Инструменты</button>'+priceBookUI()+photoOrderUI()+priceCalcUI();
+    h = '<h2 class="pagehead">Прайс</h2>'+priceBookUI()+
+      '<section><details id="manualPriceCalc"><summary>Калькулятор</summary>'+priceCalcUI()+'</details></section>';
+  } else if (tab === 17) {
+    h = '<h2 class="pagehead">Сканер</h2><input hidden id="priceBookFile" type="file" accept=".xlsx,.xls,.pdf" onchange="if(this.files[0])priceImport(this.files[0])">'+photoOrderUI();
   } else if (tab === 12) {
     h = currentFitUI();
+  } else if (tab === 18) {
+    h = '<h2 class="pagehead">Матрицы</h2>'+salesFitGuideUI();
   } else if (tab === 9) {
-    h =
-      '<div class="pagehead">Все инструменты</div><section><div class="menu">' +
-      [4, 11, 16, 6, 2, 3, 1, 8, 13, 14, 15].map((i) => shortcut(i)).join("") +
-      '</div></section>';
+    const group=(title,items)=>'<section class="tool-group"><h3>'+title+'</h3>'+items.map(i=>shortcut(i)).join('')+'</section>';
+    h = '<h2 class="pagehead">Ещё</h2>'+
+      group('Продажи', [4,11,16,2])+
+      group('Клиенты и задачи', [3,1,18,8])+
+      group('Отчёты и данные', [6,13,14,15])+
+      '<section><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=flashDistUI()"><summary>Дистрибуция Flash</summary><div></div></details></section>';
   } else if (tab === 16) {
     h = debtUI();
   } else if (tab === 14) {
-    h=iosSettingsUI()+'<details><summary>Прогноз KPI</summary>'+forecastControls()+'</details><details><summary>Настройки склада</summary>'+stockSettingsUI()+'</details>';setTimeout(checkPWA,0);
+    h=iosSettingsUI()+'<details><summary>Прогноз KPI</summary>'+forecastControls()+'</details><details><summary>Настройки склада</summary>'+stockSettingsUI()+'</details><details ontoggle="if(this.open&&!this.lastElementChild.innerHTML)this.lastElementChild.innerHTML=freshnessControls()"><summary>Актуальность отчётов</summary><div></div></details>';setTimeout(checkPWA,0);
   } else if (tab === 15) {
     h=dataToolsUI()+'<section><h3>Данные</h3><button onclick="backup()">Экспорт резервной копии</button> <button onclick="restorePrevious()">Вернуть состояние до восстановления</button><label>Восстановить JSON</label><input type="file" accept=".json" onchange="if(this.files[0])restoreMix(this.files[0])"><p><small>Данные хранятся в этом браузере. Копия включает данные и сохранённые исходные документы.</small></p></section>';
   } else if (tab === 1) {
@@ -140,51 +138,17 @@ function render() {
           ' ТТ</h3><label>Импорт списка (название; адрес; ИП)</label><input type="file" id="clientfile" accept=".csv,.txt"><button onclick="importClients()">Импортировать</button><input id="clientsearch" placeholder="Поиск точки" oninput="filterClients(this.value)"><label>Название</label><input id="a"><label>Адрес / ИП</label><input id="b"><button onclick="addRow(\'clients\')">Добавить</button></section><section id="clientlist">' +
           clientRows("") +
           "</section>";
-  } else {
-    let [key, title, a, b] = {
-      2: ["sales", "Продажа", "Торговая точка", "Объём, л"],
-      3: ["clients", "Клиент", "Название", "Адрес / заметка"],
-      4: ["stock", "Остаток", "Товар", "Количество / единица"],
-    }[tab];
-    h =
-      "<section><h3>" +
-      title +
-      "</h3><label>" +
-      a +
-      '</label><input id="a"><label>' +
-      b +
-      '</label><input id="b"><button onclick="addRow(\'' +
-      key +
-      "')\">Добавить</button></section><section>" +
-      (s[key]
-        .map(
-          (r, i) =>
-            '<div class="task"><b>' +
-            esc(r.a) +
-            "</b><br>" +
-            esc(r.b) +
-            "<br><small>" +
-            esc(r.date) +
-            "</small><br><button onclick=\"del('" +
-            key +
-            "'," +
-            i +
-            ')">Удалить</button></div>',
-        )
-        .join("") || "Нет записей") +
-      "</section>";
   }
   $("view").innerHTML =
     (storageProblem
       ? '<section role="alert">' + esc(storageProblem) + "</section>"
       : "") + h;
-  modernUI();
+  updateNotices();
   $("view").dataset.screen=String(tab);
   bindLabels();
   restoreView();
-  bindHomeAccordion();
   priceCalcTotals();
-  priceBookSearch('');
+  if ($('priceQuery')) priceBookSearch($('priceQuery').value);
 }
 
 function bindLabels() {
@@ -210,6 +174,7 @@ function viewScope() {
 }
 
 function detailPath(el) {
+  if (el.id) return "#" + el.id;
   const parts = [];
   for (let node = el; node && node.id !== "view"; node = node.parentElement) {
     if (node.matches?.("details")) {
@@ -231,7 +196,7 @@ function rememberView() {
   const drafts = {};
   $("view")
     .querySelectorAll(
-      "textarea,input[type=search],#task,#boss,#due,#a,#b,#clientsearch",
+      "textarea,input[type=search],#task,#boss,#due,#a,#b,#clientsearch,#priceCategory,#currentFitFilter",
     )
     .forEach((el) => {
       if (el.id) drafts[el.id] = el.value;
@@ -249,13 +214,7 @@ function persistUI() {
       "mix-ui",
       JSON.stringify({
         tab,
-
-
-
-
         views: viewStates,
-
-
       }),
     );
   } catch {}
@@ -263,7 +222,8 @@ function persistUI() {
 
 function restoreView() {
   renderedScope = viewScope();
-  const saved = viewStates[renderedScope];
+  const scope = renderedScope;
+  const saved = viewStates[scope];
   if (saved) {
     $("view")
       .querySelectorAll("details")
@@ -276,19 +236,12 @@ function restoreView() {
       if (el && typeof value === "string") el.value = value;
     }
   }
+  if ($("currentFitFilter")) refreshCurrentFit();
   if ($("clientlist") && $("clientsearch"))
     filterClients($("clientsearch").value);
   persistUI();
   if (typeof requestAnimationFrame === "function")
-    requestAnimationFrame(() => window.scrollTo(0, saved?.y || 0));
-}
-
-function modernUI() {
-  if(tab===9)$("view").insertAdjacentHTML("beforeend",flashDistUI());
-  updateNotices();
-}
-
-function bindHomeAccordion(){
- const folds=Array.from(document.querySelectorAll('#view .home-fold'));let active=folds.find(x=>x.open)||null;folds.forEach(x=>{if(x!==active)x.open=false;});
- folds.forEach(el=>{const summary=el.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();const opening=!el.open;for(const other of folds){other.getAnimations?.().forEach(a=>a.cancel());other.style.height='';other.style.overflow='';if(other!==el)other.open=false;}el.open=opening;active=opening?el:null;});});
+    requestAnimationFrame(() => {
+      if (renderedScope === scope) window.scrollTo(0, saved?.y || 0);
+    });
 }

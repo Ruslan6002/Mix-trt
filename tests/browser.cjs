@@ -260,14 +260,14 @@ async function main() {
           await q.locator("#debtAgent").selectOption({label:"Тестов А."});
           let body=await q.locator("#view").innerText();
           assert.match(body,/Всего 160 ₸/);assert.match(body,/Точек 2 · Накладных 2/);assert.doesNotMatch(body,/№ 002/);
-          await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
+          await q.evaluate(()=>writeTail);await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
           assert.match(await q.locator("#view").innerText(),/Всего 160 ₸/);
           await q.evaluate(()=>{s.debtOutletLinks={legacy:'debt-test-id'};s.debtPromises={legacy:'2026-12-20'};save()});
           data[5][5]=60;
           const changed=x.utils.book_new();x.utils.book_append_sheet(changed,x.utils.aoa_to_sheet(data),'Отчёт');
           await q.locator('#view input[type=file]').setInputFiles({name:'updated.xls',mimeType:'application/vnd.ms-excel',buffer:x.write(changed,{type:'buffer',bookType:'biff8'})});
           await q.waitForFunction(()=>s.debtReport.items[0].planned===60);
-          await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
+          await q.evaluate(()=>writeTail);await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
           assert.match(await q.locator("#view").innerText(),/Всего 100 ₸/);
           assert.equal(await q.locator("#view select").count(),1);
           assert.equal(await q.locator("#view input[type=date], #view input[type=search]").count(),0);
@@ -552,7 +552,7 @@ async function main() {
                 docs[0].base64,
                 fs.readFileSync(file).toString("base64"),
               );
-              await r.reload();await r.evaluate(()=>mixReady);
+              await r.evaluate(()=>writeTail);await r.reload();await r.evaluate(()=>mixReady);
               assert.equal(
                 (
                   await r.evaluate(async () =>

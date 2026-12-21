@@ -309,7 +309,7 @@ async function importDocument(file, debtOnly = false) {
         const report = parseDebt(x.utils.sheet_to_json(sheet,{header:1,defval:"",blankrows:false}));
         if (!contentSame(s.debtReport || null,report)) {
           const lastImport = await stashImportUndo(importUndoState(["debtReport","salesImportLog"]));
-          if (!commitState({...s, debtReport:report, lastImport, salesImportLog:appendImportLog("Выписка ДЗ",report.date,report.items.length,name)})) throw Error("Выписка не сохранена");
+          if (!await commitImport({...s, debtReport:report, lastImport, salesImportLog:appendImportLog("Выписка ДЗ",report.date,report.items.length,name)})) throw Error("Выписка не сохранена");
         }
         go(16);
         return salesImportFeedback("Выписка ДЗ · накладных "+report.items.length);
@@ -444,7 +444,7 @@ async function acceptDetail(report) {
   if (!duplicate && kind === "Потенциально устаревший") {
     receipt.accepted=false;
     ledger[month]=entry;
-    if(!commitState({...s,reportMonths:ledger})) throw Error("История не сохранена");
+    if(!await commitImport({...s,reportMonths:ledger})) throw Error("История не сохранена");
     detailMessage("Более ранняя дата отчёта. Получение записано, актуальная детализация сохранена.");
     return;
   }
@@ -465,7 +465,7 @@ async function acceptDetail(report) {
     ) {
       receipt.accepted = false;
       ledger[month] = entry;
-      if (!commitState({ ...s, reportMonths: ledger }))
+      if (!await commitImport({ ...s, reportMonths: ledger }))
         throw Error("История не сохранена");
       detailMessage(
         "Отчёт сохранён в журнале получения; актуальные данные не заменены.",
@@ -476,7 +476,7 @@ async function acceptDetail(report) {
   if (duplicate) {
     ledger[month] = entry;
     const next={...s,reportMonths:ledger};
-    if (!commitState(next))
+    if (!await commitImport(next))
       throw Error("История не сохранена");
     detailMessage(
       "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
@@ -530,7 +530,7 @@ async function acceptDetail(report) {
     next.kpi = report.kpi;
     next.forecastDate = report.dataAsOf;
   }
-  if (!commitState(next))
+  if (!await commitImport(next))
     throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
   detailMessage(
     month === s.activeMonth
@@ -545,7 +545,7 @@ function importUndoState(keys = ['morningPlans','detail','detailPrevious','detai
 
 async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
 
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(await commitImport(cleanLegacy(validateMix(next))))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
 
 function readDelimited(text) {
   const rows = [];
@@ -621,7 +621,7 @@ async function importClientTable(table, headerless = false) {
   const type = "Клиенты";
   if (contentSame(s.clients, clients)) return type + ": этот список уже загружен";
   const lastImport = await stashImportUndo(importUndoState(["clients","salesImportLog","clientSourceDate"]));
-  if (!commitState({...s,clients,clientSourceDate:null,lastImport,
+  if (!await commitImport({...s,clients,clientSourceDate:null,lastImport,
       salesImportLog:appendImportLog(type,"",data.length)})) throw Error("Клиентская база не сохранена");
   render();
   return type + " · обработано строк: " + data.length;

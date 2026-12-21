@@ -15,22 +15,10 @@ function save() {
     return false;
   }
   try {
-    if (localStorage.getItem("mix-v1") !== persistedRaw) {
-      alert(
-        "Данные изменились в другой вкладке. Обновите страницу перед сохранением, чтобы не перезаписать новую версию данных.",
-      );
-      return false;
-    }
-    const raw = JSON.stringify(s);
-    if(raw===persistedRaw)return true;
-    localStorage.setItem("mix-v1", raw);
-    persistedRaw = raw;
-    queueCheckpoint();
+    enqueueState(JSON.stringify(s));
     return true;
-  } catch {
-    alert(
-      "Не удалось сохранить данные: хранилище заполнено или недоступно. Экспортируйте резервную копию.",
-    );
+  } catch(e) {
+    alert("Не удалось подготовить данные: "+e.message);
     return false;
   }
 }

@@ -84,7 +84,7 @@ async function savePriceRows(rows,name) {
   if (contentSame(s.priceBook?.rows,rows)) return salesImportFeedback("Прайс уже загружен · " + rows.length + " позиций");
   if (s.priceBook && !confirm("Заменить текущий прайс? Новых позиций: " + rows.length)) return salesImportFeedback("Замена прайса отменена");
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
-  if (!commitState({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
+  if (!await commitImport({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
       salesImportLog:appendImportLog("Прайс","",rows.length,name)})) throw Error("Прайс не сохранён");
   await updatePhotoOrderPrices(rows);
   render();

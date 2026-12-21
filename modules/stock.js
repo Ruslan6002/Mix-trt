@@ -268,7 +268,7 @@ async function loadStock(file, providedLines) {
       return salesImportFeedback("Загрузка отменена. Текущие остатки сохранены.");
     const report = { name:file.name, rows, date:new Date().toISOString(), sourceDate };
     const lastImport = await stashImportUndo(importUndoState(["stockReport","stockPrevious","salesImportLog"]));
-    if (!commitState({...s, lastImport, stockReport:report,
+    if (!await commitImport({...s, lastImport, stockReport:report,
         stockPrevious:s.stockReport || s.stockPrevious || s.stockHistory?.at(-1),
         salesImportLog:appendImportLog("Склад",sourceDate,rows.length,file.name)})) throw Error("Импорт не сохранён");
     render();

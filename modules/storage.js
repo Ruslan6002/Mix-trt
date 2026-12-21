@@ -12,6 +12,7 @@ function docDB() {
 }
 
 async function backupFile(compact=false) {
+  if (!await writeTail) throw Error("Последняя запись не завершена");
   rememberView(); persistUI();
   const state={...s};
   if(compact) delete state.fitGuidePhotos;
@@ -63,20 +64,12 @@ async function restoreMix(file) {
       )
     )
       return;
-    const current = localStorage.getItem("mix-v1");
-    if (current !== null && current !== persistedRaw && !storageProblem)
-      throw Error("Данные изменились в другой вкладке. Обновите страницу.");
-    if (current !== null) localStorage.setItem("mix-before-restore", current);
-    localStorage.setItem("mix-v1", JSON.stringify(v));
-    try {
-      await restoreDocuments(docs);
-    } catch (e) {
-      if (current === null) localStorage.removeItem("mix-v1");
-      else localStorage.setItem("mix-v1", current);
-      throw e;
-    }
-    s = v;
-    persistedRaw = localStorage.getItem("mix-v1");
+    if (storageProblem || !await writeTail) throw Error("Хранилище недоступно");
+    await restoreDocuments(docs);
+    const restored = cleanLegacy(v);
+    if (!await enqueueState(JSON.stringify(restored),true)) return;
+    s = restored;
+    projectionCache=healthCache=chartCache=null;
     storageProblem = "";
 
 
@@ -353,8 +346,8 @@ async function verifyBackupUndo(state,documents) {
   if(await sha256(bytes)!==hash)throw Error('Повреждён снимок отмены импорта');
 }
 
-function restorePrevious() {
-  let raw = localStorage.getItem("mix-before-restore");
+async function restorePrevious() {
+  let raw = unpackState(await readState("previous"));
   if (!raw) return alert("Нет предыдущего состояния");
   return restoreMix({ text: async () => raw });
 }

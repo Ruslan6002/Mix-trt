@@ -15,15 +15,7 @@ const initial = {
 let s,
   persistedRaw = null,
   storageProblem = "";
-try {
-  let raw = localStorage.getItem("mix-v1");
-  persistedRaw = raw;
-  s = raw ? validateMix(JSON.parse(raw)) : structuredClone(initial);
-} catch (e) {
-  s = structuredClone(initial);
-  storageProblem =
-    "Не удалось прочитать сохранённые данные. Исходная запись сохранена. Восстановите корректную резервную копию в разделе Ещё.";
-}
+s = structuredClone(initial);
 
 const restoredUI = readUI();
 let tab =
@@ -123,7 +115,7 @@ let priceCalcRows=[{name:"",price:"",qty:"1",pack:"1",mode:"unit"}],priceCalcCon
 
 // Shared identities for the importers, shelf checks and order list.
 
-// View state is session-only; business data is in mix-v1.
+// View state is session-only; business data is in IndexedDB.
 let renderedScope = null,
   viewStates =
     restoredUI.views && typeof restoredUI.views === "object"
@@ -155,6 +147,12 @@ var pwaRegisterStarted = false;
 
 let monthTimer = null;
 
+async function startMix() {
+  try { s = await openState(); }
+  catch(e) { storageProblem = 'Ошибка чтения хранилища ('+e.name+'): '+e.message+'. Исходные данные сохранены.'; }
+  startViews();
+}
+function startViews() {
 document.addEventListener("visibilitychange", () => { scheduleMonthCheck(); });
 scheduleMonthCheck();
 document.addEventListener("visibilitychange", () => {
@@ -176,3 +174,6 @@ rolloverMonth();
 refreshForecastDay();
 render();
 initModern();
+
+}
+const mixReady = startMix();

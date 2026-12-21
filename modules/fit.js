@@ -183,7 +183,7 @@ async function fitPhotosImport(file){
  if(file.size>2000000)throw Error("Слишком большой файл фотографий");
  const p=JSON.parse(await file.text());
  if(p.type!=="mix-fit-photos-v1"||!p.images||Object.keys(p.images).length!==21||!Object.values(p.images).every(v=>typeof v==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)))throw Error("Некорректный комплект FIT");
- if(commitState({...s,fitGuidePhotos:p.images}))render();
+ if(await commitImport({...s,fitGuidePhotos:p.images}))render();
  }catch(e){alert(e.message);}
 }
 
@@ -239,7 +239,7 @@ async function importReferenceMatrix(rows, filename) {
   const lastImport=await stashImportUndo(importUndoState(["referenceMatrix","salesImportLog"]));
   const next={...s,lastImport,referenceMatrix:{name:String(filename).slice(0,255),at:new Date().toISOString(),entries:[...retained,...entries]},
     salesImportLog:appendImportLog("Матрица FIT","",entries.length)};
-  if(!commitState(next)) throw Error("Матрица FIT не сохранена");
+  if(!await commitImport(next)) throw Error("Матрица FIT не сохранена");
   return "Матрица FIT · "+entries.length+" строк · "+groups.size+" матриц";
 }
 

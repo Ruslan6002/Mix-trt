@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node tests/dynamics.cjs && node tests/report-fit.cjs && node tests/sales-inventory.cjs && node tests/forecast-accuracy.cjs && node tests/backup-modes.cjs && node tests/field-operations.cjs",
     "check": "node --check app.js && node --check sw.js && node scripts/verify-release.cjs",
-    "test:browser": "node tests/browser.cjs && node tests/dynamics-browser.cjs && node tests/release-browser.cjs",
+    "test:browser": "node tests/browser.cjs && node tests/dynamics-browser.cjs && node tests/release-browser.cjs && node tests/storage-browser.cjs",
     "build:cache": "node scripts/build-cache.cjs",
     "test:legacy": "node tests/regression.cjs && node tests/stability.cjs && node tests/audit.cjs && node tests/modern.cjs && node tests/dynamics.cjs",
     "test:browser:legacy": "node tests/browser.cjs && node tests/persistence-browser.cjs && node tests/modern-browser.cjs && node tests/dynamics-browser.cjs"

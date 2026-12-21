@@ -151,6 +151,7 @@ async function startMix() {
   try { s = await openState(); }
   catch(e) { storageProblem = 'Ошибка чтения хранилища ('+e.name+'): '+e.message+'. Исходные данные сохранены.'; }
   startViews();
+  if (!storageProblem) cleanOldDocuments().catch(e=>console.warn('MIX cleanup',e));
 }
 function startViews() {
 document.addEventListener("visibilitychange", () => { scheduleMonthCheck(); });

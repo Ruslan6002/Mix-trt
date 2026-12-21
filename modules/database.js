@@ -26,11 +26,21 @@ function packState(raw) {
     previous = data.detailHistory.findIndex(x => JSON.stringify(x) === key);
     if (previous >= 0) data.detailPrevious = null;
   }
-  return JSON.stringify({data,previous});
+  const orders=[];
+  for (const [month,archive] of Object.entries(data.monthArchives||{})) {
+    for (const [day,report] of Object.entries(archive.monolit||{})) {
+      if (data.monolit?.[day] && JSON.stringify(report)===JSON.stringify(data.monolit[day])) {
+        orders.push([month,day]);
+        archive.monolit[day]=null;
+      }
+    }
+  }
+  return JSON.stringify({data,previous,orders});
 }
 function unpackState(value) {
   if (value == null) return null;
-  const {data,previous} = JSON.parse(value);
+  const {data,previous,orders=[]} = JSON.parse(value);
+  for (const [month,day] of orders) data.monthArchives[month].monolit[day]=data.monolit[day];
   if (previous >= 0) data.detailPrevious = data.detailHistory[previous];
   return JSON.stringify(data);
 }
@@ -65,7 +75,7 @@ async function writeState(raw, restore=false, legacyPrevious=null) {
             tx.abort();
           }
         };
-      } catch(e) { failure=e; tx.abort(); }
+      } catch(e) { failure=e; try { tx.abort(); } catch {} }
     };
   });
   persistedRaw = raw;
@@ -91,7 +101,9 @@ async function openState() {
   const old = localStorage.getItem('mix-v1'), before = localStorage.getItem('mix-before-restore');
   const data = old === null ? structuredClone(initial) : validateMix(JSON.parse(old));
   const raw = JSON.stringify(cleanLegacy(data));
-  const previous = before && JSON.stringify(JSON.parse(before));
+  let previous;
+  try { if (before) previous=JSON.stringify(JSON.parse(before)); }
+  catch { /* Keep an unreadable legacy restore point untouched. */ }
   await writeState(raw,false,previous);
   if (unpackState(await readState('current')) !== raw ||
       (previous && unpackState(await readState('previous')) !== previous))
@@ -107,6 +119,7 @@ function enqueueState(raw,restore=false) {
     if (ticket !== generation) return false;
     try {
       if (raw !== persistedRaw) await writeState(raw,restore);
+      if (restore) s=JSON.parse(raw);
     } catch(e) {
       generation++;
       s = persistedRaw ? JSON.parse(persistedRaw) : structuredClone(initial);
@@ -132,4 +145,31 @@ function storageSummary() {
     '<small style="overflow-wrap:anywhere">localStorage (оценка UTF-16) · '+now+
     (localSizes.some(([key])=>key==='mix-v1')?'<br>До миграции · '+sizes(localSizes):'')+
     '</small><button onclick="storageUsage()">Документы и квота</button><p id="storageUsage"></p></details></section>';
+}
+
+// Checkpoints contain their own documents. Keep both live undo references,
+// plus recent staging files which another tab may still be committing.
+async function cleanOldDocuments() {
+  const keep = new Set();
+  for (const key of ['current','previous']) {
+    const value = unpackState(await readState(key));
+    if (value) keep.add('import-undo:'+JSON.parse(value)?.lastImport?.document);
+  }
+  const db = await docDB();
+  try {
+    await new Promise((ok,no)=>{
+      const tx=db.transaction('files','readwrite'), request=tx.objectStore('files').openCursor();
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if (!cursor) return;
+        const {type,date}=cursor.value;
+        if (type?.startsWith('shelf:') ||
+            (type?.startsWith('import-undo:') && !keep.has(type) && Date.parse(date)<Date.now()-86400000))
+          cursor.delete();
+        cursor.continue();
+      };
+      tx.oncomplete=ok;
+      tx.onabort=()=>no(tx.error);
+    });
+  } finally { db.close(); }
 }

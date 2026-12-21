@@ -12,7 +12,7 @@ function docDB() {
 }
 
 async function backupFile(compact=false) {
-  if (!await writeTail) throw Error("Последняя запись не завершена");
+  await writeTail;
   rememberView(); persistUI();
   const state={...s};
   if(compact) delete state.fitGuidePhotos;
@@ -41,7 +41,7 @@ async function backup(compact=false,share=false) {
   } catch(e) {if(e.name!=='AbortError') alert('Не удалось экспортировать копию: '+e.message);}
 }
 
-async function restoreMix(file) {
+async function restoreMix(file,localPrevious=false) {
   try {
     if (file.size > 100 * 1024 * 1024) throw Error("Слишком большая копия");
     const parsed = JSON.parse(await file.text());
@@ -52,10 +52,15 @@ async function restoreMix(file) {
       if(!['compact','full'].includes(parsed.backupMode)) throw Error('Неизвестный режим копии');
       delete parsed.backupMode;
     }
-    await verifyBackupUndo(parsed,parsed.documents||[]);
+    if (localPrevious && parsed.lastImport?.document) {
+      const type='import-undo:'+parsed.lastImport.document;
+      const row=(await storedDocuments()).find(r=>r.type===type);
+      if (!row || await sha256(await row.file.arrayBuffer())!==parsed.lastImport.document)
+        throw Error('Не найден корректный снимок отмены');
+    } else await verifyBackupUndo(parsed,parsed.documents||[]);
     const docs = decodeDocuments(parsed.documents);
     delete parsed.documents;
-    const v = validateMix(parsed);
+    const v = validateMix(parsed), backupUI = v.uiState || {};
     Object.assign(v,routeIdentities(v));
     await ensureReportPayloads(v, docs);
     if (
@@ -64,16 +69,19 @@ async function restoreMix(file) {
       )
     )
       return;
-    if (storageProblem || !await writeTail) throw Error("Хранилище недоступно");
+    await writeTail;
+    if (storageProblem) throw Error("Хранилище недоступно");
     await restoreDocuments(docs.filter(row=>!row.type.startsWith('shelf:')));
     const restored = cleanLegacy(v);
+    delete restored.uiState;
+    delete restored.appVersion;
+    delete restored.backupVersion;
     if (!await enqueueState(JSON.stringify(restored),true)) return;
-    s = restored;
     projectionCache=healthCache=chartCache=null;
     storageProblem = "";
 
 
-    const ui = v.uiState || {};
+    const ui = backupUI;
     tab = Number.isInteger(ui.tab) && ui.tab >= 0 && ui.tab < tabs.length && ![5, 10].includes(ui.tab)
       ? ui.tab
       : 0;
@@ -211,6 +219,7 @@ function queueCheckpoint() {
 
 async function createCheckpoint(force = false) {
   if (!force && Date.now() - lastCheckpoint < 3600000) return;
+  await writeTail;
   const captured = persistedRaw;
   if (!captured || storageProblem) return;
   const state = validateMix(JSON.parse(captured)),
@@ -354,7 +363,7 @@ async function verifyBackupUndo(state,documents) {
 async function restorePrevious() {
   let raw = unpackState(await readState("previous"));
   if (!raw) return alert("Нет предыдущего состояния");
-  return restoreMix({ text: async () => raw });
+  return restoreMix({ text: async () => raw },true);
 }
 
 async function sha256(value) {

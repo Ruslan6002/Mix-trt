@@ -506,7 +506,7 @@ async function acceptDetail(report) {
     kpiSnapshots:{...s.kpiSnapshots,[month]:{...s.kpiSnapshots?.[month],[report.dataAsOf]:structuredClone(report.kpi)}},
     detailHistory: [
       ...(s.detailHistory || []),
-      ...(previous ? [previous] : []),
+      ...(previous && !(s.detailHistory||[]).some(x=>contentSame(x,previous)) ? [previous] : []),
     ],
   };
   if (month !== s.activeMonth) {

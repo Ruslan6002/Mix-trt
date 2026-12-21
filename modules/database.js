@@ -8,7 +8,7 @@ function measureLocal() {
 function cleanLegacy(state) {
   const next = routeIdentities(state);
   for (const key of ['routes','weekRoute','routeDay','routeNotes','routeNoteIds','pointCoords',
-    'clientProfiles','visitHistory','travelHistory','activeVisit','activeTravel','visitLimit','morningPlans'])
+    'clientProfiles','visitHistory','travelHistory','activeVisit','activeTravel','travelStarted','travelDay','visitLimit','morningPlans'])
     delete next[key];
   for (const archive of Object.values(next.monthArchives || {})) {
     delete archive.visits;
@@ -122,4 +122,14 @@ function enqueueState(raw,restore=false) {
 }
 async function commitImport(next) {
   return commitState(next) && await writeTail;
+}
+
+function storageSummary() {
+  const sizes = rows => rows.map(([key,n])=>esc(key)+' '+fmt(n)+' Б').join(' · ') || 'пусто';
+  let now;
+  try { now=sizes(measureLocal()); } catch { now='недоступно'; }
+  return '<section><details><summary>IndexedDB · данные MIX '+fmt(stateBytes/1048576)+' МБ</summary>'+
+    '<small style="overflow-wrap:anywhere">localStorage (оценка UTF-16) · '+now+
+    (localSizes.some(([key])=>key==='mix-v1')?'<br>До миграции · '+sizes(localSizes):'')+
+    '</small><button onclick="storageUsage()">Документы и квота</button><p id="storageUsage"></p></details></section>';
 }

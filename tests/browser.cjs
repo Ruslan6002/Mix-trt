@@ -134,7 +134,7 @@ async function main() {
                 contentType: "application/javascript",
               }),
           );
-        await p.goto(url);
+        await p.goto(url); await p.evaluate(()=>mixReady);
         await check(engine + " app starts", async () => {
           assert.equal(await p.title(), "MIX Assistant");
           assert.deepEqual(await p.locator("#nav button").allTextContents(),["Главная","KPI","Сканер","FIT","Ещё"]);
@@ -176,18 +176,18 @@ async function main() {
           seed.notificationPrefs = {visit10:true,visit13:true,travel:true};
           seed.travelStarted = Date.now()-60*60*1000;
           seed.travelDay = seed.routeDay;
-          localStorage.setItem("mix-v1", JSON.stringify(seed));
+          stateDB.close(); indexedDB.deleteDatabase("mix-assistant-state"); localStorage.setItem("mix-v1", JSON.stringify(seed));
           sessionStorage.setItem("mix-ui", JSON.stringify({tab:10}));
         }, seed);
-        await p.reload();
+        await p.reload(); await p.evaluate(()=>mixReady);
         const q = p;
         await check(engine + " removed route falls back to home and legacy data remains", async () => {
           assert.equal(await q.locator("#view").getAttribute("data-screen"),"0");
           assert.equal(await q.locator("nav button").count(),5);
           assert.equal(await q.getByRole("button",{name:"Маршрут",exact:true}).count(),0);
           assert.doesNotMatch(await q.locator("#view").innerText(),/Маршрут сегодня|Длительный переезд/);
-          assert.equal(await q.evaluate(()=>s.routes["2026-11-28"].length),18);
-          assert.equal(await q.evaluate(()=>typeof s.travelStarted),"number");
+          assert.equal(await q.evaluate(()=>s.routes),undefined);
+          assert.equal(await q.evaluate(()=>typeof s.travelStarted),"undefined");
           await q.evaluate(()=>go(10));
           assert.equal(await q.locator("#view").getAttribute("data-screen"),"0");
           await q.evaluate(()=>go(14));
@@ -260,14 +260,14 @@ async function main() {
           await q.locator("#debtAgent").selectOption({label:"Тестов А."});
           let body=await q.locator("#view").innerText();
           assert.match(body,/Всего 160 ₸/);assert.match(body,/Точек 2 · Накладных 2/);assert.doesNotMatch(body,/№ 002/);
-          await q.reload();await q.evaluate(()=>go(16));
+          await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
           assert.match(await q.locator("#view").innerText(),/Всего 160 ₸/);
           await q.evaluate(()=>{s.debtOutletLinks={legacy:'debt-test-id'};s.debtPromises={legacy:'2026-12-20'};save()});
           data[5][5]=60;
           const changed=x.utils.book_new();x.utils.book_append_sheet(changed,x.utils.aoa_to_sheet(data),'Отчёт');
           await q.locator('#view input[type=file]').setInputFiles({name:'updated.xls',mimeType:'application/vnd.ms-excel',buffer:x.write(changed,{type:'buffer',bookType:'biff8'})});
           await q.waitForFunction(()=>s.debtReport.items[0].planned===60);
-          await q.reload();await q.evaluate(()=>go(16));
+          await q.reload();await q.evaluate(()=>mixReady);await q.evaluate(()=>go(16));
           assert.match(await q.locator("#view").innerText(),/Всего 100 ₸/);
           assert.equal(await q.locator("#view select").count(),1);
           assert.equal(await q.locator("#view input[type=date], #view input[type=search]").count(),0);
@@ -350,7 +350,7 @@ async function main() {
                   contentType: "application/javascript",
                 }),
             );
-          await r.goto(url);
+          await r.goto(url);await r.evaluate(()=>mixReady);
           for (const [file, e] of Object.entries(real.kpi))
             await check(engine + " real Excel file import", async () => {
               await r.evaluate(() => go(6));
@@ -552,7 +552,7 @@ async function main() {
                 docs[0].base64,
                 fs.readFileSync(file).toString("base64"),
               );
-              await r.reload();
+              await r.reload();await r.evaluate(()=>mixReady);
               assert.equal(
                 (
                   await r.evaluate(async () =>
@@ -586,13 +586,13 @@ async function main() {
                 docs[0].base64,
               );
               const raw = await r.evaluate(() =>
-                localStorage.getItem("mix-v1"),
+                persistedRaw,
               );
               await r.evaluate(() =>
                 restoreMix({ text: async () => "{broken" }),
               );
               assert.equal(
-                await r.evaluate(() => localStorage.getItem("mix-v1")),
+                await r.evaluate(() => persistedRaw),
                 raw,
               );
             },

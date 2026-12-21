@@ -440,7 +440,8 @@ async function acceptDetail(report) {
     kind,
     accepted: duplicate,
   };
-  entry.receipts.push(receipt);
+  if (!duplicate || !entry.receipts.some(r=>r.dataHash===receipt.dataHash && r.accepted))
+    entry.receipts.push(receipt);
   if (!duplicate && kind === "Потенциально устаревший") {
     receipt.accepted=false;
     ledger[month]=entry;
@@ -479,7 +480,7 @@ async function acceptDetail(report) {
     if (!await commitImport(next))
       throw Error("История не сохранена");
     detailMessage(
-      "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
+      "Повторный отчёт уже загружен: данные не изменились. Фактическая дата изменения сохранена.",
     );
     return;
   }
@@ -543,9 +544,15 @@ async function acceptDetail(report) {
 
 function importUndoState(keys = ['morningPlans','detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
 
-async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
+async function stashImportUndo(undo) {
+  if (typeof indexedDB === 'undefined') return undo;
+  const raw=JSON.stringify(undo),hash=await sha256(raw);
+  await storeUniquePayload({name:'undo-'+hash+'.json',type:'import-undo:'+hash,
+    date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});
+  return {document:hash};
+}
 
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(await commitImport(cleanLegacy(validateMix(next))))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(await commitImport(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
 
 function readDelimited(text) {
   const rows = [];
@@ -790,29 +797,26 @@ async function ensureReportPayloads(state, incoming) {
 }
 
 async function storeDetailPayload(report) {
-  if (typeof indexedDB === "undefined") return;
-  const type = "kpi-normalized:" + report.dataHash,
-    rows = await storedDocuments();
-  if (rows.some((r) => r.type === type)) return;
-  const bytes = new TextEncoder().encode(JSON.stringify(report)),
-    db = await docDB();
+  if (typeof indexedDB === 'undefined') return;
+  await storeUniquePayload({name:'kpi-'+report.dataHash+'.json',type:'kpi-normalized:'+report.dataHash,
+    date:report.importedAt,mime:'application/json',bytes:new TextEncoder().encode(JSON.stringify(report)).buffer});
+}
+
+async function storeUniquePayload(record) {
+  const db = await docDB();
   try {
-    await new Promise((ok, no) => {
-      const tx = db.transaction("files", "readwrite");
-      tx.objectStore("files").add({
-        name: "kpi-" + report.dataHash + ".json",
-        type,
-        date: report.importedAt,
-        mime: "application/json",
-        bytes: bytes.buffer,
-      });
-      tx.oncomplete = ok;
-      tx.onerror = () => no(tx.error);
-      tx.onabort = () => no(tx.error);
+    await new Promise((ok,no)=>{
+      const tx=db.transaction('files','readwrite'),store=tx.objectStore('files');
+      const cursor=store.openCursor();
+      cursor.onsuccess=()=>{
+        const c=cursor.result;
+        if (!c) store.add(record);
+        else if (c.value.type!==record.type) c.continue();
+      };
+      tx.oncomplete=ok;
+      tx.onabort=()=>no(tx.error || Error('Запись прервана'));
     });
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
 function detailMessage(text) {

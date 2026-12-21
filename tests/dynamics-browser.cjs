@@ -26,7 +26,7 @@ async function scenarios(engine, browser, url) {
   p.on("pageerror",e=>errors.push(e.message));
   p.on("dialog",d=>d.type()==="prompt" ? d.accept("2026") : accept ? d.accept() : d.dismiss());
   await p.clock.install({time:new Date("2026-11-28T10:00:00Z")});
-  await p.goto(url);
+  await p.goto(url); await p.evaluate(()=>mixReady);
   await p.evaluate(()=>{
     const row={id:"QA-A",shopId:"QA-A",name:"магазин QA",address:"ул Тестовая д 1"};
     s.weekRoute=Object.fromEntries([1,2,3,4,5,6].map(d=>[d,[row]]));
@@ -39,6 +39,7 @@ async function scenarios(engine, browser, url) {
   async function importExcel(file) {
     const n=await p.evaluate(()=>s.reportMonths?.["2026-11"]?.receipts?.length||0);
     await submit(file);
+    await p.evaluate(()=>pendingFileImport);
     await p.waitForFunction(n=>s.reportMonths?.["2026-11"]?.receipts?.length===n+1,n);
   }
   const first=await excel(25,8,.8,.75), second=await excel(27,10,.85,.65);
@@ -62,7 +63,11 @@ async function scenarios(engine, browser, url) {
     assert.equal(await p.locator("#currentFitFilter").inputValue(),"beer");
   });
   await check(engine,"renamed duplicate preserves dates, facts and previous FIT",async()=>{
-    await importExcel({...second,name:"same-data-new-name.xlsx"});
+    const before=await p.evaluate(()=>[s.reportMonths["2026-11"].receipts.length,s.detailHistory.length]);
+    await submit({...second,name:"same-data-new-name.xlsx"});
+    await p.evaluate(()=>pendingFileImport);
+    assert.match(await p.locator("#salesImportStatus").textContent(),/Повторный отчёт/);
+    assert.deepEqual(await p.evaluate(()=>[s.reportMonths["2026-11"].receipts.length,s.detailHistory.length]),before);
     assert.deepEqual(await p.evaluate(()=>Object.keys(s.kpiSnapshots["2026-11"]).sort()),["2026-11-25","2026-11-27"]);
     assert.equal(await p.evaluate(()=>s.detailPrevious.kpi[0].fact),80);
   });
@@ -110,7 +115,7 @@ async function scenarios(engine, browser, url) {
       await p.locator("dialog input").fill("120");
       await p.getByRole("button",{name:"Сохранить",exact:true}).click();
     }
-    await p.reload();
+    await p.evaluate(()=>writeTail); await p.reload(); await p.evaluate(()=>mixReady);
     assert.deepEqual(await p.evaluate(()=>Object.values(s.monthGoals)),[120,120,120,120]);
   });
   await check(engine,"two real observations and dated chart point, no invented history",async()=>{
@@ -146,7 +151,7 @@ async function scenarios(engine, browser, url) {
   await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
   try{
     for(const engine of (process.env.MIX_BROWSERS||"chromium,webkit").split(",")){
-      const opts={headless:true};
+      const opts={headless:true, executablePath:engine==="chromium"?process.env.MIX_CHROMIUM_EXECUTABLE:undefined};
       if(engine==="chromium"&&process.env.MIX_CHROMIUM_MODULE){
         const pkg=require(process.env.MIX_CHROMIUM_MODULE);opts.executablePath=await(pkg.default||pkg).executablePath();opts.args=["--no-sandbox","--no-zygote","--disable-dev-shm-usage"];
       }

@@ -2,6 +2,7 @@
 function iosSettingsUI() {
   const p = notificationPrefs();
   return (
+    storageSummary() +
     "<section><details><summary>iPhone · уведомления и автономный режим</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована.</p>" +
     Object.entries({
       tasks: "Задачи",

@@ -12,7 +12,8 @@ async function main() {
     await restore.run('restoreMix(file)');
     assert.equal(restore.state().clients[0].a,'Магазин');
     assert.equal(restore.state().tasks[0].name,'Проверка');
-    for(const key of ['stockThresholds','debtPromises','debtOutletLinks','morningPlans'])assert.deepEqual(restore.state()[key],payload[key]);
+    for(const key of ['stockThresholds','debtPromises','debtOutletLinks'])assert.deepEqual(restore.state()[key],payload[key]);
+    assert.equal(restore.state().morningPlans,undefined);
     assert.equal(Object.hasOwn(payload,'photoOrder'),false);
     payload.tasks=[];
     restore.context.file=new File([JSON.stringify(payload)],file.name);

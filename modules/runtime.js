@@ -199,6 +199,143 @@ function filterClients(q) {
   $("clientlist").innerHTML = clientRows(q);
 }
 
+// database.js
+// Keep the JSON backup format independent of the on-disk representation.
+let stateDB, writeTail = Promise.resolve(true), generation = 0, stateBytes = 0;
+let localSizes = [];
+function measureLocal() {
+  return Object.keys(localStorage).map(key => [key, 2*(key.length + localStorage.getItem(key).length)]);
+}
+
+function cleanLegacy(state) {
+  const next = routeIdentities(state);
+  for (const key of ['routes','weekRoute','routeDay','routeNotes','routeNoteIds','pointCoords',
+    'clientProfiles','visitHistory','travelHistory','activeVisit','activeTravel','travelStarted','travelDay','visitLimit','morningPlans'])
+    delete next[key];
+  for (const archive of Object.values(next.monthArchives || {})) {
+    delete archive.visits;
+    delete archive.travels;
+  }
+  return next;
+}
+
+function packState(raw) {
+  const data = JSON.parse(raw);
+  // detailPrevious usually repeats a complete history entry. Only fold exact matches.
+  let previous = -1;
+  if (data.detailPrevious && Array.isArray(data.detailHistory)) {
+    const key = JSON.stringify(data.detailPrevious);
+    previous = data.detailHistory.findIndex(x => JSON.stringify(x) === key);
+    if (previous >= 0) data.detailPrevious = null;
+  }
+  return JSON.stringify({data,previous});
+}
+function unpackState(value) {
+  if (value == null) return null;
+  const {data,previous} = JSON.parse(value);
+  if (previous >= 0) data.detailPrevious = data.detailHistory[previous];
+  return JSON.stringify(data);
+}
+
+function readState(key) {
+  return new Promise((resolve,reject)=>{
+    const request = stateDB.transaction('state').objectStore('state').get(key);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+  });
+}
+
+async function writeState(raw, restore=false, legacyPrevious=null) {
+  const expected = persistedRaw, packed = packState(raw);
+  if (unpackState(packed) !== raw) throw Error('Ошибка упаковки данных');
+  await new Promise((resolve,reject)=>{
+    const tx = stateDB.transaction('state','readwrite'), store = tx.objectStore('state');
+    let failure;
+    tx.onabort = () => reject(failure || tx.error || Error('Запись прервана'));
+    tx.oncomplete = () => resolve();
+    const current = store.get('current');
+    current.onsuccess = () => {
+      try {
+        if (unpackState(current.result) !== expected) throw Error('Данные изменились в другой вкладке. Обновите страницу.');
+        if (restore && expected && expected !== raw) store.put(current.result,'previous');
+        if (legacyPrevious) store.put(packState(legacyPrevious),'previous');
+        store.put(packed,'current');
+        const check = store.get('current');
+        check.onsuccess = () => {
+          if (check.result !== packed) {
+            failure = Error('Ошибка проверки записи');
+            tx.abort();
+          }
+        };
+      } catch(e) { failure=e; tx.abort(); }
+    };
+  });
+  persistedRaw = raw;
+  stateBytes = new Blob([packed]).size;
+}
+
+async function openState() {
+  stateDB = await new Promise((resolve,reject)=>{
+    const req = indexedDB.open('mix-assistant-state',1);
+    req.onupgradeneeded = () => req.result.createObjectStore('state');
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(Error('Закройте другие вкладки MIX'));
+    req.onsuccess = () => resolve(req.result);
+  });
+  stateDB.onversionchange = () => stateDB.close();
+  const packed = await readState('current');
+  persistedRaw = unpackState(packed);
+  try { localSizes = measureLocal(); } catch {}
+  if (persistedRaw) {
+    stateBytes = new Blob([packed]).size;
+    return validateMix(JSON.parse(persistedRaw));
+  }
+  const old = localStorage.getItem('mix-v1'), before = localStorage.getItem('mix-before-restore');
+  const data = old === null ? structuredClone(initial) : validateMix(JSON.parse(old));
+  const raw = JSON.stringify(cleanLegacy(data));
+  const previous = before && JSON.stringify(JSON.parse(before));
+  await writeState(raw,false,previous);
+  if (unpackState(await readState('current')) !== raw ||
+      (previous && unpackState(await readState('previous')) !== previous))
+    throw Error('Ошибка проверки миграции');
+  if (old !== null && localStorage.getItem('mix-v1') === old) localStorage.removeItem('mix-v1');
+  if (previous && localStorage.getItem('mix-before-restore') === before) localStorage.removeItem('mix-before-restore');
+  return JSON.parse(raw);
+}
+
+function enqueueState(raw,restore=false) {
+  const ticket = generation;
+  writeTail = writeTail.then(async()=>{
+    if (ticket !== generation) return false;
+    try {
+      if (raw !== persistedRaw) await writeState(raw,restore);
+    } catch(e) {
+      generation++;
+      s = persistedRaw ? JSON.parse(persistedRaw) : structuredClone(initial);
+      projectionCache=healthCache=chartCache=null;
+      alert('Не удалось сохранить данные ('+e.name+'): '+e.message);
+      render();
+      return false;
+    }
+    queueCheckpoint();
+    return true;
+  });
+  return writeTail;
+}
+async function commitImport(next) {
+  return commitState(next) && await writeTail;
+}
+
+function storageSummary() {
+  const sizes = rows => rows.map(([key,n])=>esc(key)+' '+fmt(n)+' Б').join(' · ') || 'пусто';
+  let now;
+  try { now=sizes(measureLocal()); } catch { now='недоступно'; }
+  return '<section><details><summary>IndexedDB · данные MIX '+fmt(stateBytes/1048576)+' МБ</summary>'+
+    '<small style="overflow-wrap:anywhere">localStorage (оценка UTF-16) · '+now+
+    (localSizes.some(([key])=>key==='mix-v1')?'<br>До миграции · '+sizes(localSizes):'')+
+    '</small><button onclick="storageUsage()">Документы и квота</button><p id="storageUsage"></p></details></section>';
+}
+
 // debt.js
 
 function parseDebt(rows) {
@@ -976,7 +1113,7 @@ async function fitPhotosImport(file){
  if(file.size>2000000)throw Error("Слишком большой файл фотографий");
  const p=JSON.parse(await file.text());
  if(p.type!=="mix-fit-photos-v1"||!p.images||Object.keys(p.images).length!==21||!Object.values(p.images).every(v=>typeof v==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)))throw Error("Некорректный комплект FIT");
- if(commitState({...s,fitGuidePhotos:p.images}))render();
+ if(await commitImport({...s,fitGuidePhotos:p.images}))render();
  }catch(e){alert(e.message);}
 }
 
@@ -1032,7 +1169,7 @@ async function importReferenceMatrix(rows, filename) {
   const lastImport=await stashImportUndo(importUndoState(["referenceMatrix","salesImportLog"]));
   const next={...s,lastImport,referenceMatrix:{name:String(filename).slice(0,255),at:new Date().toISOString(),entries:[...retained,...entries]},
     salesImportLog:appendImportLog("Матрица FIT","",entries.length)};
-  if(!commitState(next)) throw Error("Матрица FIT не сохранена");
+  if(!await commitImport(next)) throw Error("Матрица FIT не сохранена");
   return "Матрица FIT · "+entries.length+" строк · "+groups.size+" матриц";
 }
 
@@ -1587,7 +1724,7 @@ async function importDocument(file, debtOnly = false) {
         const report = parseDebt(x.utils.sheet_to_json(sheet,{header:1,defval:"",blankrows:false}));
         if (!contentSame(s.debtReport || null,report)) {
           const lastImport = await stashImportUndo(importUndoState(["debtReport","salesImportLog"]));
-          if (!commitState({...s, debtReport:report, lastImport, salesImportLog:appendImportLog("Выписка ДЗ",report.date,report.items.length,name)})) throw Error("Выписка не сохранена");
+          if (!await commitImport({...s, debtReport:report, lastImport, salesImportLog:appendImportLog("Выписка ДЗ",report.date,report.items.length,name)})) throw Error("Выписка не сохранена");
         }
         go(16);
         return salesImportFeedback("Выписка ДЗ · накладных "+report.items.length);
@@ -1718,11 +1855,12 @@ async function acceptDetail(report) {
     kind,
     accepted: duplicate,
   };
-  entry.receipts.push(receipt);
+  if (!duplicate || !entry.receipts.some(r=>r.dataHash===receipt.dataHash && r.accepted))
+    entry.receipts.push(receipt);
   if (!duplicate && kind === "Потенциально устаревший") {
     receipt.accepted=false;
     ledger[month]=entry;
-    if(!commitState({...s,reportMonths:ledger})) throw Error("История не сохранена");
+    if(!await commitImport({...s,reportMonths:ledger})) throw Error("История не сохранена");
     detailMessage("Более ранняя дата отчёта. Получение записано, актуальная детализация сохранена.");
     return;
   }
@@ -1743,7 +1881,7 @@ async function acceptDetail(report) {
     ) {
       receipt.accepted = false;
       ledger[month] = entry;
-      if (!commitState({ ...s, reportMonths: ledger }))
+      if (!await commitImport({ ...s, reportMonths: ledger }))
         throw Error("История не сохранена");
       detailMessage(
         "Отчёт сохранён в журнале получения; актуальные данные не заменены.",
@@ -1754,10 +1892,10 @@ async function acceptDetail(report) {
   if (duplicate) {
     ledger[month] = entry;
     const next={...s,reportMonths:ledger};
-    if (!commitState(next))
+    if (!await commitImport(next))
       throw Error("История не сохранена");
     detailMessage(
-      "Повторный отчёт уже загружен: данные не изменились. Получение записано; фактическая дата изменения сохранена.",
+      "Повторный отчёт уже загружен: данные не изменились. Фактическая дата изменения сохранена.",
     );
     return;
   }
@@ -1808,7 +1946,7 @@ async function acceptDetail(report) {
     next.kpi = report.kpi;
     next.forecastDate = report.dataAsOf;
   }
-  if (!commitState(next))
+  if (!await commitImport(next))
     throw Error("Импорт не сохранён. Предыдущие данные оставлены.");
   detailMessage(
     month === s.activeMonth
@@ -1821,9 +1959,15 @@ async function acceptDetail(report) {
 
 function importUndoState(keys = ['morningPlans','detail','detailPrevious','detailHistory','kpi','monthArchives','reportMonths','kpiSnapshots','monolit','monoIncluded','shipmentStatus','forecastDate','salesImportLog']){return Object.fromEntries(keys.map(k=>[k,structuredClone(s[k]??null)]));}
 
-async function stashImportUndo(undo){if(typeof indexedDB==='undefined')return undo;const raw=JSON.stringify(undo),hash=await sha256(raw),db=await docDB();try{await new Promise((ok,no)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').add({name:'undo-'+hash+'.json',type:'import-undo:'+hash,date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}finally{db.close();}return {document:hash};}
+async function stashImportUndo(undo) {
+  if (typeof indexedDB === 'undefined') return undo;
+  const raw=JSON.stringify(undo),hash=await sha256(raw);
+  await storeUniquePayload({name:'undo-'+hash+'.json',type:'import-undo:'+hash,
+    date:new Date().toISOString(),mime:'application/json',bytes:new TextEncoder().encode(raw).buffer});
+  return {document:hash};
+}
 
-async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(commitState(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
+async function undoImport(){if(!s.lastImport)return alert('Нет импорта для отмены');if(!confirm('Отменить последний импорт? Заметки сохранятся.'))return;try{let previous=s.lastImport;if(previous.document){const row=(await storedDocuments()).find(r=>r.type==='import-undo:'+previous.document);if(!row)throw Error('Нет снимка отмены');const text=await row.file.text();if(await sha256(text)!==previous.document)throw Error('Снимок отмены повреждён');previous=JSON.parse(text);}const next={...s};const keys=[...Object.keys(importUndoState()),'clients','clientSourceDate','weekRoute','stockReport','stockPrevious','stockHistory','priceBook','referenceMatrix','debtReport'];for(const[k,v]of Object.entries(previous)){if(!keys.includes(k))throw Error('Некорректный снимок');if(v===null)delete next[k];else next[k]=v;}delete next.lastImport;if(await commitImport(validateMix(next)))render();}catch(e){alert('Отмена не выполнена: '+e.message);}}
 
 function readDelimited(text) {
   const rows = [];
@@ -1899,7 +2043,7 @@ async function importClientTable(table, headerless = false) {
   const type = "Клиенты";
   if (contentSame(s.clients, clients)) return type + ": этот список уже загружен";
   const lastImport = await stashImportUndo(importUndoState(["clients","salesImportLog","clientSourceDate"]));
-  if (!commitState({...s,clients,clientSourceDate:null,lastImport,
+  if (!await commitImport({...s,clients,clientSourceDate:null,lastImport,
       salesImportLog:appendImportLog(type,"",data.length)})) throw Error("Клиентская база не сохранена");
   render();
   return type + " · обработано строк: " + data.length;
@@ -2068,29 +2212,26 @@ async function ensureReportPayloads(state, incoming) {
 }
 
 async function storeDetailPayload(report) {
-  if (typeof indexedDB === "undefined") return;
-  const type = "kpi-normalized:" + report.dataHash,
-    rows = await storedDocuments();
-  if (rows.some((r) => r.type === type)) return;
-  const bytes = new TextEncoder().encode(JSON.stringify(report)),
-    db = await docDB();
+  if (typeof indexedDB === 'undefined') return;
+  await storeUniquePayload({name:'kpi-'+report.dataHash+'.json',type:'kpi-normalized:'+report.dataHash,
+    date:report.importedAt,mime:'application/json',bytes:new TextEncoder().encode(JSON.stringify(report)).buffer});
+}
+
+async function storeUniquePayload(record) {
+  const db = await docDB();
   try {
-    await new Promise((ok, no) => {
-      const tx = db.transaction("files", "readwrite");
-      tx.objectStore("files").add({
-        name: "kpi-" + report.dataHash + ".json",
-        type,
-        date: report.importedAt,
-        mime: "application/json",
-        bytes: bytes.buffer,
-      });
-      tx.oncomplete = ok;
-      tx.onerror = () => no(tx.error);
-      tx.onabort = () => no(tx.error);
+    await new Promise((ok,no)=>{
+      const tx=db.transaction('files','readwrite'),store=tx.objectStore('files');
+      const cursor=store.openCursor();
+      cursor.onsuccess=()=>{
+        const c=cursor.result;
+        if (!c) store.add(record);
+        else if (c.value.type!==record.type) c.continue();
+      };
+      tx.oncomplete=ok;
+      tx.onabort=()=>no(tx.error || Error('Запись прервана'));
     });
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
 function detailMessage(text) {
@@ -2410,7 +2551,7 @@ async function monoLoad(html) {
       monoIncluded:{...s.monoIncluded},shipmentStatus:{...s.shipmentStatus},
       salesImportLog:appendImportLog('Monolit',day,report.rows.length,'Monolit HTML',delta,report.rows.filter(r=>r.volumeWarning).length)};
     if(archive) next.monthArchives={...s.monthArchives,[dispatchMonth]:{...archive,monolit:{...archive.monolit,[day]:report}}};
-    if(!commitState(next)) throw Error('Отчёт не сохранён');
+    if(!await commitImport(next)) throw Error('Отчёт не сохранён');
     render();
     return salesImportFeedback('Monolit · '+day+' · '+month+' · строк '+report.rows.length+' · сохранён · ошибок 0 · расхождений объёма '+report.rows.filter(r=>r.volumeWarning).length);
   } catch(e) {
@@ -4163,7 +4304,7 @@ async function savePriceRows(rows,name) {
   if (contentSame(s.priceBook?.rows,rows)) return salesImportFeedback("Прайс уже загружен · " + rows.length + " позиций");
   if (s.priceBook && !confirm("Заменить текущий прайс? Новых позиций: " + rows.length)) return salesImportFeedback("Замена прайса отменена");
   const lastImport = await stashImportUndo(importUndoState(["priceBook","salesImportLog"]));
-  if (!commitState({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
+  if (!await commitImport({...s,lastImport,priceBook:{name,rows,importedAt:new Date().toISOString()},
       salesImportLog:appendImportLog("Прайс","",rows.length,name)})) throw Error("Прайс не сохранён");
   await updatePhotoOrderPrices(rows);
   render();
@@ -4609,6 +4750,7 @@ function fitModel(key, day, groups) {
 function iosSettingsUI() {
   const p = notificationPrefs();
   return (
+    storageSummary() +
     "<section><details><summary>iPhone · уведомления и автономный режим</summary><p>Напоминания ниже работают внутри открытого приложения. Доставка на заблокированный экран веб-версией не реализована.</p>" +
     Object.entries({
       tasks: "Задачи",
@@ -4936,22 +5078,10 @@ function save() {
     return false;
   }
   try {
-    if (localStorage.getItem("mix-v1") !== persistedRaw) {
-      alert(
-        "Данные изменились в другой вкладке. Обновите страницу перед сохранением, чтобы не перезаписать новую версию данных.",
-      );
-      return false;
-    }
-    const raw = JSON.stringify(s);
-    if(raw===persistedRaw)return true;
-    localStorage.setItem("mix-v1", raw);
-    persistedRaw = raw;
-    queueCheckpoint();
+    enqueueState(JSON.stringify(s));
     return true;
-  } catch {
-    alert(
-      "Не удалось сохранить данные: хранилище заполнено или недоступно. Экспортируйте резервную копию.",
-    );
+  } catch(e) {
+    alert("Не удалось подготовить данные: "+e.message);
     return false;
   }
 }
@@ -5903,7 +6033,7 @@ async function loadStock(file, providedLines) {
       return salesImportFeedback("Загрузка отменена. Текущие остатки сохранены.");
     const report = { name:file.name, rows, date:new Date().toISOString(), sourceDate };
     const lastImport = await stashImportUndo(importUndoState(["stockReport","stockPrevious","salesImportLog"]));
-    if (!commitState({...s, lastImport, stockReport:report,
+    if (!await commitImport({...s, lastImport, stockReport:report,
         stockPrevious:s.stockReport || s.stockPrevious || s.stockHistory?.at(-1),
         salesImportLog:appendImportLog("Склад",sourceDate,rows.length,file.name)})) throw Error("Импорт не сохранён");
     render();
@@ -6178,6 +6308,7 @@ function docDB() {
 }
 
 async function backupFile(compact=false) {
+  if (!await writeTail) throw Error("Последняя запись не завершена");
   rememberView(); persistUI();
   const state={...s};
   if(compact) delete state.fitGuidePhotos;
@@ -6229,20 +6360,12 @@ async function restoreMix(file) {
       )
     )
       return;
-    const current = localStorage.getItem("mix-v1");
-    if (current !== null && current !== persistedRaw && !storageProblem)
-      throw Error("Данные изменились в другой вкладке. Обновите страницу.");
-    if (current !== null) localStorage.setItem("mix-before-restore", current);
-    localStorage.setItem("mix-v1", JSON.stringify(v));
-    try {
-      await restoreDocuments(docs);
-    } catch (e) {
-      if (current === null) localStorage.removeItem("mix-v1");
-      else localStorage.setItem("mix-v1", current);
-      throw e;
-    }
-    s = v;
-    persistedRaw = localStorage.getItem("mix-v1");
+    if (storageProblem || !await writeTail) throw Error("Хранилище недоступно");
+    await restoreDocuments(docs.filter(row=>!row.type.startsWith('shelf:')));
+    const restored = cleanLegacy(v);
+    if (!await enqueueState(JSON.stringify(restored),true)) return;
+    s = restored;
+    projectionCache=healthCache=chartCache=null;
     storageProblem = "";
 
 
@@ -6291,6 +6414,8 @@ async function exportDocuments(compact=false) {
   const rows = await storedDocuments(),
     out = [];
   for (const row of rows) {
+    if(row.type.startsWith('shelf:')) continue;
+    if(row.type.startsWith('import-undo:') && row.type!=='import-undo:'+s.lastImport?.document) continue;
     if(compact && !/^(?:kpi-normalized:|import-undo:)/.test(row.type)) continue;
     if(row.file.size>52.5*1024*1024) throw Error("Документ превышает предел восстановления");
     const bytes = new Uint8Array(await row.file.arrayBuffer());
@@ -6315,7 +6440,7 @@ async function restoreDocuments(rows) {
   for (const row of rows) {
     let same = false;
     for (const old of [...current, ...add]) {
-      if (old.name !== row.name || old.file.size !== row.file.size) continue;
+      if (old.type !== row.type || old.name !== row.name || old.file.size !== row.file.size) continue;
       const a = new Uint8Array(await old.file.arrayBuffer()),
         b = new Uint8Array(await row.file.arrayBuffer());
       if (a.every((v, i) => v === b[i])) {
@@ -6403,8 +6528,11 @@ async function createCheckpoint(force = false) {
         r = st.getAll();
       r.onsuccess = () => {
         const old = r.result.sort((a, b) => b.at - a.at);
-        for (const x of old)
-          if (x.at < at - 7 * 86400000 || old.indexOf(x) >= 6) st.delete(x.at);
+        const seen = new Set([snapshot.hash]);
+        for (const x of old) {
+          if (seen.has(x.hash) || x.at < at - 7 * 86400000 || seen.size >= 7) st.delete(x.at);
+          else seen.add(x.hash);
+        }
         st.put(snapshot);
       };
       tx.oncomplete = ok;
@@ -6519,8 +6647,8 @@ async function verifyBackupUndo(state,documents) {
   if(await sha256(bytes)!==hash)throw Error('Повреждён снимок отмены импорта');
 }
 
-function restorePrevious() {
-  let raw = localStorage.getItem("mix-before-restore");
+async function restorePrevious() {
+  let raw = unpackState(await readState("previous"));
   if (!raw) return alert("Нет предыдущего состояния");
   return restoreMix({ text: async () => raw });
 }

@@ -98,7 +98,13 @@ function createHarness(options = {}) {
   for (const match of html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?" defer><\/script>/g)) {
     const script = fs.readFileSync(path.join(root, match[1]), 'utf8')
       .replace(/await import\(\s*['"]\.{1,2}\/vendor\/xlsx.mjs['"]\s*\)/g, 'xlsx');
-    vm.runInContext(script, context, {filename: match[1]});
+    // Synchronous fixture bootstrap. Real migration and transactions run in storage-browser.
+    vm.runInContext(script.replace("const mixReady = startMix();", `
+      writeState = async raw => {
+        localStorage.setItem("mock-idb",raw);
+        persistedRaw=raw;
+      };
+      startViews();`), context, {filename: match[1]});
   }
   const run = (code) => vm.runInContext(code, context);
   return {

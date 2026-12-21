@@ -1,9 +1,9 @@
 {
-  "version": "0.16.0-stable",
+  "version": "0.16.1-stable",
   "assets": [
     {
       "url": "./app.js",
-      "hash": "2f69b1d113441fb5d2bdb0525003175b95d0662f8a3b103cfe71d659d500258b"
+      "hash": "abda1aa113f33f3b7e91a797e7733cf96d32a1aa56f028e138eeb5ec5f34aaf0"
     },
     {
       "url": "./icons/fit/sku-01.jpg",
@@ -103,7 +103,7 @@
     },
     {
       "url": "./index.html",
-      "hash": "ad334b6f63e13279cabae427b230e6c628556eda60c3489cb189234fd1bf4ba5"
+      "hash": "89df44954cef7bfa501e3bd18be9f174f239694877350a82010f3622a8e660fe"
     },
     {
       "url": "./manifest.webmanifest",
@@ -111,7 +111,7 @@
     },
     {
       "url": "./modules/runtime.js",
-      "hash": "183c8e2ba923e22547ca943bec2c315931847529c00d5f3d109b1aa31f228588"
+      "hash": "e1388c41f3b6c3364cc1e4f57cd90f019a565f5335bade667656bc6eca8768c8"
     },
     {
       "url": "./styles.css",

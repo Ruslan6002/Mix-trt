@@ -65,7 +65,7 @@ async function restoreMix(file) {
     )
       return;
     if (storageProblem || !await writeTail) throw Error("Хранилище недоступно");
-    await restoreDocuments(docs);
+    await restoreDocuments(docs.filter(row=>!row.type.startsWith('shelf:')));
     const restored = cleanLegacy(v);
     if (!await enqueueState(JSON.stringify(restored),true)) return;
     s = restored;
@@ -118,6 +118,8 @@ async function exportDocuments(compact=false) {
   const rows = await storedDocuments(),
     out = [];
   for (const row of rows) {
+    if(row.type.startsWith('shelf:')) continue;
+    if(row.type.startsWith('import-undo:') && row.type!=='import-undo:'+s.lastImport?.document) continue;
     if(compact && !/^(?:kpi-normalized:|import-undo:)/.test(row.type)) continue;
     if(row.file.size>52.5*1024*1024) throw Error("Документ превышает предел восстановления");
     const bytes = new Uint8Array(await row.file.arrayBuffer());
@@ -142,7 +144,7 @@ async function restoreDocuments(rows) {
   for (const row of rows) {
     let same = false;
     for (const old of [...current, ...add]) {
-      if (old.name !== row.name || old.file.size !== row.file.size) continue;
+      if (old.type !== row.type || old.name !== row.name || old.file.size !== row.file.size) continue;
       const a = new Uint8Array(await old.file.arrayBuffer()),
         b = new Uint8Array(await row.file.arrayBuffer());
       if (a.every((v, i) => v === b[i])) {
@@ -230,8 +232,11 @@ async function createCheckpoint(force = false) {
         r = st.getAll();
       r.onsuccess = () => {
         const old = r.result.sort((a, b) => b.at - a.at);
-        for (const x of old)
-          if (x.at < at - 7 * 86400000 || old.indexOf(x) >= 6) st.delete(x.at);
+        const seen = new Set([snapshot.hash]);
+        for (const x of old) {
+          if (seen.has(x.hash) || x.at < at - 7 * 86400000 || seen.size >= 7) st.delete(x.at);
+          else seen.add(x.hash);
+        }
         st.put(snapshot);
       };
       tx.oncomplete = ok;

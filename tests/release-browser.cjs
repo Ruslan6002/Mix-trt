@@ -3,7 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {execFileSync}=require("node:child_process");
 const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const prior=process.env.MIX_PRIOR_RELEASE||"5e762e2d3a2926b7cca3bc6e1de487f7205abe95";
+const prior=process.env.MIX_PRIOR_RELEASE||"ca1fba31fcd6a88b47a261814dbab36e939439b0";
 let upgraded=false;
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"), name=url.pathname.slice(1)||"index.html";
@@ -32,12 +32,13 @@ const server=http.createServer((req,res)=>{
     await install.waitFor({timeout:30000});
     await install.click();
     await p.waitForFunction(version=>APP_VERSION===version,require("../package.json").version);
+    await p.evaluate(()=>mixReady);
     assert.equal(await p.evaluate(()=>s.tasks[0].name),"Проверка");
     await ctx.setOffline(true);
-    await p.reload();
+    await p.reload(); await p.evaluate(()=>mixReady);
     assert.deepEqual(await p.locator('#nav button').allTextContents(),['Главная','KPI','Сканер','FIT','Ещё']);
     assert.equal(await p.locator('nav button[onclick="go(10)"]').count(),0);
-    assert.equal(await p.evaluate(()=>Object.values(s.routes).some(rows=>rows.length===3)),true);
+    assert.equal(await p.evaluate(()=>s.routes),undefined);
     for (const tab of [0,1,2,3,4,6,7,8,9,11,12,13,14,15,16,17,18]){
       await p.evaluate(i=>go(i),tab);
       assert.ok((await p.locator('#view').innerText()).trim());
